@@ -10,13 +10,12 @@
       :validate-on-rule-change="false"
       @keyup.enter="$emit('submit')"
     >
-      <ElFormItem v-if="accounts.length > 0">
+      <ElFormItem>
         <ElSelect
           :model-value="demoAccountKey"
           class="custom-height w-full"
           popper-class="login-account-dropdown"
           :placeholder="$t('login.quickSelectAccount')"
-          :aria-label="$t('login.quickSelectAccount')"
           @update:model-value="$emit('setupAccount', $event as AccountKey)"
         >
           <ElOption
@@ -65,10 +64,10 @@
       </ElTooltip>
 
       <div class="login-form-tail flex flex-col gap-[1.1rem]">
-        <div v-if="captchaState.enable" class="relative pb-3">
+        <div class="relative pb-3">
           <div
             class="relative z-2 overflow-hidden select-none rounded-lg border border-transparent transition duration-300"
-            :class="{ 'border-(--el-color-danger)!': !isPassing && isClickPass }"
+            :class="{ 'border-[#FF4E4F]!': !isPassing && isClickPass }"
           >
             <FaPuzzleCaptcha
               ref="puzzleRef"
@@ -92,7 +91,7 @@
             />
           </div>
           <p
-            class="absolute top-0 z-1 mt-2 px-px text-xs text-(--el-color-danger) transition duration-300"
+            class="absolute top-0 z-1 mt-2 px-px text-xs text-[#f56c6c] transition duration-300"
             :class="{ 'opacity-0': !isClickPass, 'translate-y-10': !isPassing && isClickPass }"
           >
             {{ $t("login.placeholder.slider") }}
@@ -194,6 +193,9 @@ const isCapsLock = ref(false);
 function onPasswordKeyup(event: KeyboardEvent) {
   if (event instanceof KeyboardEvent) {
     isCapsLock.value = event.getModifierState("CapsLock");
+    if (event.key === "Enter") {
+      emit("submit");
+    }
   }
 }
 

@@ -1,26 +1,24 @@
 <template>
   <div class="setting-drawer">
-    <FaDrawer
-      v-model="visible"
+    <ElDrawer
       size="300px"
-      :show-header="false"
+      v-model="visible"
       :lock-scroll="true"
+      :with-header="false"
       :before-close="handleClose"
       :destroy-on-close="false"
       modal-class="setting-modal"
-      @opened="handleOpen"
+      @open="handleOpen"
       @close="handleDrawerClose"
     >
       <div class="drawer-con">
         <slot />
       </div>
-    </FaDrawer>
+    </ElDrawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import FaDrawer from "@/components/modal/fa-drawer/index.vue";
-
 defineOptions({ name: "FaSettingDrawer" });
 
 interface Props {

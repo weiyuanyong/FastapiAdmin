@@ -1,5 +1,5 @@
 import { request } from "@utils";
-import { createSSEClient, resolveHttpUrl, type SSEClient } from "@utils/sse";
+import { createSSEClient, type SSEClient } from "@utils/sse";
 import type { HealthItem } from "@/mock/dashboard";
 
 const API_PATH = "/monitor/online";
@@ -35,7 +35,7 @@ const DashboardAPI = {
    */
   subscribeHealthStream(onItems: (items: HealthItem[]) => void): () => void {
     const client = createSSEClient({
-      url: resolveHttpUrl("/api/v1/monitor/health/stream"),
+      url: new URL("/api/v1/monitor/health/stream", window.location.origin).toString(),
       getToken: () => null, // 健康端点免认证，与 /check 一致
       onEvent: (_event, data) => {
         try {

@@ -1,0 +1,9 @@
+[Unit]
+Description=虚拟电厂数据融合系统 实时气象定时（每 15 分钟）
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

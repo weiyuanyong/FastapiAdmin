@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>多目标调度方案仿真 · 仿真推演 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.g5flow{display:flex;align-items:stretch;gap:10px}
+.g5col{flex:1;padding:12px 14px;border-radius:11px;background:var(--sunken);border:1px solid var(--bd-2);min-width:0}
+.g5h{font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:5px}
+.g5note{font-size:11px;color:var(--ink-3);line-height:1.6}
+.g5ar{display:flex;align-items:center;color:var(--ink-3);font-size:13px;flex-shrink:0}
+.g5stack{display:flex;flex-direction:column;gap:8px}
+.g5tier{display:flex;align-items:flex-start;gap:12px;padding:11px 14px;border-radius:11px;background:var(--sunken);border:1px solid var(--bd-2)}
+.g5tier .tn{font-size:12.5px;font-weight:600;color:var(--ink);width:112px;flex-shrink:0}
+.g5tier .td{font-size:11px;color:var(--ink-3);line-height:1.65;flex:1;min-width:0}
+.g5down{text-align:center;color:var(--ink-3);font-size:12px;line-height:1}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'sim-multi-obj',crumb:['仿真推演','多目标调度方案仿真']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function(md){
+  var root = document.getElementById('root');
+  var totalCap = md.meta.adjustableWan; // 745.44 万kW
+  var carbonPrice = md.meta.ceaCarbonPrice; // 93.6
+  var carbonFactor = md.meta.gridCarbonFactor; // 浙江 2023 年 0.4974 kgCO2/kWh
+
+  var html = EXT.pageHead('多目标调度方案仿真',
+    '设定经济性 / 低碳优先级权重,模拟多条调度路径,输出对比并推荐最优平衡点',
+    '<span style="display:flex;gap:8px;align-items:center">'
+    +'<span style="font-size:12px;color:var(--ink-2)">场景</span>'
+    +'<select id="selScene" style="background:var(--sunken-2);border:1px solid var(--bd);border-radius:8px;color:var(--ink);padding:5px 10px;font-size:12.5px">'
+    +'<option value="summer">迎峰度夏</option><option value="winter">迎峰度冬</option><option value="normal">常态日</option>'
+    +'</select></span>');
+
+  // 权重滑块
+  html += EXT.card('经济性与低碳权重设定',
+    '<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">'
+    +'<span style="font-size:13px;color:var(--amber);font-weight:600;min-width:72px">经济性 <span id="wEcon">50</span>%</span>'
+    +'<input id="wSlider" type="range" min="0" max="100" value="50" style="flex:1;min-width:280px;accent-color:#38BDF8">'
+    +'<span style="font-size:13px;color:var(--mint);font-weight:600;min-width:72px;text-align:right">低碳 <span id="wCarb">50</span>%</span>'
+    +'</div>'
+    +'<div style="font-size:11.5px;color:var(--ink-3);padding-top:10px;line-height:1.6">拖动滑块调整两目标权重,主智能体博弈选出的最优平衡点随之移动;权重反映调度倾向(经济性=峰谷套利收益最大,低碳=碳减排最大)。</div>',
+    );
+
+  html += '<div id="kpiWrap"></div>';
+
+  html += '<div style="display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin-bottom:16px">'
+    + EXT.card('经济性与低碳权衡',
+        '<div id="chPareto" style="height:340px"></div>'
+        +'<div style="font-size:11px;color:var(--ink-3);padding-top:6px;line-height:1.6">每点为一条候选调度路径;<b style="color:var(--cyan)">优选路径带</b>为各目标智能体给出的优选方案,<b style="color:var(--amber)">◆最优平衡点</b>由主智能体按当前权重博弈择优选出。</div>',
+        )
+    + EXT.card('候选调度路径雷达对比',
+        '<div id="chRadar" style="height:340px"></div>')
+    + '</div>';
+
+  html += EXT.card('多路径对比明细','<div id="pathTbl"></div>',{export:{id:'dlPath',label:'导出CSV'}});
+  html += '<div id="recWrap"></div>';
+
+  /* ── 网络波动自适应 + 三维热力图动态融合(可研 G5 总纲)────────── */
+  html += EXT.card('网络波动自适应',
+    '<div class="g5flow">'
+    +'<div class="g5col"><div class="g5h">① 链路质量监测</div><div class="g5note">持续监测各节点的采集时延与在线率，按秒级／延迟／离线三档判定链路质量，作为自适应决策的输入。</div></div>'
+    +'<div class="g5ar">▶</div>'
+    +'<div class="g5col"><div class="g5h">② 降级与降权</div><div class="g5note">链路延迟的节点在方案寻优中降权参与，离线节点不计入可调合计，避免把送不到的容量算进调度方案。</div></div>'
+    +'<div class="g5ar">▶</div>'
+    +'<div class="g5col"><div class="g5h">③ 边缘自治</div><div class="g5note">与主控端失联期间，边缘节点沿用最近一次下达的目标配额与权重设定就地执行，调度不中断。</div></div>'
+    +'<div class="g5ar">▶</div>'
+    +'<div class="g5col"><div class="g5h">④ 恢复重收敛</div><div class="g5note">链路恢复后补送执行摘要，主智能体重算最优平衡点并重新收敛，全过程不需人工介入。</div></div>'
+    +'</div>');
+
+  html += EXT.card('三维热力图动态融合',
+    '<div class="g5flow">'
+    +'<div class="g5col" style="border-top:2px solid var(--rose)"><div class="g5h">电网需求波动</div><div class="g5note">户均可调强度归一化指数，刻画单点调节对局部电网的影响度，指示"哪里最需要调"。</div></div>'
+    +'<div class="g5ar">＋</div>'
+    +'<div class="g5col" style="border-top:2px solid var(--mint)"><div class="g5h">低碳调节需求</div><div class="g5note">按可调容量与绿电占比归一化，反映绿电消纳与低碳调节压力，指示"哪里调最减碳"。</div></div>'
+    +'<div class="g5ar">＋</div>'
+    +'<div class="g5col" style="border-top:2px solid var(--cyan)"><div class="g5h">资源可调潜力</div><div class="g5note">各地市去重可调能力随时点滚动展开，指示"哪里调得动、能调多少"。</div></div>'
+    +'<div class="g5ar">＝</div>'
+    +'<div class="g5col" style="border-top:2px solid var(--violet)"><div class="g5h">动态融合择区</div><div class="g5note">三维热力图按当前经济性／低碳权重实时加权融合，随时点滚动更新，与候选调度路径寻优联动，输出兼顾需求紧迫度、减碳收益与可执行容量的调度分区。</div></div>'
+    +'</div>');
+
+  root.innerHTML = html;
+  var base = EXT.echartsBase();
+
+  // 生成候选调度路径:削峰深度 d ∈ [0.2,0.9],绿电消纳比 g ∈ [0.3,0.95]
+  var sceneCfg = {summer:{cap:1.0,label:'迎峰度夏',priceGap:0.93},winter:{cap:0.92,label:'迎峰度冬',priceGap:0.88},normal:{cap:0.7,label:'常态日',priceGap:0.65}};
+
+  function buildPaths(scene){
+    var cfg = sceneCfg[scene];
+    var paths=[];
+    for(var i=0;i<14;i++){
+      var d = 0.2 + i*0.05;               // 削峰深度
+      var g = 0.35 + (i%7)*0.09;          // 绿电消纳比
+      var callCap = totalCap*cfg.cap*d;   // 调用容量 万kW
+      // 经济智能体:峰谷套利收益(万元/日) = 调用kW×小时×价差
+      var econ = +(callCap*10000*4*cfg.priceGap/10000).toFixed(0);
+      // 低碳智能体:碳减排(tCO₂/日) = 调用kW×小时×碳因子×绿电系数
+      var carb = +(callCap*10000*4*carbonFactor*g/1000).toFixed(0);
+      // 安全智能体:可靠性(%),削峰过深降低可靠性
+      var rel = +(99 - d*14).toFixed(1);
+      paths.push({id:'路径'+(i+1),d:d,g:g,econ:econ,carb:carb,rel:rel});
+    }
+    return paths;
+  }
+  // 目标智能体优选:保留经济与低碳均不被其他路径全面超越的优选路径
+  function optFront(paths){
+    return paths.filter(function(p){
+      return !paths.some(function(q){ return q!==p && q.econ>=p.econ && q.carb>=p.carb && (q.econ>p.econ||q.carb>p.carb); });
+    });
+  }
+
+  var ecPareto=echarts.init(document.getElementById('chPareto'));
+  var ecRadar=echarts.init(document.getElementById('chRadar'));
+
+  function render(){
+    var scene=document.getElementById('selScene').value;
+    var wEcon=+document.getElementById('wSlider').value/100, wCarb=1-wEcon;
+    document.getElementById('wEcon').textContent=Math.round(wEcon*100);
+    document.getElementById('wCarb').textContent=Math.round(wCarb*100);
+    var paths=buildPaths(scene);
+    var front=optFront(paths);
+    // 主智能体博弈择优:归一化后按经济/低碳权重加权评分,最高者为最优平衡点
+    var maxE=Math.max.apply(0,paths.map(function(p){return p.econ;})), maxC=Math.max.apply(0,paths.map(function(p){return p.carb;}));
+    paths.forEach(function(p){ p.score=+((p.econ/maxE*wEcon + p.carb/maxC*wCarb)*100).toFixed(1); });
+    var rec=paths.slice().sort(function(a,b){return b.score-a.score;})[0];
+
+    // KPI
+    document.getElementById('kpiWrap').innerHTML = EXT.kpiRow([
+      {label:'候选调度路径',value:paths.length,unit:'条',color:EXT.C.cyan,sub:sceneCfg[scene].label+'场景'},
+      {label:'目标智能体优选路径',value:front.length,unit:'条',color:EXT.C.violet,sub:'主智能体博弈候选'},
+      {label:'推荐路径日收益',value:rec.econ,unit:'万元',color:EXT.C.amber,sub:rec.id},
+      {label:'推荐路径日碳减排',value:rec.carb,unit:'tCO₂',color:EXT.C.mint,sub:'绿电消纳比 '+Math.round(rec.g*100)+'%'}
+    ]);
+
+    // 调度路径散点图
+    var frontSet={}; front.forEach(function(p){frontSet[p.id]=1;});
+    ecPareto.setOption({backgroundColor:'transparent',
+      grid:{left:8,right:18,top:20,bottom:34,containLabel:true},
+      tooltip:{trigger:'item',formatter:function(p){return p.data.id+'<br/>日收益 '+p.data.value[0]+' 万元<br/>碳减排 '+p.data.value[1]+' tCO₂<br/>评分 '+p.data.score;},backgroundColor:'rgba(8,12,24,.94)',borderColor:'rgba(56,189,248,.32)',textStyle:{color:'#E9F1F9'}},
+      xAxis:{type:'value',name:'经济性(日收益·万元)',nameLocation:'middle',nameGap:26,nameTextStyle:{color:base._AT,fontSize:10.5},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      yAxis:{type:'value',name:'低碳(碳减排·tCO₂)',nameTextStyle:{color:base._AT,fontSize:10.5},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      series:[
+        {name:'候选路径',type:'scatter',symbolSize:11,
+          data:paths.map(function(p){return {value:[p.econ,p.carb],id:p.id,score:p.score,itemStyle:{color:frontSet[p.id]?EXT.C.cyan:'rgba(140,170,225,.35)'}};})},
+        {name:'优选路径带',type:'line',data:front.slice().sort(function(a,b){return a.econ-b.econ;}).map(function(p){return [p.econ,p.carb];}),symbol:'none',lineStyle:{color:EXT.C.cyan,width:1.6,type:'dashed'}},
+        {name:'最优平衡点',type:'scatter',symbol:'diamond',symbolSize:20,data:[{value:[rec.econ,rec.carb],id:rec.id,score:rec.score}],itemStyle:{color:EXT.C.amber,shadowBlur:12,shadowColor:'rgba(246,184,60,.7)'}}
+      ]},true);
+
+    // 雷达:取优选路径前3条+最优平衡点
+    var show=[rec].concat(front.filter(function(p){return p.id!==rec.id;}).slice(0,2));
+    ecRadar.setOption({backgroundColor:'transparent',
+      tooltip:{backgroundColor:'rgba(8,12,24,.94)',borderColor:'rgba(56,189,248,.32)',textStyle:{color:'#E9F1F9'}},
+      legend:{top:2,right:6,itemWidth:11,itemHeight:11,textStyle:{color:base._AT,fontSize:10.5},data:show.map(function(p){return p.id+(p.id===rec.id?'(推荐)':'')})},
+      radar:{indicator:[{name:'经济性',max:maxE},{name:'低碳',max:maxC},{name:'可靠性',max:100},{name:'绿电消纳',max:100}],
+        axisName:{color:base._AT,fontSize:11},splitLine:{lineStyle:{color:base._AX}},splitArea:{show:false},axisLine:{lineStyle:{color:base._AX}}},
+      series:[{type:'radar',data:show.map(function(p,i){ return {value:[p.econ,p.carb,p.rel,+(p.g*100).toFixed(0)],name:p.id+(p.id===rec.id?'(推荐)':''),
+        lineStyle:{width:p.id===rec.id?2.6:1.4,color:p.id===rec.id?EXT.C.amber:[EXT.C.cyan,EXT.C.violet][i-1||0]},
+        itemStyle:{color:p.id===rec.id?EXT.C.amber:[EXT.C.cyan,EXT.C.violet][i-1||0]},
+        areaStyle:{opacity:p.id===rec.id?.18:.05}};})}]},true);
+
+    // 明细表
+    var tbl='<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="color:var(--ink-2);text-align:left">'
+      +'<th style="padding:8px 6px;border-bottom:1px solid var(--bd)">路径</th><th style="padding:8px 6px;border-bottom:1px solid var(--bd)">削峰深度</th><th style="padding:8px 6px;border-bottom:1px solid var(--bd)">绿电消纳</th><th style="padding:8px 6px;border-bottom:1px solid var(--bd)">日收益(万元)</th><th style="padding:8px 6px;border-bottom:1px solid var(--bd)">碳减排(tCO₂)</th><th style="padding:8px 6px;border-bottom:1px solid var(--bd)">可靠性(%)</th><th style="padding:8px 6px;border-bottom:1px solid var(--bd)">加权评分</th></tr></thead><tbody>';
+    paths.slice().sort(function(a,b){return b.score-a.score;}).slice(0,8).forEach(function(p){
+      var isRec=p.id===rec.id;
+      tbl+='<tr style="'+(isRec?'background:rgba(246,184,60,.08)':'')+'"><td style="padding:7px 6px;border-bottom:1px solid var(--bd-2);color:'+(isRec?'var(--amber)':'var(--ink)')+';font-weight:'+(isRec?'700':'400')+'">'+p.id+(isRec?' ◆':'')+'</td>'
+        +'<td style="padding:7px 6px;border-bottom:1px solid var(--bd-2);font-family:var(--mono);color:var(--ink-2)">'+Math.round(p.d*100)+'%</td>'
+        +'<td style="padding:7px 6px;border-bottom:1px solid var(--bd-2);font-family:var(--mono);color:var(--ink-2)">'+Math.round(p.g*100)+'%</td>'
+        +'<td style="padding:7px 6px;border-bottom:1px solid var(--bd-2);font-family:var(--mono);color:var(--amber)">'+p.econ+'</td>'
+        +'<td style="padding:7px 6px;border-bottom:1px solid var(--bd-2);font-family:var(--mono);color:var(--mint)">'+p.carb+'</td>'
+        +'<td style="padding:7px 6px;border-bottom:1px solid var(--bd-2);font-family:var(--mono);color:var(--ink-2)">'+p.rel+'</td>'
+        +'<td style="padding:7px 6px;border-bottom:1px solid var(--bd-2);font-family:var(--mono);color:var(--cyan);font-weight:600">'+p.score+'</td></tr>';
+    });
+    tbl+='</tbody></table>';
+    document.getElementById('pathTbl').innerHTML=tbl;
+
+    // 推荐平衡点卡(含减排边际成本与碳价对照)
+    var margCost = +((rec.econ*10000)/(rec.carb||1)).toFixed(0); // 元/tCO2:单位碳减排的经济代价近似
+    var judge = margCost < carbonPrice*1000 ? '减排边际成本低于碳价水平,低碳调度经济上可行' : '减排边际成本偏高,建议提高经济性权重或等待碳价上行';
+    document.getElementById('recWrap').innerHTML = EXT.card('最优平衡点推荐',
+      '<div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center">'
+      +'<div style="font-size:15px;color:var(--ink)">推荐路径 <b style="color:var(--amber)">'+rec.id+'</b> · 削峰深度 '+Math.round(rec.d*100)+'% · 绿电消纳 '+Math.round(rec.g*100)+'%</div>'
+      +'<span style="flex:1"></span>'
+      +'<div style="font-size:12px;color:var(--ink-2)">减排边际成本 <b style="color:var(--cyan);font-family:var(--mono)">≈'+margCost+' 元/tCO₂</b> · 当前 CEA 碳价 <b style="color:var(--mint);font-family:var(--mono)">'+carbonPrice+' 元/吨</b></div>'
+      +'</div>'
+      +'<div style="margin-top:10px;padding:10px 12px;background:rgba(56,189,248,.08);border:1px solid rgba(56,189,248,.28);border-radius:8px;font-size:12px;color:var(--ink)">判断:'+judge+'。</div>',
+      );
+  }
+  document.getElementById('selScene').onchange=render;
+  document.getElementById('dlPath').onclick=function(){var s=document.getElementById('selScene').value;EXT.exportTableCSV('pathTbl','多路径调度对比_'+s+'.csv');};
+  document.getElementById('wSlider').oninput=render;
+  render();
+  window.addEventListener('resize',function(){ ecPareto.resize(); ecRadar.resize(); });
+});
+</script>
+</body>
+</html>

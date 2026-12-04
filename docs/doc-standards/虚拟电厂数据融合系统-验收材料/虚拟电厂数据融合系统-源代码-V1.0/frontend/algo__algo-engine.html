@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>算法引擎成效 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+  .kpi-row{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
+  .kpi{padding:16px 18px;border-radius:12px;border-left:3px solid var(--kc,#38BDF8)}
+  .kpi .lab{font-size:12px;color:var(--ink-2);margin-bottom:6px}
+  .kpi .val{font-size:25px;font-weight:700;color:var(--ink);font-family:var(--mono),monospace;line-height:1.1}
+  .kpi .val small{font-size:12px;color:var(--ink-3);font-weight:400}
+  .kpi .sub{font-size:11.5px;color:var(--ink-3);margin-top:5px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .panel{padding:0;overflow:hidden}
+  .ph{display:flex;align-items:center;gap:9px;padding:13px 16px 0}
+  .ph .bar{width:3px;height:15px;background:var(--cyan,#38BDF8);border-radius:2px}
+  .ph .t{font-size:14.5px;font-weight:700;color:var(--ink)}
+  .ph .en{font-size:11px;color:var(--ink-3);letter-spacing:.5px}
+  .ph .sp{flex:1}
+  .ph .gain{font-size:11.5px;font-weight:700;color:#34D399;background:rgba(52,211,153,.14);border-radius:6px;padding:2px 9px}
+  .pb{padding:6px 12px 14px}
+  .ch{height:240px}
+  /* 与省级负荷总览同口径:--ink-3 在深色板上压面板底只有 3.3:1(低于 WCAG AA 4.5),
+     11.3px 下就是一片灰糊 → 提到 --ink-2,深浅两套都过 AA。字号行高不动。 */
+  .note{font-size:11.3px;color:var(--ink-2);padding:0 16px 12px;line-height:1.55}
+  .note b{color:var(--cyan);font-family:var(--mono),monospace}
+  /* 中文强调段不套等宽字:打包进来的 Space Grotesk 只有 Light 一个字面(400/500/600/700
+     四组 woff2 是同一份 usWeightClass=300 的副本),<b> 的 700 只能合成假粗 —— 笔画涂厚
+     而非换真粗体面,小字号下糊成一团。数字仍留在 .note b 走等宽。 */
+  .note b.tx{font-family:inherit}
+  .full{grid-column:1 / -1}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>算法引擎成效</h1><span class="desc">在线残差校正、CBL 基线与分层权重的算法成效</span>
+      <span class="sp"></span>
+      <span class="btn sm" id="btnRefresh" style="margin-left:10px">↻ 刷新</span>
+    </div>
+
+    <div class="kpi-row" id="kpiRow">
+      <div class="kpi" style="--kc:#2DD4BF"><div class="lab">超短期 15min 误差</div><div class="val" id="kUs">— <small>↓ pp</small></div><div class="sub">在线残差校正 vs 纯日前基线</div></div>
+      <div class="kpi" style="--kc:#38BDF8"><div class="lab">净可调能力</div><div class="val" id="kNet">— <small>万kW</small></div><div class="sub" id="kNetSub">CBL 实测响应,协同去重后</div></div>
+      <div class="kpi" style="--kc:#9B8CFA"><div class="lab">用户典型形态</div><div class="val" id="kArch">— <small>原型</small></div><div class="sub" id="kArchSub">200万户可压缩建模的底座</div></div>
+      <div class="kpi" style="--kc:#F6B83C"><div class="lab">分层预测</div><div class="val" id="kFc">— <small>市专属</small></div><div class="sub" id="kFcSub">省/市/县各用各 WAPE 最优权重</div></div>
+    </div>
+
+    <div class="grid">
+      <!-- 超短期 -->
+      <div class="glass panel"><div class="ph"><span class="bar"></span><span class="t">超短期在线校正</span><span class="en">15min–4h Rolling</span><span class="sp"></span><span class="gain" id="usGain">—</span></div>
+        <div class="pb"><div class="ch" id="c_us"></div></div>
+        <!-- 与省级负荷总览的同名面板统一口径:残差数值由 renderUltrashort 填进 #usResid(只改 textContent),
+             橙色内联样式留在静态 HTML 里,好让 theme-persist 的首屏/切主题重着色扫得到(它只扫 [style])。 -->
+        <div class="note">残差 = 实测 − 日前基线,此刻 <b class="tx" style="color:#F6B83C" id="usResid">—</b>;往后每推一档(15min)残差打一次折(省级 φ=<b id="usPhi">—</b>):预测 = 基线 + φᵏ·残差(k 为档数),故 <b class="tx">15min 误差近乎减半</b>、4h 后衰减回基线。</div>
+      </div>
+      <!-- 各时域提升 -->
+      <div class="glass panel"><div class="ph"><span class="bar" style="background:#34D399"></span><span class="t">各时域 WAPE 提升</span><span class="en">By Horizon</span></div>
+        <div class="pb"><div class="ch" id="c_usg"></div></div>
+        <!-- 原文:「纯日前基线 → 在线校正后,15min/1h/4h 三档 WAPE。15min 误差近乎减半;4h 残差已折到接近 0、校正回落成基线,所以提升收窄。」
+             三处读不顺:① 开头一个光杆箭头,没说这是"两根柱子在比什么";② 图例写的是「纯基线」,小字写「纯日前基线」,两个名字;
+             ③「残差已折到接近 0、校正回落成基线」是隔壁「超短期滚动校正」那张图的说法,单看这一段没有上下文。
+             改成:先说清两根柱子各是什么,再用真值给结论,最后一句话解释为什么越往后提升越小。数字从接口取,不写死。 -->
+        <div class="note"><b class="tx">纯基线</b>=只用日前基线,<b class="tx">在线校正</b>=叠加实时校正,越低越准。<b class="tx" id="ugGain">—</b> —— 校正吃的是实测与基线的偏差,越往后衰减越彻底。</div>
+      </div>
+      <!-- 可调 CBL -->
+      <div class="glass panel"><div class="ph"><span class="bar" style="background:#38BDF8"></span><span class="t">可调响应基线(CBL)+ 区间</span><span class="en">M&V Baseline</span></div>
+        <div class="pb"><div class="ch" id="c_cbl"></div></div>
+        <!-- 原文:「各方案真实响应量=非事件日反事实基线−事件中实际,带 P10/P90 区间(误差棒)。…」
+             P10/P90 是百分位数,页面上没解释,读者只看到两根横杠不知道是什么。补一句人话:
+             历次事件按响应量排序,两头各掐掉 10%,中间八成落在误差棒里;棒越短说明这个方案每次响应越稳。 -->
+        <div class="note">柱=历次响应量<b class="tx">中位数</b>,误差棒=<b class="tx">P10~P90</b>(掐掉最高最低各 10%,中间八成落在棒内,越短越稳)。响应量=反事实基线(没响应本该用的电)−实际用电。去重前 <b id="cblGross">—</b> → 净可调 <b id="cblNet">—</b> 万kW。</div>
+      </div>
+      <!-- 缺口分配 -->
+      <div class="glass panel"><div class="ph"><span class="bar" style="background:#F6B83C"></span><span class="t">缺口最优分配</span><span class="en">Firm vs Nameplate</span></div>
+        <div class="pb"><div class="ch" id="c_gap"></div></div>
+        <!-- 原文:「firm 优先(按可靠可兑现容量)满足同样缺口,动员户数远少于铭牌优先;暴露铭牌"虚高、实际不达标"。」
+             「firm」「铭牌」这两个词页面上从没解释过 —— 读者不知道这是两种"叫人顺序",也不知道柱高是户数。
+             这里先把两个词说清,再用接口真值把结论落到具体数上。 -->
+        <div class="note"><b class="tx">铭牌优先</b>=按台账铭牌容量叫人,<b class="tx">firm 优先</b>=按历史实际兑现的可靠容量叫人;柱高=填这个缺口要动员多少户。<b class="tx" id="gaCmp">—</b>;<b class="tx" id="gaCover">—</b>。</div>
+      </div>
+      <!-- 8 原型形态 -->
+      <div class="glass panel full"><div class="ph"><span class="bar" style="background:#9B8CFA"></span><span class="t">用户 8 典型负荷形态(归一化 96 点)</span><span class="en">Load Archetypes</span><span class="sp"></span><span class="gain" id="dsTag" style="color:#9B8CFA;background:rgba(155,140,250,.14)">—</span></div>
+        <div class="pb"><div class="ch" id="c_arch" style="height:280px"></div></div>
+        <div class="note">200 万户 → 数千典型形态聚类的底座。每形态一条归一化日曲线(均值=1);下沉合成验证:县级 Pearson <b id="dsCorr">—</b> / WAPE <b id="dsWape">—</b>;长尾户 <b id="ltN">—</b> 用区间预测。</div>
+      </div>
+      <!-- 分层预测各市 -->
+      <div class="glass panel full"><div class="ph"><span class="bar"></span><span class="t">分层预测:各地市专属权重 × 预测误差</span><span class="en">Hierarchical WAPE</span></div>
+        <div class="pb"><div class="ch" id="c_fc" style="height:240px"></div></div>
+        <div class="note">每个地市各自 WAPE 最优的"昨日/周均"权重(柱=该市 WAPE,折线=昨日权重);同一地市按<b class="tx">平日 / 周末 / 节假日</b>分别存一套 —— 节假日样本少、波动大,WAPE 普遍高于平日。<b>样本少的下沉层各用各参数,告别"全省一刀切"</b>。</div>
+      </div>
+    </div>
+    <!-- 这行原本写的是「真实 2023–2025 + 2026 确定性YoY模拟 · 算法引擎 7 个 systemd 定时器自迭代 · 参数单一真源 vpp_algo_params」:
+     YoY、systemd、单一真源都是内部说法,页面上的人看不懂。含义一个字没改,只换成能读懂的话 ——
+     「确定性」= 推算过程不含随机项(同一输入每次结果一致,不是每次刷新随机抖一下),这一点必须留住,
+     否则读者会以为 2026 的数是随手编的。按项目规范,页面不对数据作性质定性,故只陈述口径与推算方法。 -->
+      <div class="note" style="text-align:right;padding-top:14px">数据口径:2023–2025 年取自历史序列,2026 年按同比增长率确定性外推(同一输入结果唯一,不含随机项) · 算法参数由服务器 7 个定时任务自动重算 · 全站统一读取 vpp_algo_params 一张表</div>
+  </main>
+</div>
+<script>window.VPP_PAGE={page:'algo-engine',crumb:['平台','算法引擎成效']};</script>
+<script src="vpp-shell.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script>
+var LT=(function(){try{return localStorage.getItem('vpp_theme')==='light';}catch(e){return false;}})();
+/* 注意:下面这几个色值必须与 theme-persist.js 的 TOKENS 表逐字符一致。
+   本页在加载那一刻读 localStorage 把 LT 定死,颜色是烤进 ECharts option 的;之后切主题
+   靠 theme-persist 的 recolorCharts() 按表做「同位色替换」。原先轴线写的是 rgba(30,41,59,.12)、
+   tooltip 底写的是 rgba(255,255,255,.96),而表里是 .10 和 .97 —— 差一位就匹配不上,
+   于是亮色进来再切深色时,轴线/网格线仍是深色(在深底上看不见)、tooltip 仍是白底配白字。 */
+var AT=LT?'#475569':'#8aa0bf', AX=LT?'rgba(30,41,59,.10)':'rgba(140,170,225,.10)';
+function tip(o){o.backgroundColor=LT?'rgba(255,255,255,.97)':'rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:LT?'#1E293B':'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px';return o;}
+function gI(id){return echarts.init(document.getElementById(id));}
+function fmt(v){return (v==null||isNaN(v))?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:1});}
+
+function renderUltrashort(){
+  if(!(window.VPP&&VPP.api))return;
+  VPP.api('/api/forecast/ultrashort?level=province').then(function(d){
+    if(!d||!d.times)return;
+    var cur=d.cur, T=d.times;
+    var obs=d.observed, base=d.base, corr=d.corrected, act=d.actual;
+    document.getElementById('usPhi').textContent=(d.phi!=null?d.phi.toFixed(3):'—');
+    /* 「此刻」的残差 = 已观测 − 日前基线。接口不单独返回它(已烤进 corrected),这里就地算。
+       cur 那一点未必有观测,所以从 cur 起向前找第一个两者都有值的点。 */
+    (function(){
+      var re=document.getElementById('usResid'); if(!re)return;
+      var i=T.indexOf(cur); if(i<0)i=T.length-1;
+      var o=obs||[],b=base||[],e=null;
+      for(;i>=0;i--){ if(o[i]!=null&&b[i]!=null){ e=o[i]-b[i]; break; } }
+      re.textContent=(e==null)?'—':(e>=0?'+':'−')+Math.abs(e).toFixed(1)+' 万千瓦';
+    })();
+    gI('c_us').setOption(tip({
+      grid:{left:6,right:14,top:28,bottom:24,containLabel:true},
+      legend:{top:0,right:6,itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:['已观测','日前基线','在线校正','真实(对照)']},
+      tooltip:{trigger:'axis'},
+      xAxis:{type:'category',data:T,boundaryGap:false,axisLabel:{color:AT,fontSize:9,interval:7},axisLine:{lineStyle:{color:AX}}},
+      yAxis:{type:'value',scale:true,name:'万千瓦',nameTextStyle:{color:AT,fontSize:9},axisLabel:{color:AT,fontSize:9},splitLine:{lineStyle:{color:AX,type:'dashed'}}},
+      series:[
+        {name:'已观测',type:'line',data:obs,symbol:'none',lineStyle:{width:2.6,color:'#38BDF8'},itemStyle:{color:'#38BDF8'}},
+        {name:'真实(对照)',type:'line',data:act,symbol:'none',lineStyle:{width:1,color:'#5a6e8e',type:'dotted'},itemStyle:{color:'#5a6e8e'}},
+        {name:'日前基线',type:'line',data:base,symbol:'none',lineStyle:{width:1.4,color:'#9B8CFA',type:'dashed'},itemStyle:{color:'#9B8CFA'}},
+        {name:'在线校正',type:'line',data:corr,symbol:'none',lineStyle:{width:2.6,color:'#2DD4BF'},itemStyle:{color:'#2DD4BF'},
+          markLine:{silent:true,symbol:'none',lineStyle:{color:'#F6B83C',type:'dashed'},label:{color:'#F6B83C',fontSize:10,formatter:'此刻'},data:[{xAxis:cur}]}}
+      ]
+    }),true);
+  }).catch(function(){});
+}
+function renderShowcase(){
+  if(!(window.VPP&&VPP.api))return;
+  VPP.api('/api/algo/showcase').then(function(d){
+    if(!d)return;
+    // KPI
+    var us=d.ultrashort||{}, hz=us.horizons||{};
+    if(hz.h1){document.getElementById('kUs').innerHTML=hz.h1.gain_pp.toFixed(1)+' <small>pp↓</small>';
+      document.getElementById('usGain').textContent='15min ↓'+hz.h1.gain_pp.toFixed(1)+'pp';}
+    var adj=d.adjustable||{};
+    document.getElementById('kNet').innerHTML=fmt(adj.net)+' <small>万kW</small>';
+    document.getElementById('cblNet').textContent=fmt(adj.net); document.getElementById('cblGross').textContent=fmt(adj.gross);
+    var cl=d.clusters||{};
+    document.getElementById('kArch').innerHTML=(cl.archetypes?cl.archetypes.length:'—')+' <small>原型</small>';
+    document.getElementById('kArchSub').textContent=(cl.n_users||'—')+' 户 → '+(cl.archetypes?cl.archetypes.length:'—')+' 类 · 长尾 '+(cl.longtail||'—')+' 户给区间';
+    /* 原来直接数 cities 的键数 → 显示「29 市专属」,可浙江只有 11 个地市。
+       29 是参数套数:11 个地市 × 平日/周末/节假日(并非每个市三套都有)。数地市要先把 @dt: 后缀切掉。 */
+    (function(){
+      var _ct=(d.forecast&&d.forecast.cities)||{}, _ks=Object.keys(_ct);
+      var _c={}; _ks.forEach(function(k){_c[k.split('@')[0]]=1;});
+      var _n=Object.keys(_c).length;
+      document.getElementById('kFc').innerHTML=(_ks.length?_n:'—')+' <small>市专属</small>';
+      var _sub=document.getElementById('kFcSub');
+      if(_sub&&_ks.length)_sub.textContent='平日/周末/节假日共 '+_ks.length+' 套权重 · 各用各 WAPE 最优';
+    })();
+    document.getElementById('ltN').textContent=cl.longtail||'—';
+    if(cl.downscale){document.getElementById('dsCorr').textContent=cl.downscale.median_pearson;document.getElementById('dsWape').textContent=cl.downscale.median_wape_pct+'%';
+      document.getElementById('dsTag').textContent='县级合成 r='+cl.downscale.median_pearson;}
+    // 各时域提升
+    var hs=['h1','h4','h16'],hl=['+15min','+1h','+4h'];
+    gI('c_usg').setOption(tip({grid:{left:6,right:14,top:30,bottom:22,containLabel:true},
+      legend:{top:0,right:6,itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:['纯基线','在线校正']},
+      tooltip:{trigger:'axis'},xAxis:{type:'category',data:hl,axisLabel:{color:AT,fontSize:11},axisLine:{lineStyle:{color:AX}}},
+      yAxis:{type:'value',name:'WAPE %',nameTextStyle:{color:AT,fontSize:9},axisLabel:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX,type:'dashed'}}},
+      series:[{name:'纯基线',type:'bar',data:hs.map(function(h){return hz[h]?hz[h].base_wape:0;}),barGap:'-10%',itemStyle:{color:'rgba(155,140,250,.55)',borderRadius:[4,4,0,0]}},
+              {name:'在线校正',type:'bar',data:hs.map(function(h){return hz[h]?hz[h].corr_wape:0;}),itemStyle:{color:'#2DD4BF',borderRadius:[4,4,0,0]}}]}),true);
+    /* 小字里的结论句用真值填,别写死 —— 三档的降幅本来就是这张图的看点,写死了接口一变就对不上 */
+    (function(){
+      var el=document.getElementById('ugGain'); if(!el)return;
+      function pp(h){var x=hz[h]; if(!x)return null;
+        return (x.gain_pp!=null?+x.gain_pp:(+x.base_wape-+x.corr_wape));}
+      var g1=pp('h1'),g4=pp('h4'),g16=pp('h16');
+      if(g1==null){el.textContent='—';return;}
+      el.textContent='+15min '+(+hz.h1.base_wape).toFixed(2)+'%→'+(+hz.h1.corr_wape).toFixed(2)+'%(少 '+g1.toFixed(1)+'pp)'
+        +(g4!=null?',+1h 少 '+g4.toFixed(1)+'pp':'')
+        +(g16!=null?',+4h 只少 '+g16.toFixed(1)+'pp':'');
+    })();
+    // CBL 各方案 P50 + P10/P90 误差棒
+    var ps=adj.plan_summary||[];
+    /* 浮窗自己写:默认 trigger:'axis' 会把两个 series 各列一行 ——
+       第二个是画误差棒的 custom series,它的颜色写在 renderItem 里(琥珀 #F6B83C),
+       series 上没有 color,ECharts 只好拿调色板默认色 #5070dd 画浮窗的小圆点,
+       于是浮窗出现一个图上根本不存在的颜色;两个 series 又都没有 name,两行都是光秃秃的数字;
+       而且 custom 的数据是 [方案, P10, P90],浮窗只取到最后一个 y(P90),P10 直接丢了 ——
+       用户看到的「1,017.63」既没标签也不知道是什么。这里按图上真实的两种颜色各列一行,
+       并把 P10 补回来,顺带带上户数与事件数(接口本来就有,图上没地方放)。 */
+    var CBLMAP={}; ps.forEach(function(p){CBLMAP[p.plan_type]=p;});
+    function cblDot(c){return '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:'+c+';margin-right:6px;vertical-align:middle"></span>';}
+    function cblNum(v,d){return (v==null||isNaN(+v))?'—':Number(v).toLocaleString('en-US',{minimumFractionDigits:d==null?2:d,maximumFractionDigits:d==null?2:d});}
+    gI('c_cbl').setOption(tip({grid:{left:6,right:14,top:14,bottom:22,containLabel:true},
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(56,189,248,.06)'}},
+        backgroundColor:LT?'rgba(255,255,255,.97)':'rgba(8,12,24,.94)',borderColor:'rgba(56,189,248,.32)',borderWidth:1,
+        textStyle:{color:LT?'#1E293B':'#E9F1F9',fontSize:12},extraCssText:'border-radius:9px',
+        formatter:function(arr){
+          var nm=(arr&&arr[0]&&arr[0].axisValue)||'', p=CBLMAP[nm];
+          if(!p)return nm;
+          return '<b>'+nm+'</b><br/>'+
+            cblDot('#38BDF8')+'中位数(P50) <b>'+cblNum(p.potential_p50_wan)+'</b> 万kW<br/>'+
+            cblDot('#F6B83C')+'P10~P90 <b>'+cblNum(p.p10_wan)+' ~ '+cblNum(p.p90_wan)+'</b> 万kW<br/>'+
+            '<span style="opacity:.72">纳入 '+cblNum(p.users,0)+' 户 · 历史 '+cblNum(p.events,0)+' 次事件</span>';
+        }},
+      xAxis:{type:'category',data:ps.map(function(p){return p.plan_type;}),axisLabel:{color:AT,fontSize:10.5,interval:0},axisLine:{lineStyle:{color:AX}}},
+      yAxis:{type:'value',name:'万kW',nameTextStyle:{color:AT,fontSize:9},axisLabel:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX,type:'dashed'}}},
+      series:[{type:'bar',data:ps.map(function(p){return p.potential_p50_wan;}),barWidth:'46%',itemStyle:{color:'#38BDF8',borderRadius:[4,4,0,0]}},
+        {type:'custom',renderItem:function(par,api){var x=api.coord([api.value(0),0])[0];var yl=api.coord([0,api.value(1)])[1];var yh=api.coord([0,api.value(2)])[1];var w=7;
+          return {type:'group',children:[{type:'line',shape:{x1:x,y1:yl,x2:x,y2:yh},style:{stroke:'#F6B83C',lineWidth:2}},
+            {type:'line',shape:{x1:x-w,y1:yl,x2:x+w,y2:yl},style:{stroke:'#F6B83C',lineWidth:2}},
+            {type:'line',shape:{x1:x-w,y1:yh,x2:x+w,y2:yh},style:{stroke:'#F6B83C',lineWidth:2}}]};},
+          data:ps.map(function(p){return [p.plan_type,p.p10_wan,p.p90_wan];}),encode:{x:0,y:[1,2]}}]}),true);
+    // 缺口分配:firm vs 铭牌 户数
+    var bg=(d.gap_alloc&&d.gap_alloc.by_gap)||[];
+    gI('c_gap').setOption(tip({grid:{left:6,right:14,top:30,bottom:24,containLabel:true},
+      legend:{top:0,right:6,itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:['铭牌优先 户数','firm优先 户数']},tooltip:{trigger:'axis'},
+      xAxis:{type:'category',data:bg.map(function(g){return g.gap_wan+'万kW';}),axisLabel:{color:AT,fontSize:10},axisLine:{lineStyle:{color:AX}}},
+      yAxis:{type:'value',name:'动员户数',nameTextStyle:{color:AT,fontSize:9},axisLabel:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX,type:'dashed'}}},
+      series:[{name:'铭牌优先 户数',type:'bar',data:bg.map(function(g){return g.nameplate.users;}),itemStyle:{color:'rgba(246,184,60,.6)',borderRadius:[4,4,0,0]}},
+              {name:'firm优先 户数',type:'bar',data:bg.map(function(g){return g.firm.users;}),itemStyle:{color:'#34D399',borderRadius:[4,4,0,0]}}]}),true);
+    /* 小字里的两句结论用真值填。第二句挑「按铭牌选出的那批户实际兑现率最低」的那一档 ——
+       那一档最能说明"铭牌虚高"这件事,也免得写死某个缺口档位、接口一改就对不上。 */
+    (function(){
+      var a=document.getElementById('gaCmp'), b=document.getElementById('gaCover');
+      if(!bg.length){if(a)a.textContent='—';if(b)b.textContent='—';return;}
+      function n0(v){return (v==null||isNaN(+v))?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:0});}
+      function n1(v){return (v==null||isNaN(+v))?'—':Number(v).toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1});}
+      if(a){
+        var seg=bg.slice(0,2).map(function(g){
+          return n0(g.gap_wan)+' 万kW 要 '+n0(g.nameplate.users)+' 户,firm 只要 '+n0(g.firm.users)+' 户';});
+        a.textContent='缺口 '+seg[0];
+      }
+      if(b){
+        var worst=null;
+        bg.forEach(function(g){var c=+g.nameplate_real_cover_pct;
+          if(isFinite(c)&&(worst===null||c<+worst.nameplate_real_cover_pct))worst=g;});
+        b.textContent=worst?('按铭牌挑的这 '+n0(worst.nameplate.users)+' 户实际只兑现 '+n1(worst.nameplate_real_cover_pct)+'%'):'—';
+      }
+    })();
+    // 8 原型形态
+    var shapes=cl.shapes||{}; var xs=[];for(var i=0;i<96;i++){xs.push((i<10?'0':'')+(Math.floor(i/4))+':'+((i%4)*15<10?'0':'')+((i%4)*15));}
+    var pal=['#38BDF8','#2DD4BF','#F6B83C','#9B8CFA','#34D399','#F4789B','#7DD3FC','#FBBF24'];
+    var ser=Object.keys(shapes).map(function(k,i){return {name:'原型#'+k,type:'line',data:shapes[k],symbol:'none',smooth:true,lineStyle:{width:1.6,color:pal[i%8]},itemStyle:{color:pal[i%8]}};});
+    gI('c_arch').setOption(tip({grid:{left:6,right:14,top:28,bottom:24,containLabel:true},
+      legend:{top:0,right:6,itemWidth:11,itemHeight:8,textStyle:{color:AT,fontSize:10}},tooltip:{trigger:'axis'},
+      xAxis:{type:'category',data:xs,boundaryGap:false,axisLabel:{color:AT,fontSize:9,interval:11},axisLine:{lineStyle:{color:AX}}},
+      /* 轴名默认以轴顶端为中心左右居中,这条名字最长(8 字),一半会溢到容器左边被裁掉(原来显示成「日一化(均值=1)」)。
+         改成左对齐:从轴线位置往右排,不再越界;右边是图例,离得远碰不上。 */
+      yAxis:{type:'value',name:'归一化(均值=1)',nameTextStyle:{color:AT,fontSize:9,align:'left'},axisLabel:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX,type:'dashed'}}},
+      series:ser}),true);
+    // 分层预测各市
+    var ct=d.forecast&&d.forecast.cities||{};
+    /* 后端的参数键是「地市」或「地市@dt:weekend / 地市@dt:holiday」—— dt = day type(日型):
+       同一个地市在平日 / 周末 / 节假日各存一套「昨日 vs 周均」权重。
+       原来把键名原样甩到 x 轴上,图上就出现「湖州@dt:holiday」这种内部写法;而且 11 个基准键排在前、
+       18 个日型键按后端插入顺序跟在后面,同一个市的几根柱子隔了大半张图,没法互相比。
+       这里翻成中文,并按「地市 → 平日/周末/节假日」重排,地市之间按平日 WAPE 从优到差。 */
+    var DTLAB={weekend:'周末',holiday:'节假日'};
+    var _grp={};
+    Object.keys(ct).forEach(function(k){
+      var m=k.match(/^(.*?)@dt:(.+)$/), city=m?m[1]:k, dt=m?m[2]:'';
+      (_grp[city]=_grp[city]||{})[dt]=ct[k];
+    });
+    var _cities=Object.keys(_grp).sort(function(a,b){
+      var wa=(_grp[a]['']||{}).wape, wb=(_grp[b]['']||{}).wape;
+      if(wa==null&&wb==null)return a.localeCompare(b,'zh');
+      if(wa==null)return 1; if(wb==null)return -1;
+      return wa-wb;
+    });
+    var names=[],_wape=[],_w=[];
+    _cities.forEach(function(c){
+      ['','weekend','holiday'].forEach(function(dt){
+        var v=_grp[c][dt]; if(!v)return;
+        names.push(c+'·'+(dt?(DTLAB[dt]||dt):'平日'));
+        _wape.push(v.wape); _w.push(v.w);
+      });
+    });
+    /* 图例居中:这张是唯一的双 Y 轴图,右轴名「昨日权重」按 ECharts 默认就贴在右上,
+       原来图例也压在 top:0/right:6,于是「预测误差 WAPE」尾巴 + 右轴名 + 图例第二项三段字叠成一团。
+       挪到居中后,左上让给「WAPE%」轴名、右上让给「昨日权重」轴名,三块各占一处,窄屏也不会碰上。 */
+    gI('c_fc').setOption(tip({grid:{left:6,right:40,top:30,bottom:24,containLabel:true},
+      legend:{top:0,left:'center',itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:['预测误差 WAPE','昨日权重']},tooltip:{trigger:'axis'},
+      xAxis:{type:'category',data:names,axisLabel:{color:AT,fontSize:9.5,interval:0,rotate:34},axisLine:{lineStyle:{color:AX}}},
+      yAxis:[{type:'value',name:'WAPE%',nameTextStyle:{color:AT,fontSize:9},axisLabel:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX,type:'dashed'}}},
+             {type:'value',name:'昨日权重',min:0,max:1,nameTextStyle:{color:AT,fontSize:9},axisLabel:{color:AT,fontSize:10},splitLine:{show:false}}],
+      series:[{name:'预测误差 WAPE',type:'bar',data:_wape,barWidth:'46%',itemStyle:{color:'#38BDF8',borderRadius:[4,4,0,0]}},
+              {name:'昨日权重',type:'line',yAxisIndex:1,data:_w,symbol:'circle',symbolSize:6,lineStyle:{color:'#F6B83C',width:2},itemStyle:{color:'#F6B83C'}}]}),true);
+  }).catch(function(){});
+}
+function boot(){renderUltrashort();renderShowcase();}
+document.getElementById('btnRefresh').onclick=function(){var s=this;s.textContent='↻ 刷新中…';setTimeout(function(){s.textContent='↻ 刷新';boot();},300);};
+if(window.VPP&&VPP.ready&&VPP.ready.then){VPP.ready.then(function(live){if(live!==false)boot();}).catch(boot);}else{setTimeout(boot,300);}
+window.addEventListener('resize',function(){['c_us','c_usg','c_cbl','c_gap','c_arch','c_fc'].forEach(function(id){var el=document.getElementById(id);var ec=el&&echarts.getInstanceByDom(el);if(ec)ec.resize();});});
+</script>
+</body>
+</html>

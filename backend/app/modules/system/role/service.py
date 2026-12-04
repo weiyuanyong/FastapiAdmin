@@ -1,15 +1,13 @@
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.base_schema import AuthSchema, BatchSetAvailable, PageResultSchema
 from app.core.exceptions import CustomException
-from app.core.permission_cache import clear_permission_cache
+from app.modules.system.dept.crud import DeptCRUD
 from app.modules.system.menu.crud import MenuCRUD
-from app.modules.system.user.model import UserModel, UserRolesModel
-from app.utils.common_util import format_bound_names, search_to_dict
+from app.utils.common_util import search_to_dict
 from app.utils.excel_util import ExcelUtil
 
 from .crud import RoleCRUD
@@ -22,7 +20,7 @@ from .schema import (
     RoleUpdateSchema,
 )
 
-_ROLE_PRELOAD = ["menus"]
+_ROLE_PRELOAD = ["menus", "depts"]
 
 
 class RoleService:
@@ -106,30 +104,14 @@ class RoleService:
         返回:
         - RoleOutSchema: 新创建的角色响应模型
         """
-        crud = RoleCRUD(self.auth, self.db)
-
-        # 软删除保留 code 唯一键：同编码时恢复旧角色，避免重建撞唯一索引。
-        deleted = await crud.get(code=data.code, include_deleted=True)
-        if deleted:
-            if not getattr(deleted, "is_deleted", False):
-                raise CustomException(msg="创建失败，编码已存在")
-            active_name = await crud.get(name=data.name)
-            if active_name and active_name.id != deleted.id:
-                raise CustomException(msg="创建失败，该数据已存在")
-            restored = await crud.restore(
-                id=deleted.id, data=data.model_dump(exclude_none=True)
-            )
-            await clear_permission_cache()
-            return await self.detail(id=restored.id)
-
-        role = await crud.get(name=data.name)
+        role = await RoleCRUD(self.auth, self.db).get(name=data.name)
         if role:
             raise CustomException(msg="创建失败，该数据已存在")
-        obj = await crud.get(code=data.code)
+        obj = await RoleCRUD(self.auth, self.db).get(code=data.code)
         if obj:
             raise CustomException(msg="创建失败，编码已存在")
 
-        new_role = await crud.create(data=data)
+        new_role = await RoleCRUD(self.auth, self.db).create(data=data)
         return await self.detail(id=new_role.id)
 
     async def update(self, id: int, data: RoleUpdateSchema) -> RoleOutSchema:
@@ -150,7 +132,6 @@ class RoleService:
         if exist_code and exist_code.id != id:
             raise CustomException(msg="更新失败，角色编码已存在")
         await RoleCRUD(self.auth, self.db).update(id=id, data=data)
-        await clear_permission_cache()
         return await self.detail(id=id)
 
     async def delete(self, ids: list[int]) -> None:
@@ -170,28 +151,7 @@ class RoleService:
         if len(roles) != len(ids):
             raise CustomException(msg="删除失败，部分ID不存在")
 
-        role_name_map = {role.id: role.name for role in roles}
-        rows = (
-            await self.db.execute(
-                select(UserRolesModel.role_id, UserModel.name, UserModel.username)
-                .join(UserModel, UserModel.id == UserRolesModel.user_id)
-                .where(UserRolesModel.role_id.in_(ids), UserModel.is_deleted.is_(False))
-            )
-        ).all()
-        users_by_role: dict[int, list[str]] = {}
-        for role_id, name, username in rows:
-            label = f"{name}({username})" if name and username else (name or username or "未知用户")
-            users_by_role.setdefault(role_id, []).append(label)
-
-        messages: list[str] = []
-        for role_id, users in users_by_role.items():
-            role_name = role_name_map.get(role_id, str(role_id))
-            messages.append(f"角色「{role_name}」已分配给用户：{format_bound_names(users)}")
-        if messages:
-            raise CustomException(msg="；".join(messages) + "，请先解除用户角色绑定")
-
         await RoleCRUD(self.auth, self.db).delete(ids=ids)
-        await clear_permission_cache()
 
     async def set_permission(self, data: RolePermissionSettingSchema) -> None:
         """设置角色权限（菜单 + 数据权限范围）
@@ -202,6 +162,7 @@ class RoleService:
 
         # 设置数据权限范围（自定义部门关联已废弃，直接清空）
         await RoleCRUD(self.auth, self.db).set(ids=data.role_ids, data_scope=data.data_scope)
+        await self._set_role_depts(role_ids=data.role_ids, dept_ids=[])
 
     async def _load_roles(self, role_ids: list[int], preload: list[str]) -> Sequence[RoleModel]:
         """加载角色并校验存在性。"""
@@ -221,7 +182,15 @@ class RoleService:
             missing = sorted(set(menu_ids) - {m.id for m in menus})
             raise CustomException(msg=f"菜单不存在: {missing}")
         await RoleCRUD(self.auth, self.db).set_role_menus_crud(role_objs=roles, menu_objs=menus)
-        await clear_permission_cache()
+
+    async def _set_role_depts(self, role_ids: list[int], dept_ids: list[int]) -> None:
+        """替换角色部门关联：service 校验存在性，CRUD 只负责持久化。"""
+        roles = await self._load_roles(role_ids, preload=["depts"])
+        depts = [] if not dept_ids else await DeptCRUD(self.auth, self.db).get_list(search={"id": ("in", dept_ids)})
+        if dept_ids and len(depts) != len(set(dept_ids)):
+            missing = sorted(set(dept_ids) - {d.id for d in depts})
+            raise CustomException(msg=f"部门不存在: {missing}")
+        await RoleCRUD(self.auth, self.db).set_role_depts_crud(role_objs=roles, dept_objs=depts)
 
     async def set_available(self, data: BatchSetAvailable) -> None:
         """设置角色可用状态
@@ -238,7 +207,6 @@ class RoleService:
             if rid not in role_map:
                 raise CustomException(msg="该数据不存在")
         await RoleCRUD(self.auth, self.db).set(ids=data.ids, status=data.status)
-        await clear_permission_cache()
 
     @staticmethod
     async def export_list(role_list: list[dict[str, Any]]) -> bytes:

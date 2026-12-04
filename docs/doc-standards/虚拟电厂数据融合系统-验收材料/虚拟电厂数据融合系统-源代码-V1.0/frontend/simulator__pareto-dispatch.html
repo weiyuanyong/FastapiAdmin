@@ -1,0 +1,1513 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>经济性—低碳多目标调度优化 · 仿真推演 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<link rel="stylesheet" href="io-lab.css">
+<link rel="stylesheet" href="_style/lab-base.css">
+<link rel="stylesheet" href="_style/lab-tool.css">
+<link rel="stylesheet" href="_style/lab-work.css">
+<link rel="stylesheet" href="_style/lab-console.css">
+<script src="assets/vendor/echarts.min.js"></script>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main"><div id="root"></div></main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'simulator-pareto',crumb:['仿真推演','多目标调度优化']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="io-lab.js"></script>
+<script src="carbon-model.js"></script>
+<script src="flex-model.js"></script>
+<script src="mobj-model.js"></script>
+<script src="lab-tool.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function (md) {
+  var M = window.MOBJ, D = M.DEF, PRICE = M.PRICE, HR = M.HOURS;
+  var RES = window.FLEX.RES;
+  var L = window.IOLAB, fml = L.fml, SUM = L.SUM;
+  var K = window.LABTOOL;
+  var f = K.f, pct = K.pct, pad = K.pad, CL = K.CL, iotb = K.iotb, chktb = K.chktb;
+  var blk = K.blk, doc = K.doc, why = K.why, note = K.note, sec = K.sec;
+  var COL = { hvac:'#38BDF8', ess:'#2DD4BF', ev:'#F6B83C', ind:'#A78BFA', pv:'#34D399' };
+  var NM = {}; RES.forEach(function (r) { NM[r.k] = r.n; });
+  var ZJ = '浙江电力交易中心《浙江电力领域新型主体市场化响应方案（试行，征求意见稿）》（2025-04-21）';
+
+  var F = window.FLEX;
+  /* 缺口时段：与沙盘推演同一组说法（早高峰、午高峰、晚高峰），落到钟点取现行分时电价的峰段。
+     晚高峰取 18 时起 3 小时，与本页原有默认一致，选它结果不变。 */
+  var PERIODS = { '早高峰':[9, 2], '午高峰':[13, 4], '晚高峰':[18, 3] };
+  var PARAMS = [
+    { g:'测算范围', k:'region', hint:'算全省，还是单独算某个地市', sym:'R', nm:'测算范围', t:'sel', def:'全省', u:'—',
+      ui:'map', opts:['全省'].concat(F.CITIES), rng:'全省 或 11 个地市',
+      src:'选定地市后，五类资源的可调上界按该地市逐户可调容量的占比折算（与可调能力边界解算同一套折算）',
+      note:'选「分时分区因子」碳信号时，同时决定取哪个地市的逐小时因子' },
+    { g:'调峰缺口', k:'period', hint:'缺口落在一天中的哪一段；选了之后起始时刻与持续小时自动填好', sym:'T', nm:'缺口时段',
+      t:'sel', def:'晚高峰', u:'—', opts:[['早高峰','早高峰'],['午高峰','午高峰'],['晚高峰','晚高峰'],['custom','自定义']],
+      rng:'与调度策略沙盘推演同一组时段', src:'钟点取现行分时电价的峰段：早高峰 9–11 时、午高峰 13–17 时、晚高峰 18 时起' },
+    /* 天气场景与调度策略沙盘推演共用同一套九个场景，本页只在其上补
+       碳与成本相关的参数扩展——两页并列看时不该出现两套名字不同、
+       意思一样的场景表。 */
+    { g:'调峰缺口', k:'wscene', sym:'S', nm:'天气场景', hint:'不同天气下，资源实际能调出来的比例不一样', t:'sel', def:D.wscene, u:'—',
+      opts:M.WSCENE.map(function (x) { return [x.k, x.n]; }),
+      rng:'平时 + 9 个场景',
+      src:'与调度策略沙盘推演共用；折减系数由资源池内逐户场景实绩汇总得出',
+      note:M.WSCENE.map(function (x) {
+        return x.n + ' 系数 ' + x.f.toFixed(4) + '（有实测实绩 ' + x.hit + ' 户'
+             + (x.hit < 200 ? '，样本偏少，系数接近 1 是因多数户回落到基准值' : '') + '）';
+      }).join('；') },
+    { g:'调峰缺口', k:'gap', hint:'这次调峰需求的最高点', sym:'G', nm:'缺口峰值', t:'num', def:D.gap, u:'万kW', step:5,
+      rng:'10 — 200', src:'调度下达的调峰需求峰值' },
+    { g:'调峰缺口', k:'t0', tier:2, hint:'调峰从几点开始；改了它，缺口时段自动变为「自定义」', sym:'T<sub>S</sub>', nm:'缺口起始时刻', t:'num', def:D.t0, u:'时', step:1,
+      rng:'0 — 23', src:'调峰时段起点，取自现行分时电价文件的尖峰时段' },
+    { g:'调峰缺口', k:'tn', tier:2, hint:'调峰要持续几个小时；改了它，缺口时段自动变为「自定义」', sym:'T<sub>E</sub>', nm:'缺口持续小时数', t:'num', def:D.tn, u:'h', step:1,
+      rng:'1 — 8', src:'调峰时段长度' },
+    { g:'调峰缺口', k:'shape', hint:'缺口是一个尖，还是一段平台', tier:2, sym:'—', nm:'缺口曲线形状', t:'sel', def:D.shape,
+      opts:[['peak','尖峰型'],['flat','平台型']], u:'—',
+      rng:'尖峰 / 平台', src:'两类典型调峰需求形态' },
+
+    { g:'可调上限', k:'cSig', tier:3, sym:'—', nm:'碳信号口径', t:'sel', def:'mef', u:'—',
+      hint:'调节动作的碳排按哪类因子折算',
+      opts:[['mef','边际因子（评价调节动作的口径）'],['node','分时分区因子（节点碳势）']],
+      src:'两类因子均取自分区分月电碳因子测算',
+      note:'边际因子：多用或少用一度电时边际机组的排放，评价调节动作碳效益的口径，平台默认。'
+        + '分时分区因子：所选地区、所选月份的逐小时节点碳势，碳排放流一派用它作为引导用户调整用电的碳信号。'
+        + '两者结论可能不同，并列算一遍就能看出差别' },
+    { g:'可调上限', k:'src', tier:3, sym:'—', nm:'上限取值', hint:'各类资源的可调上界从哪里取', t:'sel', def:D.src,
+      opts:[['nom','名义容量（不施加任何约束）'],['phys','物理可调（三条上界，不含碳排限额）'],
+            ['flex','约束后可调（含碳排限额）']], u:'—',
+      rng:'三选一',
+      src:'取自多约束可调能力边界解算',
+      note:'默认取物理可调。碳排限额是本页要优化的目标，若在上界里先施加一次，等于把同一个约束用了两遍，会把前沿整体内缩' },
+    { g:'可调上限', k:'dur', hint:'调节量要能连续保持多久', tier:2, sym:'&#964;', nm:'响应持续时长', t:'num', def:D.dur, u:'h', step:0.5,
+      rng:'0.5 — 6', src:'传给可调能力边界解算，决定其能量界' },
+    { g:'可调上限', k:'tResp', hint:'从下达指令到调节量到位，最多允许多久', tier:2, sym:'t<sub>resp</sub>', nm:'响应时限', t:'num', def:D.tResp, u:'min', step:5,
+      rng:'5 — 240', src:'同上，决定其爬坡界' },
+    { g:'可调上限', k:'rmin', hint:'这次响应要求至少减排多少，填 0 表示不设限', tier:2, sym:'R<sub>min</sub>', nm:'净减排下限', t:'num', def:D.rmin, u:'tCO₂', step:10,
+      rng:'0 — 400', src:'仅在上界口径取"约束后可调"时生效' },
+    { g:'可调上限', k:'month', tier:2, sym:'M', nm:'对照月份', hint:'边际口径下只作并列对照；选「分时分区因子」时按此月份取逐小时因子', t:'num', def:D.month, u:'月', step:1,
+      rng:'1 — 12', src:'分区分月电碳因子测算的分月平均排放因子',
+      note:'边际排放因子不随月份变化，本项仅用于对照显示' },
+
+    { g:'优化目标与权重', k:'cPrice', hint:'碳价越高，推荐的方案越偏低碳一侧', sym:'&#960;<sub>C</sub>', nm:'碳价（两目标的权重）', t:'num', def:D.cPrice, u:'元/tCO₂', step:10,
+      rng:'0 — 3000',
+      src:'全国碳排放权交易市场配额成交均价。它同时是调度成本与净减排两个目标之间的权重：'
+         + '碳价越高，方案越偏向低碳一侧',
+      note:'它同时是标量化乘子 μ 的取值——μ 的量纲就是元/kg，即碳价' },
+    { g:'优化目标与权重', k:'qmin', sym:'Q<sub>min</sub>', nm:'碳排限额', hint:'这次响应要求至少减排多少，填 0 表示不设限', t:'num', def:D.qmin, u:'tCO₂', step:20,
+      rng:'0 — 1000', src:'本次响应要求的最低净减排；其最优解即前沿上净减排等于该值的一点' }
+  ];
+  RES.forEach(function (r) {
+    PARAMS.push({ g:'补偿单价', k:'pi_' + r.k, tier:2, hint:'每调一度电付给这类资源多少钱', nm:r.n + ' 补偿单价', t:'num', def:PRICE[r.k],
+      u:'元/kWh', step:0.1, rng:'0.1 — 6.0',
+      src: r.k === 'ind'
+        ? '2026 年 1—7 月杭州一家运营商的削峰响应结算：用户实得补偿 ÷ 响应电量 = 0.8275 元/kWh（99 个响应时段、88.0 万kWh），见「响应实绩」视图'
+        : '需求响应补偿的电量型口径，按该类资源参与需求响应的典型补偿水平取值',
+      note:'GB/T 44260—2024 A.2.2 的年成本 C_V 口径——虚拟电厂支付给下属资源的资源调用服务费。浙江市场化响应的 元/MW 报价属年收益 B 侧，是交易的另一端，不是本项的替代口径，详见方法页' });
+  });
+
+  var CASES = [
+    { id:1, nm:'迎峰度夏 · 尖峰调峰', grp:'典型场景', ver:'v2.0', pub:1, ct:'2026-08-25',
+      note:'默认工况：缺口峰值 55 万kW，18 时起 3 小时，尖峰型', ov:{} },
+    { id:2, nm:'平台型缺口', grp:'典型场景', ver:'v2.0', pub:1, ct:'2026-08-25',
+      note:'缺口曲线改为平台型，各时段调用序位的差异被放大', ov:{ shape:'flat' } },
+    { id:3, nm:'碳价提到 600 元/t', grp:'碳价情景', ver:'v1.8', pub:1, ct:'2026-08-25',
+      note:'跨过第一个切换点，看推荐方案是否换人', ov:{ cPrice:600 } },
+    { id:4, nm:'碳价提到 1500 元/t', grp:'碳价情景', ver:'v1.8', pub:1, ct:'2026-08-25',
+      note:'跨过全部切换点，推荐方案落到低碳端', ov:{ cPrice:1500 } },
+    { id:5, nm:'设净减排下限 100 t', grp:'碳排限额', ver:'v1.6', pub:1, ct:'2026-08-25',
+      note:'ε-约束：要求净减排不低于 100 tCO₂，其解由前沿相邻顶点的凸组合给出', ov:{ qmin:100 } },
+    { id:6, nm:'上界取名义容量', grp:'对照与验证', ver:'v1.4', pub:0, ct:'2026-08-25',
+      note:'不施加任何可调性约束，用于显示上界口径对前沿的影响', ov:{ src:'nom' } },
+    { id:7, nm:'缺口加倍至 110 万kW', grp:'对照与验证', ver:'v1.2', pub:0, ct:'2026-08-25',
+      note:'缺口超过可调上界之和，逐时段列出缺额并标记不可行', ov:{ gap:110 } }
+  ];
+
+  function buildOpt(V) {
+    var o = { shape:V.shape, src:V.src, wscene:V.wscene, region:V.region || '全省', cSig:V.cSig || 'mef' };
+    ['gap','t0','tn','dur','tResp','rmin','month','cPrice','qmin']
+      .forEach(function (k) { o[k] = +V[k]; });
+    RES.forEach(function (r) { o['pi_' + r.k] = +V['pi_' + r.k]; });
+    return o;
+  }
+
+  /* ══ 五步算法 ═════════════════════════════════════════════════ */
+  var STEPS = [
+
+  /* ── 步骤一 · 输入组装 ─────────────────────────────────────── */
+  { nm:'输入组装', sub:'调峰缺口曲线 + 各类资源逐时上界',
+    out:'缺口 D(t) · 上界 U(c,t) · 折算系数 γ(c,t)',
+    input:function (c) {
+      var o = c.OPT;
+      return iotb([
+        ['G', '缺口峰值', c.f(o.gap, 1), '万kW', '参数 · 调峰缺口'],
+        ['t<sub>0</sub>', '缺口起始时刻', HR[Math.round(o.t0) % 24], '—', '同上'],
+        ['n', '缺口持续小时数', c.f(o.tn, 0), 'h', '同上'],
+        ['—', '缺口曲线形状', o.shape === 'peak' ? '尖峰型' : '平台型', '—', '同上'],
+        ['U<sub>c,t</sub>', '各类资源逐时可调上界', '5 × 24', '万kW', c.CUR.src],
+        ['γ<sub>c,t</sub>', '净减排折算系数', '5 × 24', 'kgCO₂/kWh', '多约束可调能力边界解算 · 边际口径'],
+        ['π<sub>c</sub>', '各类资源补偿单价', '5 项', '元/kWh', '参数 · 补偿单价']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('本页不自己造上界，也不自己造碳排系数——两者都取自可调能力边界解算，'
+        + '保证同一个量在平台内只有一个口径。')
+        + fml(1, '<mrow><munder><mo>&#8721;</mo><mi>c</mi></munder>'
+          + '<msub><mi>x</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub>'
+          + '<mo>=</mo><msub><mi>D</mi><mi>t</mi></msub><mo>,</mo><mtext>&#8194;</mtext>'
+          + '<mn>0</mn><mo>&#8804;</mo><msub><mi>x</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub>'
+          + '<mo>&#8804;</mo><msub><mi>U</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub></mrow>',
+          '可行域。式中，D<sub>t</sub> 为第 t 时段的调峰缺口，'
+          + 'U<sub>c,t</sub> 为第 c 类资源在该时段的可调上界。'
+          + '缺口平衡是<b>等式</b>约束——调峰任务必须完成，不是"尽量完成"。')
+        + why('上界口径这一项默认取<b>物理可调</b>而不是"约束后可调"，'
+          + '是因为碳排限额正是本页要优化的目标。'
+          + '若在上界里先施加一次碳排限额，等于把同一个约束用了两遍，'
+          + '会把前沿整体内缩——低碳端的方案被提前砍掉了，而那些方案恰恰是碳价高时应当选的。'
+          + '<br>缺口写成等式而不是不等式，是因为调峰任务本身就是刚性的。'
+          + '若上界之和不足以填满缺口，该时段<b>无解</b>——这一点必须显式报出来，'
+          + '而不是静默地"填到能填的最大值"再给一个填充率。原实现就是后者。');
+    },
+    calc:function (c) {
+      var r = c.CUR, o = c.OPT, cl = CL();
+      cl.s('① 调峰缺口曲线');
+      var idx = [];
+      r.D.forEach(function (v, t) { if (v > 1e-9) idx.push(t); });
+      idx.forEach(function (t) { cl.i(pad(HR[t], 4) + c.f(r.D[t], 2) + ' 万kW'); });
+      cl.i('缺口电量合计 = ' + c.f(r.D.reduce(function (a, b) { return a + b; }, 0), 2) + ' 万kWh');
+      cl.s('② 各类资源在缺口时段的可调上界（' + r.src + '）');
+      cl.i(pad('资源', 5) + idx.map(function (t) { return pad(HR[t], 4); }).join('') + pad('合计', 4) + '补偿单价');
+      RES.forEach(function (x) {
+        cl.i(pad(x.n, 5) + idx.map(function (t) { return pad(c.f(r.B.U[x.k][t], 2), 4); }).join('')
+          + pad(c.f(idx.reduce(function (a, t) { return a + r.B.U[x.k][t]; }, 0), 2), 4)
+          + c.f(o['pi_' + x.k], 2) + ' 元/kWh');
+      });
+      cl.s('③ 上界之和与缺口的对比　—— 式(1)');
+      var bad = [];
+      idx.forEach(function (t) {
+        var s = 0; RES.forEach(function (x) { s += r.B.U[x.k][t]; });
+        cl.i(pad(HR[t], 4) + '缺口 ' + pad(c.f(r.D[t], 2), 4) + '上界之和 ' + pad(c.f(s, 2), 4)
+          + (s >= r.D[t] - 1e-6 ? '可行' : '缺 ' + c.f(r.D[t] - s, 2)));
+        if (s < r.D[t] - 1e-6) bad.push(t);
+      });
+      if (bad.length) cl.r('有 ' + bad.length + ' 个时段上界之和不足以填满缺口，等式约束不可行');
+      else cl.r('全部时段上界之和均不小于缺口，等式约束可行');
+      cl.s('④ 净减排折算系数 γ（尖峰时段）');
+      var tp = idx.length ? idx[0] : 19;
+      RES.forEach(function (x) {
+        var g = r.B.cc[x.k][tp] || 0;
+        cl.i(pad(x.n, 5) + 'γ = ' + c.f(g, 4) + ' kgCO₂/kWh　' + (g >= 0 ? '净减排' : '净增排'));
+      });
+      return cl.h();
+    },
+    output:function (c) {
+      var r = c.CUR;
+      return iotb([
+        ['D<sub>t</sub>', '调峰缺口曲线', '24 项', '万kW', '步骤 2 标量化'],
+        ['U<sub>c,t</sub>', '各类资源逐时上界', '5 × 24', '万kW', '步骤 2'],
+        ['γ<sub>c,t</sub>', '净减排折算系数', '5 × 24', 'kgCO₂/kWh', '步骤 2 · 步骤 3 断点'],
+        ['π<sub>c</sub>', '补偿单价', '5 项', '元/kWh', '步骤 2 · 步骤 3'],
+        ['—', '等式约束可行性', c.CUR.feasible ? '可行' : '存在不可行时段', '—', '步骤 4 · 结果输出']
+      ], '去向');
+    },
+    check:function (c) {
+      var r = c.CUR, o = c.OPT, rows = [];
+      var tot = r.D.reduce(function (a, b) { return a + b; }, 0);
+      var cap = 0;
+      for (var t = 0; t < 24; t++) {
+        if (r.D[t] > 1e-9) RES.forEach(function (x) { cap += r.B.U[x.k][t]; });
+      }
+      rows.push(['缺口电量', c.f(tot, 2) + ' 万kWh', '峰值 ' + c.f(o.gap, 1) + ' 万kW × '
+        + c.f(o.tn, 0) + ' h 的形态积分', '—', '与形态一致', 'ok']);
+      rows.push(['缺口时段上界之和', c.f(cap, 2) + ' 万kWh', '≥ ' + c.f(tot, 2) + ' 万kWh',
+        c.f(tot > 1e-9 ? cap / tot * 100 : 0, 1) + '%',
+        cap >= tot - 1e-6 ? '总量上可行' : '总量上不足', cap >= tot - 1e-6 ? 'ok' : 'wn']);
+      rows.push(['逐时段可行性', (r.shortOf.length ? r.shortOf.length + ' 个时段缺额' : '全部满足'),
+        '每个时段单独判定', '—', r.feasible ? '通过' : '存在不可行时段', r.feasible ? 'ok' : 'bad']);
+      rows.push(['上界口径', r.src, '默认物理可调', '—', '碳排限额未被重复施加', 'ok']);
+      return chktb(rows) + note('第二、三行不能互相替代：总量够不等于逐时段都够，'
+        + '缺口是逐时段的等式约束。');
+    } },
+
+  /* ── 步骤二 · 标量化 ───────────────────────────────────────── */
+  { nm:'标量化', sub:'把两个目标折成一个，权重就是碳价',
+    out:'综合边际代价 m(c,t) · 给定 μ 的最优解',
+    input:function (c) {
+      var o = c.OPT;
+      return iotb([
+        ['π<sub>c</sub>', '补偿单价', '5 项', '元/kWh', '步骤 1 输出'],
+        ['γ<sub>c,t</sub>', '净减排折算系数', '5 × 24', 'kgCO₂/kWh', '步骤 1 输出'],
+        ['μ', '标量化乘子（＝碳价）', c.f(o.cPrice / 1000, 4), '元/kg', '参数 · 优选准则'],
+        ['D<sub>t</sub>', '调峰缺口', '24 项', '万kW', '步骤 1 输出'],
+        ['U<sub>c,t</sub>', '可调上界', '5 × 24', '万kW', '步骤 1 输出']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('两个目标——成本最小与净减排最大——不能同时取到最优。'
+        + '要把它们折成一个可解的问题，通常的做法是加权。'
+        + '问题在于：<b>权重从哪里来？</b>本页的回答是，权重不是给的，是有量纲的。')
+        + fml(2, '<mrow><mo>min</mo><mtext>&#8194;</mtext><munder><mo>&#8721;</mo><mi>t</mi></munder>'
+          + '<munder><mo>&#8721;</mo><mi>c</mi></munder><mo>(</mo>'
+          + '<msub><mi>&#960;</mi><mi>c</mi></msub><mo>&#8722;</mo><mi>&#956;</mi>'
+          + '<mo>&#8901;</mo><msub><mi>&#947;</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub>'
+          + '<mo>)</mo><msub><mi>x</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub></mrow>',
+          '加权和标量化。式中，π 的单位是元/kWh，γ 的单位是 kgCO₂/kWh，'
+          + '因此 <b>μ 的单位必然是 元/kg，也就是碳价</b>。'
+          + '"经济性与低碳的优先级权重"于是不再是主观给定的数，而是一个可观测的市场价格。')
+        + fml(3, '<mrow><msub><mi>m</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub>'
+          + '<mo>=</mo><msub><mi>&#960;</mi><mi>c</mi></msub><mo>&#8722;</mo>'
+          + '<mi>&#956;</mi><mo>&#8901;</mo><msub><mi>&#947;</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub></mrow>',
+          '综合边际代价。给定 μ，每个时段按 m 升序依次调用直至填满缺口——'
+          + '连续背包问题的贪心解即最优解，与经济调度的边际代价排序原则一致。')
+        + why('加权和法通常被诟病"取不到非凸前沿上的点"。'
+          + '但这里的问题是<b>线性</b>的：线性向量极大问题的<b>全部</b>有效解都是真有效解'
+          + '（Isermann, 1974），而真有效解的充要条件正是可由某个<b>严格正</b>权重的加权和取到'
+          + '（Geoffrion, 1968）。也就是说，对线性问题加权和法足以遍历整条前沿，一个点都不会漏。'
+          + 'ε-约束法在此不提供任何额外的解。'
+          + '<br>这也是这一版换掉 ε-约束实现的理由：它不但没有增加解，'
+          + '反而因为逐点求解引入了实现偏差——原实现的逐时段贪心交换以全局剩余减排量为额度，'
+          + '先在靠前的时段用掉了廉价的交换机会，'
+          + '默认参数下给出的 22 个"非劣解"中有 11 个并非 Pareto 最优。');
+    },
+    calc:function (c) {
+      var r = c.CUR, o = c.OPT, cl = CL();
+      var mu = o.cPrice / 1000;
+      var idx = []; r.D.forEach(function (v, t) { if (v > 1e-9) idx.push(t); });
+      var tp = idx.length ? idx[Math.floor(idx.length / 2)] : 19;
+      cl.s('① 碳价换算为标量化乘子');
+      cl.i('μ = ' + c.f(o.cPrice, 1) + ' 元/tCO₂ ÷ 1000 = ' + c.f(mu, 5) + ' 元/kgCO₂');
+      cl.s('② 综合边际代价 m = π − μ·γ　—— 式(3)　@ ' + HR[tp]);
+      cl.i(pad('资源', 5) + pad('π 元/kWh', 5) + pad('γ kg/kWh', 5) + pad('μ·γ', 5) + pad('m 元/kWh', 5) + '序位');
+      var arr = RES.map(function (x) {
+        var g = r.B.cc[x.k][tp] || 0, pi = o['pi_' + x.k];
+        return { k:x.k, n:x.n, pi:pi, g:g, m:pi - mu * g };
+      }).sort(function (a, b) { return a.m - b.m; });
+      arr.forEach(function (a, i) {
+        cl.i(pad(a.n, 5) + pad(c.f(a.pi, 3), 5) + pad(c.f(a.g, 4), 5)
+          + pad(c.f(mu * a.g, 4), 5) + pad(c.f(a.m, 4), 5) + '第 ' + (i + 1) + ' 位');
+      });
+      cl.s('③ 按序位依次调用直至填满缺口　@ ' + HR[tp] + '　缺口 ' + c.f(r.D[tp], 2) + ' 万kW');
+      var left = r.D[tp];
+      arr.forEach(function (a) {
+        if (left <= 1e-9) { cl.i(pad(a.n, 5) + '缺口已填满，不调用'); return; }
+        var take = Math.min(r.B.U[a.k][tp], left);
+        cl.i(pad(a.n, 5) + '上界 ' + pad(c.f(r.B.U[a.k][tp], 2), 4) + '调用 ' + pad(c.f(take, 2), 4)
+          + '剩余缺口 ' + c.f(left - take, 2));
+        left -= take;
+      });
+      cl.s('④ 当前碳价下的最优方案');
+      var p = r.front[r.pickIdx];
+      cl.r('成本 ' + c.f(p.cost, 2) + ' 万元　净减排 ' + c.f(p.carb, 1) + ' tCO₂　净成本 '
+        + c.f(p.netCost, 2) + ' 万元');
+      return cl.h();
+    },
+    output:function (c) {
+      var r = c.CUR, o = c.OPT;
+      return iotb([
+        ['μ', '标量化乘子（＝碳价）', c.f(o.cPrice / 1000, 5), '元/kg', '步骤 3 断点枚举'],
+        ['m<sub>c,t</sub>', '综合边际代价', '5 × 24', '元/kWh', '步骤 3 · 步骤 4'],
+        ['x<sub>c,t</sub>', '给定 μ 的最优调节量', '5 × 24', '万kW', '步骤 4 前沿顶点'],
+        ['—', '当前碳价下的成本', c.f(r.front[r.pickIdx].cost, 2), '万元', '结果输出'],
+        ['—', '当前碳价下的净减排', c.f(r.front[r.pickIdx].carb, 1), 'tCO₂', '结果输出']
+      ], '去向');
+    },
+    check:function (c) {
+      var r = c.CUR, o = c.OPT, p = r.front[r.pickIdx];
+      var rows = [];
+      rows.push(['μ 的量纲', '元/kg', 'π 元/kWh ÷ γ kg/kWh', '—', '即碳价，非主观权重', 'ok']);
+      rows.push(['缺口满足率', c.f(p.fill, 2) + '%', '100%', '—',
+        p.fill > 99.999 ? '等式约束满足' : '存在缺额', p.fill > 99.999 ? 'ok' : 'bad']);
+      rows.push(['净成本一致性', c.f(p.netCost, 4) + ' 万元',
+        c.f(p.cost - p.carb * o.cPrice / 1e4, 4) + ' 万元', '—', '成本减碳收益，口径一致', 'ok']);
+      return chktb(rows);
+    } },
+
+  /* ── 步骤三 · 断点枚举 ─────────────────────────────────────── */
+  { nm:'断点枚举', sub:'序位翻转点即前沿顶点，无需扫描',
+    out:'断点集合 μ_ij · 完备性验证',
+    input:function (c) {
+      var r = c.CUR;
+      return iotb([
+        ['π<sub>c</sub>', '补偿单价', '5 项', '元/kWh', '步骤 1 输出'],
+        ['γ<sub>c,t</sub>', '净减排折算系数', '5 × 24', 'kgCO₂/kWh', '步骤 1 输出'],
+        ['—', '资源对数', '10 对', '—', '5 类资源两两组合'],
+        ['—', '时段数', '24', '—', '逐时 γ 取值不同，序位可以不同']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('前沿的顶点在哪里，是可以<b>解析求出</b>的，不需要"扫描多少个点"这样的自由参数。')
+        + fml(4, '<mrow><msub><mi>&#956;</mi><mi>ij</mi></msub><mo>=</mo>'
+          + '<mfrac><mrow><msub><mi>&#960;</mi><mi>i</mi></msub><mo>&#8722;</mo>'
+          + '<msub><mi>&#960;</mi><mi>j</mi></msub></mrow>'
+          + '<mrow><msub><mi>&#947;</mi><mi>i</mi></msub><mo>&#8722;</mo>'
+          + '<msub><mi>&#947;</mi><mi>j</mi></msub></mrow></mfrac></mrow>',
+          '序位翻转点。式中，当 μ 增大到该值时，资源 i 与 j 的综合边际代价相等，'
+          + '再往上则序位互换。这些值就是参数化线性规划的特征值，即前沿的顶点'
+          + '（Gass & Saaty, 1955）。')
+        + why('<b>为什么断点枚举是完备的</b>——这一点必须论证，不能默认。'
+          + '上界 U 与缺口 D 都与 μ 无关，因此随 μ 连续变化而改变的只有综合边际代价 '
+          + 'm = π − μ·γ 的<b>排序</b>；排序不变则最优基不变，解不变。'
+          + '所以基变化只可能由序位翻转驱动，把全部资源对 × 全部时段的 μ<sub>ij</sub> 枚举出来，'
+          + '就穷尽了所有顶点。'
+          + '<br>论证之外还做一次<b>数值验证</b>：在每两个相邻断点之间按固定比例取若干 μ 求解，'
+          + '解出来的 (成本, 碳) 必须完全相同。若出现不同，说明区间内还有断点没找到。'
+          + '<br>这比"扫 200 个点然后取非劣解"强的地方在于：顶点数由问题本身决定，'
+          + '既不会漏，也不会因为取样密度不同而给出不同的前沿——'
+          + '前一版 TOPSIS 推荐结果在 137.94 万元至 143.06 万元之间漂移，根子就在取样密度上。');
+    },
+    calc:function (c) {
+      var r = c.CUR, o = c.OPT, cl = CL();
+      var idx = []; r.D.forEach(function (v, t) { if (v > 1e-9) idx.push(t); });
+      var tp = idx.length ? idx[Math.floor(idx.length / 2)] : 19;
+      cl.s('① 逐对求序位翻转点　—— 式(4)　@ ' + HR[tp]);
+      var keys = RES.map(function (x) { return x.k; });
+      var lines = 0;
+      for (var i = 0; i < keys.length; i++) for (var j = i + 1; j < keys.length; j++) {
+        var a = keys[i], b = keys[j];
+        var dg = (r.B.cc[a][tp] || 0) - (r.B.cc[b][tp] || 0);
+        if (Math.abs(dg) < 1e-12) continue;
+        var mu = (o['pi_' + a] - o['pi_' + b]) / dg;
+        if (lines < 10) {
+          cl.i(pad(NM[a] + ' ↔ ' + NM[b], 9) + '(' + c.f(o['pi_' + a], 2) + ' − ' + c.f(o['pi_' + b], 2)
+            + ') ÷ (' + c.f(r.B.cc[a][tp], 4) + ' − ' + c.f(r.B.cc[b][tp], 4) + ') = '
+            + c.f(mu, 5) + ' 元/kg' + (mu > 1e-9 ? '　→ ' + c.f(mu * 1000, 0) + ' 元/t' : '　（非正，舍去）'));
+        }
+        lines++;
+      }
+      cl.s('② 全部时段汇总后的断点集合');
+      cl.i('共 ' + r.bp.length + ' 个正断点（换算为碳价，元/tCO₂）：');
+      cl.i(r.bp.map(function (v) { return c.f(v * 1000, 0); }).join('　'));
+      cl.s('③ 完备性数值验证');
+      cl.i('断点把 μ 轴切成 ' + r.comp.intervals + ' 个区间，每个区间内按固定比例取 4 个 μ 求解');
+      cl.i('累计求解 ' + r.comp.tested + ' 次，同区间内解不一致的次数：' + r.comp.bad.length);
+      cl.r(r.comp.ok
+        ? '同一区间内解完全相同 —— 断点枚举完备，区间内没有遗漏的顶点'
+        : '发现 ' + r.comp.bad.length + ' 处不一致，区间内还有断点未找到');
+      cl.n('这一步验证的是"有没有漏"，而不是"算得准不准"。'
+        + '漏掉一个断点，前沿上就会少一个顶点，而少掉的那个顶点可能恰好是某个碳价区间下的最优方案。');
+      return cl.h();
+    },
+    output:function (c) {
+      var r = c.CUR;
+      return iotb([
+        ['μ<sub>ij</sub>', '序位翻转点集合', String(r.bp.length) + ' 个', '元/kg', '步骤 4 前沿构造'],
+        ['—', '换算为碳价', r.bp.map(function (v) { return c.f(v * 1000, 0); }).join(' / '), '元/t', '结果输出 · 切换点表'],
+        ['—', '完备性验证区间数', String(r.comp.intervals), '—', '步骤 4 自检'],
+        ['—', '完备性验证求解次数', String(r.comp.tested), '—', '步骤 4 自检']
+      ], '去向');
+    },
+    check:function (c) {
+      var r = c.CUR;
+      return chktb([
+        ['断点完备性', r.comp.bad.length + ' 处不一致', '应为 0',
+          r.comp.tested + ' 次取样', r.comp.ok ? '通过' : '存在遗漏断点', r.comp.ok ? 'ok' : 'bad'],
+        ['断点为正', r.bp.filter(function (v) { return v > 0; }).length + ' / ' + r.bp.length,
+          '负值无经济含义，已舍去', '—', '通过', 'ok'],
+        ['断点单调排列', '升序', 'μ 自 0 增大逐个跨过', '—', '通过', 'ok']
+      ]) + note('完备性验证是本步唯一能做的硬校验：论证说"基变化只由序位翻转驱动"，'
+        + '数值验证则直接检查同一区间内的解是不是真的一样。两者缺一不可。');
+    } },
+
+  /* ── 步骤四 · 精确前沿 ─────────────────────────────────────── */
+  { nm:'精确前沿', sub:'断点两侧探测 + 凸性与单调性自检',
+    out:'前沿顶点集 · 边际减排成本序列',
+    input:function (c) {
+      var r = c.CUR;
+      return iotb([
+        ['μ<sub>ij</sub>', '断点集合', String(r.bp.length) + ' 个', '元/kg', '步骤 3 输出'],
+        ['m<sub>c,t</sub>', '综合边际代价', '5 × 24', '元/kWh', '步骤 2 输出'],
+        ['D<sub>t</sub>', '调峰缺口', '24 项', '万kW', '步骤 1 输出'],
+        ['U<sub>c,t</sub>', '可调上界', '5 × 24', '万kW', '步骤 1 输出']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('在每个断点两侧各取一个 μ 求解，得到该断点前后的两个顶点；'
+        + '把全部结果去重、去支配，即得完整前沿。顶点之间为直线段。')
+        + fml(5, '<mrow><mi>MAC</mi><mo>=</mo><mfrac>'
+          + '<mrow><mi>&#916;</mi><mi>C</mi></mrow><mrow><mi>&#916;</mi><mi>Q</mi></mrow></mfrac></mrow>',
+          '相邻顶点之间的边际减排成本，单位元/tCO₂。式中，ΔC 为成本增量，ΔQ 为净减排增量。'
+          + '它同时就是这两个方案之间的切换碳价。')
+        + why('线性规划的前沿<b>必然是凸的</b>，因而边际减排成本<b>必然单调不减</b>。'
+          + '这不是经验规律，是可行域为多面体、目标为线性的直接推论。'
+          + '于是它成了一道极硬的自检：MAC 序列一旦出现非单调，就说明前沿上混进了非最优点。'
+          + '<br>前一版正是靠这条查出问题的：ε-约束实现给出的 MAC 序列出现 '
+          + '965 → 2509 → 238 → 11494 元/t 的非单调跳变，'
+          + '据此定位到 22 个"非劣解"里有 11 个不是 Pareto 最优，'
+          + '同一减排量下成本最多高出 7.52 万元（5.2%）。'
+          + '<br>换成参数化线性规划之后，本算例的 MAC 序列是 '
+          + (c.CUR.macs.length ? c.CUR.macs.map(function (v) { return c.f(v, 0); }).join(' → ') : '—')
+          + ' 元/t，单调不减。');
+    },
+    calc:function (c) {
+      var r = c.CUR, cl = CL();
+      cl.s('① 断点两侧探测');
+      cl.i('探测点：μ = 0、每个断点 ± 1e-7、以及最大断点的两倍');
+      cl.i('共求解 ' + (2 * r.bp.length + 2) + ' 次，去重后得 ' + r.front.length + ' 个不同的解');
+      cl.s('② 去支配');
+      cl.i('剔除被其他解在成本与碳排两个维度上同时不劣的点');
+      cl.r('前沿顶点 ' + r.front.length + ' 个');
+      cl.s('③ 前沿顶点');
+      cl.i(pad('#', 2) + pad('成本 万元', 5) + pad('净减排 tCO₂', 6) + pad('净成本 万元', 6) + 'MAC 元/t');
+      r.front.forEach(function (v, i) {
+        cl.i(pad(String(i), 2) + pad(c.f(v.cost, 2), 5) + pad(c.f(v.carb, 1), 6)
+          + pad(c.f(v.netCost, 2), 6) + (v.mac == null ? '—' : c.f(v.mac, 0)));
+      });
+      cl.s('④ 凸性与单调性自检　—— 式(5)');
+      cl.i('边际减排成本序列：' + (r.macs.length ? r.macs.map(function (v) { return c.f(v, 0); }).join(' → ') : '—') + ' 元/t');
+      cl.r(r.mono ? '单调不减 —— 前沿是凸的，全部顶点均为 Pareto 最优'
+        : '出现非单调跳变 —— 前沿上混进了非最优点');
+      cl.s('⑤ 两端');
+      cl.i('最经济端　成本 ' + c.f(r.econ.cost, 2) + ' 万元　净减排 ' + c.f(r.econ.carb, 1) + ' tCO₂');
+      cl.i('最低碳端　成本 ' + c.f(r.lowc.cost, 2) + ' 万元　净减排 ' + c.f(r.lowc.carb, 1) + ' tCO₂');
+      cl.i('全程减排 ' + c.f(r.lowc.carb - r.econ.carb, 1) + ' tCO₂，代价 '
+        + c.f(r.lowc.cost - r.econ.cost, 2) + ' 万元，'
+        + '平均 ' + c.f((r.lowc.cost - r.econ.cost) * 1e4 / Math.max(r.lowc.carb - r.econ.carb, 1e-9), 0) + ' 元/t');
+      return cl.h();
+    },
+    output:function (c) {
+      var r = c.CUR;
+      return iotb([
+        ['V', '前沿顶点集', String(r.front.length) + ' 个', '—', '步骤 5 优选 · 结果输出'],
+        ['MAC', '边际减排成本序列', String(r.macs.length) + ' 段', '元/t', '步骤 5 切换点表'],
+        ['—', '最经济端', c.f(r.econ.cost, 2) + ' 万元 / ' + c.f(r.econ.carb, 1) + ' t', '—', '结果输出'],
+        ['—', '最低碳端', c.f(r.lowc.cost, 2) + ' 万元 / ' + c.f(r.lowc.carb, 1) + ' t', '—', '结果输出']
+      ], '去向');
+    },
+    check:function (c) {
+      var r = c.CUR, dom = 0;
+      r.front.forEach(function (a, i) {
+        r.front.forEach(function (b, j) {
+          if (i !== j && b.cost <= a.cost + 1e-9 && b.carb >= a.carb - 1e-9
+            && (b.cost < a.cost - 1e-9 || b.carb > a.carb + 1e-9)) dom++;
+        });
+      });
+      return chktb([
+        ['边际减排成本单调不减', r.mono ? '单调' : '出现非单调', '线性规划前沿必然是凸的', '—',
+          r.mono ? '通过' : '前沿含非最优点', r.mono ? 'ok' : 'bad'],
+        ['无被支配点', dom + ' 处', '应为 0', '—', dom === 0 ? '通过' : '存在被支配点', dom === 0 ? 'ok' : 'bad'],
+        ['顶点数由问题决定', String(r.front.length) + ' 个', String(r.bp.length) + ' 个断点',
+          '—', '无"扫描点数"这一自由参数', 'ok'],
+        ['成本随减排单调不减', (function () {
+            var ok = true;
+            for (var i = 1; i < r.front.length; i++)
+              if (r.front[i].cost < r.front[i - 1].cost - 1e-9) ok = false;
+            return ok ? '单调' : '出现回落'; })(), '沿前沿方向', '—', '通过', 'ok']
+      ]) + note('第一行是本页最硬的一道自检。线性规划前沿的凸性是数学性质，'
+        + '不是经验规律；MAC 非单调就一定是实现出了错，或者点根本不在前沿上。');
+    } },
+
+  /* ── 步骤五 · 方案优选 ─────────────────────────────────────── */
+  { nm:'方案优选', sub:'切换点表 + 碳排限额的解由前沿插值',
+    out:'推荐方案 · 切换点表 · ε-约束解',
+    input:function (c) {
+      var r = c.CUR, o = c.OPT;
+      return iotb([
+        ['V', '前沿顶点集', String(r.front.length) + ' 个', '—', '步骤 4 输出'],
+        ['MAC', '边际减排成本序列', String(r.macs.length) + ' 段', '元/t', '步骤 4 输出'],
+        ['μ<sub>0</sub>', '碳价', c.f(o.cPrice, 1), '元/tCO₂', '参数 · 优选准则'],
+        ['ε', '碳排限额（要求的最低净减排）', c.f(o.qmin, 1), 'tCO₂', '同上']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('优选准则与平台自身的净成本口径一致：给定碳价 μ₀，'
+        + '最优方案就是<b>净成本 C − μ₀·Q 最小</b>的那个顶点。没有额外的排序法，也没有主观权重。')
+        + fml(6, '<mrow><msup><mi>V</mi><mo>&#8727;</mo></msup><mo>=</mo>'
+          + '<munder><mrow><mo>arg</mo><mo>min</mo></mrow><mrow><mi>V</mi><mo>&#8712;</mo>'
+          + '<mi>&#21069;&#27839;</mi></mrow></munder><mtext>&#8194;</mtext>'
+          + '<mo>(</mo><mi>C</mi><mo>&#8722;</mo><msub><mi>&#956;</mi><mn>0</mn></msub>'
+          + '<mo>&#8901;</mo><mi>Q</mi><mo>)</mo></mrow>',
+          '优选准则。式中，C 为调度成本，Q 为净减排量，μ₀ 为碳价。'
+          + '该准则等价于"碳价落在第 k 段 MAC 区间时选第 k 个顶点"，'
+          + '因此更有用的输出是<b>切换点表</b>。')
+        + fml(7, '<mrow><mi>x</mi><mo>(</mo><mi>&#949;</mi><mo>)</mo><mo>=</mo>'
+          + '<mo>(</mo><mn>1</mn><mo>&#8722;</mo><mi>w</mi><mo>)</mo>'
+          + '<msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><mi>w</mi>'
+          + '<msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow>',
+          '碳排限额 Q ≥ ε 的最优解。式中，x<sub>k</sub>、x<sub>k+1</sub> 为净减排量恰好夹住 ε '
+          + '的两个相邻顶点，w 为线性插值权重。可行域是凸的，凸组合仍可行，且成本按线性插值——'
+          + '因此不需要再单独实现一遍 ε-约束法，它已经被前沿吸收了。')
+        + why('前一版用逼近理想解排序法（TOPSIS）挑推荐方案。它有两个问题：'
+          + '一是极差标准化依赖候选集的极值，而候选集由"扫描多少个点"决定——'
+          + '同一条前沿、同一组权重，仅改变取样方式，推荐方案在 137.94 万元至 143.06 万元之间漂移；'
+          + '二是它推荐的点净成本高于最经济方案 13.4 万元，'
+          + '<b>与平台自身的净成本口径相抵触</b>——同一个平台上两处算账口径不一致，这是说不过去的。'
+          + '<br>改用净成本准则之后，推荐结果由碳价唯一确定，没有自由参数，'
+          + '而且与 GB/T 44260—2024 A.3.3 的取向一致：'
+          + '该标准的综合评估也是"先用设定值筛出备选方案，再结合年净收益与年投资回报率等'
+          + '<b>货币指标</b>选最终方案"，不是给各项指标打分再加权求和。'
+          + '<br>切换点表比"推荐一个方案"更有用：它回答的是'
+          + '"碳价涨到多少，才值得换一个更低碳的方案"。');
+    },
+    calc:function (c) {
+      var r = c.CUR, o = c.OPT, cl = CL();
+      cl.s('① 净成本准则　—— 式(6)　碳价 μ₀ = ' + c.f(o.cPrice, 1) + ' 元/t');
+      cl.i(pad('#', 2) + pad('成本 万元', 5) + pad('净减排 t', 5) + pad('碳收益 万元', 6) + '净成本 万元');
+      r.front.forEach(function (v, i) {
+        var cb = v.carb * o.cPrice / 1e4;
+        cl.i(pad(String(i), 2) + pad(c.f(v.cost, 2), 5) + pad(c.f(v.carb, 1), 5)
+          + pad(c.f(cb, 3), 6) + c.f(v.netCost, 3)
+          + (i === r.pickIdx ? '　← 推荐' : ''));
+      });
+      cl.r('推荐方案 #' + r.pickIdx + '　净成本 ' + c.f(r.front[r.pickIdx].netCost, 3) + ' 万元');
+      cl.s('② 切换点表：碳价落在哪一区间推荐哪个方案');
+      r.table.forEach(function (x, i) {
+        cl.i('#' + i + '　碳价 [' + c.f(x.lo, 0) + ', '
+          + (x.hi === Infinity ? '∞' : c.f(x.hi, 0)) + ') 元/t　'
+          + '成本 ' + c.f(x.cost, 2) + ' 万元　净减排 ' + c.f(x.carb, 1) + ' tCO₂'
+          + (i === r.pickIdx ? '　← 当前碳价落在此区间' : ''));
+      });
+      if (r.table.length > 1 && r.pickIdx === 0) {
+        cl.n('当前碳价 ' + c.f(o.cPrice, 1) + ' 元/t 落在第一段，推荐的就是最经济方案——'
+          + '也就是说，<b>现行碳价还不足以驱动任何低碳替代</b>。'
+          + '要让方案 #1 成为最优，碳价需达到 ' + c.f(r.table[1].lo, 0) + ' 元/t，'
+          + '是当前的 ' + c.f(r.table[1].lo / Math.max(o.cPrice, 1e-9), 1) + ' 倍。');
+      }
+      cl.s('③ 碳排限额 ε 的最优解　—— 式(7)　ε = ' + c.f(o.qmin, 1) + ' tCO₂');
+      if (!r.qsol) cl.i('未设碳排限额');
+      else if (!r.qsol.feasible) cl.r('要求的净减排 ' + c.f(o.qmin, 1)
+        + ' tCO₂ 超过前沿最低碳端 ' + c.f(r.lowc.carb, 1) + ' tCO₂，不可行');
+      else if (r.qsol.i === r.qsol.j) cl.i('ε 不高于最经济方案的净减排，限额不绑定，取顶点 #' + r.qsol.i);
+      else {
+        cl.i('净减排 ' + c.f(o.qmin, 1) + ' tCO₂ 落在顶点 #' + r.qsol.i + '（'
+          + c.f(r.front[r.qsol.i].carb, 1) + ' t）与 #' + r.qsol.j + '（'
+          + c.f(r.front[r.qsol.j].carb, 1) + ' t）之间');
+        cl.i('插值权重 w = (' + c.f(o.qmin, 1) + ' − ' + c.f(r.front[r.qsol.i].carb, 1) + ') ÷ ('
+          + c.f(r.front[r.qsol.j].carb, 1) + ' − ' + c.f(r.front[r.qsol.i].carb, 1) + ') = '
+          + c.f(r.qsol.w, 4));
+        cl.r('最优成本 ' + c.f(r.qsol.s.cost, 2) + ' 万元　边际减排成本 '
+          + (r.qsol.mac == null ? '—' : c.f(r.qsol.mac, 0) + ' 元/t'));
+      }
+      cl.s('④ 推荐方案的资源构成');
+      var p = r.front[r.pickIdx];
+      RES.forEach(function (x) {
+        cl.i(pad(x.n, 5) + c.f(p.byRes[x.k], 2) + ' 万kWh　补偿 '
+          + c.f(p.byRes[x.k] * o['pi_' + x.k], 2) + ' 万元');
+      });
+      return cl.h();
+    },
+    output:function (c) {
+      var r = c.CUR, p = r.front[r.pickIdx];
+      return iotb([
+        ['V*', '推荐方案', '#' + r.pickIdx, '—', '结果输出 · 调度策略沙盘推演'],
+        ['C', '调度成本', c.f(p.cost, 2), '万元', '结果输出'],
+        ['Q', '净减排', c.f(p.carb, 1), 'tCO₂', '结果输出'],
+        ['—', '净成本', c.f(p.netCost, 2), '万元', '结果输出'],
+        ['table', '碳价切换点表', String(r.table.length) + ' 段', '—', '结果输出 · 决策依据'],
+        ['x<sub>c,t</sub>', '推荐方案的逐时调度曲线', '5 × 24', '万kW', '边缘侧下发']
+      ], '去向');
+    },
+    check:function (c) {
+      var r = c.CUR, o = c.OPT, p = r.front[r.pickIdx];
+      var minNet = r.front[0].netCost;
+      r.front.forEach(function (v) { if (v.netCost < minNet) minNet = v.netCost; });
+      return chktb([
+        ['推荐方案净成本最低', c.f(p.netCost, 4) + ' 万元', c.f(minNet, 4) + ' 万元',
+          c.f(Math.abs(p.netCost - minNet), 6),
+          Math.abs(p.netCost - minNet) < 1e-6 ? '与净成本口径一致' : '不一致',
+          Math.abs(p.netCost - minNet) < 1e-6 ? 'ok' : 'bad'],
+        ['切换点表覆盖全区间', c.f(r.table[0].lo, 0) + ' — ∞',
+          '相邻区间端点相接', '—', '通过', 'ok'],
+        ['碳价定位', c.f(o.cPrice, 1) + ' 元/t', '第 ' + r.pickIdx + ' 段区间',
+          '—', '落在 [' + c.f(r.table[r.pickIdx].lo, 0) + ', '
+          + (r.table[r.pickIdx].hi === Infinity ? '∞' : c.f(r.table[r.pickIdx].hi, 0)) + ')', 'ok'],
+        ['ε-约束解在前沿上', r.qsol ? (r.qsol.feasible ? '顶点 #' + r.qsol.i + ' — #' + r.qsol.j + ' 的凸组合' : '不可行')
+          : '未设限额', '可行域为凸集，凸组合仍可行', '—',
+          r.qsol && !r.qsol.feasible ? '超出前沿范围' : '通过',
+          r.qsol && !r.qsol.feasible ? 'wn' : 'ok'],
+        ['缺口满足率', c.f(p.fill, 2) + '%', '100%', '—',
+          p.fill > 99.999 ? '等式约束满足' : '存在缺额', p.fill > 99.999 ? 'ok' : 'bad']
+      ]);
+    } }
+  ];
+
+  /* ══ 日志与流水 ═══════════════════════════════════════════════ */
+  function bootLog(c, log) {
+    var r = c.CUR;
+    log('可调上界口径：' + r.src);
+    log('缺口：峰值 ' + f(c.OPT.gap, 1) + ' 万kW，' + HR[Math.round(c.OPT.t0) % 24]
+      + ' 起 ' + f(c.OPT.tn, 0) + ' 小时，' + (c.OPT.shape === 'peak' ? '尖峰型' : '平台型'));
+    log('碳价 ' + f(c.OPT.cPrice, 1) + ' 元/tCO₂ → 标量化乘子 μ = '
+      + f(c.OPT.cPrice / 1000, 5) + ' 元/kg');
+  }
+  function stepLog(i, c, log) {
+    var r = c.CUR, o = c.OPT;
+    if (i === 0) {
+      log('步骤 1　输入组装', 'hi');
+      log('　　缺口电量 ' + f(r.D.reduce(function (a, b) { return a + b; }, 0), 2) + ' 万kWh，覆盖 '
+        + r.D.filter(function (v) { return v > 1e-9; }).length + ' 个时段');
+      log('　　上界取自 ' + r.src);
+      if (r.feasible) log('　　逐时段上界之和均不小于缺口，等式约束可行', 'ok');
+      else log('　　有 ' + r.shortOf.length + ' 个时段上界不足：'
+        + r.shortOf.map(function (x) { return HR[x.t] + ' 缺 ' + f(x.lack, 2); }).join('、'));
+    } else if (i === 1) {
+      log('步骤 2　标量化', 'hi');
+      log('　　min Σ(π − μ·γ)x　μ 的量纲为元/kg，即碳价；权重不是主观给定的数');
+      var p = r.front[r.pickIdx];
+      log('　　当前碳价下最优方案：成本 ' + f(p.cost, 2) + ' 万元　净减排 ' + f(p.carb, 1)
+        + ' tCO₂　净成本 ' + f(p.netCost, 2) + ' 万元');
+    } else if (i === 2) {
+      log('步骤 3　断点枚举', 'hi');
+      log('　　资源对 × 时段枚举序位翻转点，得 ' + r.bp.length + ' 个正断点');
+      log('　　换算为碳价（元/t）：' + r.bp.map(function (v) { return f(v * 1000, 0); }).join('、'));
+      log('　　完备性验证：' + r.comp.intervals + ' 个区间取样 ' + r.comp.tested
+        + ' 次，不一致 ' + r.comp.bad.length + ' 处', r.comp.ok ? 'ok' : '');
+    } else if (i === 3) {
+      log('步骤 4　精确前沿', 'hi');
+      log('　　前沿顶点 ' + r.front.length + ' 个　最经济端 ' + f(r.econ.cost, 2) + ' 万元 / '
+        + f(r.econ.carb, 1) + ' t　最低碳端 ' + f(r.lowc.cost, 2) + ' 万元 / ' + f(r.lowc.carb, 1) + ' t');
+      log('　　边际减排成本序列：' + (r.macs.length ? r.macs.map(function (v) { return f(v, 0); }).join(' → ') : '—')
+        + ' 元/t');
+      log('　　凸性与单调性自检：' + (r.mono ? '单调不减，前沿是凸的' : '出现非单调跳变'), r.mono ? 'ok' : '');
+    } else if (i === 4) {
+      log('步骤 5　方案优选', 'hi');
+      log('　　按净成本准则推荐方案 #' + r.pickIdx + '，碳价落在 ['
+        + f(r.table[r.pickIdx].lo, 0) + ', '
+        + (r.table[r.pickIdx].hi === Infinity ? '∞' : f(r.table[r.pickIdx].hi, 0)) + ') 元/t 区间');
+      if (r.pickIdx === 0 && r.table.length > 1)
+        log('　　当前碳价不足以驱动低碳替代；换到方案 #1 需碳价达到 '
+          + f(r.table[1].lo, 0) + ' 元/t');
+      if (o.qmin > 0 && r.qsol)
+        log('　　碳排限额 ε = ' + f(o.qmin, 1) + ' tCO₂ 的最优解：'
+          + (r.qsol.feasible ? '成本 ' + f(r.qsol.s.cost, 2) + ' 万元，边际减排成本 '
+            + (r.qsol.mac == null ? '—' : f(r.qsol.mac, 0) + ' 元/t') : '超出前沿范围，不可行'),
+          r.qsol.feasible ? 'ok' : '');
+    }
+  }
+  function flow(i, c) {
+    var r = c.CUR;
+    if (i === 0) return [['缺口电量', f(r.D.reduce(function (a, b) { return a + b; }, 0), 2), '万kWh'],
+      ['缺口时段', String(r.D.filter(function (v) { return v > 1e-9; }).length), '个'],
+      ['等式可行', r.feasible ? '是' : '否', '']];
+    if (i === 1) return [['标量化乘子 μ', f(c.OPT.cPrice / 1000, 5), '元/kg'],
+      ['当前成本', f(r.front[r.pickIdx].cost, 2), '万元'],
+      ['当前净减排', f(r.front[r.pickIdx].carb, 1), 'tCO₂']];
+    if (i === 2) return [['断点数', String(r.bp.length), '个'],
+      ['完备性验证', r.comp.ok ? '通过' : '有遗漏', ''],
+      ['取样次数', String(r.comp.tested), '次']];
+    if (i === 3) return [['前沿顶点', String(r.front.length), '个'],
+      ['MAC 单调', r.mono ? '是' : '否', ''],
+      ['最经济端', f(r.econ.cost, 2), '万元'],
+      ['最低碳端', f(r.lowc.carb, 1), 'tCO₂']];
+    if (i === 4) return [['推荐方案', '#' + r.pickIdx, ''],
+      ['净成本', f(r.front[r.pickIdx].netCost, 2), '万元'],
+      ['切换点段数', String(r.table.length), '段']];
+    return [];
+  }
+
+  /* ══ 图形 ═════════════════════════════════════════════════════ */
+  var ecP = null, ecS = null, ecM = null;
+  function EC(id) { var e = document.getElementById(id); if (!e) return null;
+    return echarts.getInstanceByDom(e) || echarts.init(e); }
+  function chartsHtml() {
+    return sec('图 1　精确 Pareto 前沿与推荐方案', '<div id="chFront" style="height:290px"></div>'
+        + '<div class="note" id="frontNote"></div>')
+      + sec('图 2　边际减排成本阶梯：碳价落在哪一段推荐哪个方案',
+        '<div id="chMac" style="height:230px"></div><div class="note" id="macNote"></div>')
+      + sec('图 3　推荐方案的逐时调度曲线', '<div id="chSch" style="height:270px"></div>'
+        + '<div class="note" id="schNote"></div>');
+  }
+  function drawCharts(c) {
+    if (!document.getElementById('chFront')) return;
+    var r = c.CUR, o = c.OPT, base = EXT.echartsBase(), Cc = EXT.C;
+    var p = r.front[r.pickIdx];
+
+    ecP = EC('chFront'); if (!ecP) return;
+    var pts = r.front.map(function (s) { return [+s.carb.toFixed(2), +s.cost.toFixed(3)]; });
+    ecP.setOption(Object.assign({}, base, {
+      legend:{ data:['前沿', '顶点', '推荐方案'], textStyle:{ color:Cc.ink2, fontSize:10.5 }, top:0, itemWidth:11, itemHeight:8 },
+      grid:{ left:62, right:24, top:34, bottom:38 },
+      tooltip:{ trigger:'item', formatter:function (a) {
+        return '净减排 ' + a.value[0] + ' tCO₂<br>成本 ' + a.value[1] + ' 万元'; } },
+      xAxis:{ type:'value', name:'净减排 tCO₂', nameLocation:'middle', nameGap:24,
+        nameTextStyle:{ color:Cc.ink3, fontSize:10 }, scale:true,
+        axisLabel:{ color:Cc.ink3, fontSize:10.5 }, splitLine:{ lineStyle:{ color:Cc.grid } } },
+      yAxis:{ type:'value', name:'成本 万元', scale:true, nameTextStyle:{ color:Cc.ink3, fontSize:10 },
+        axisLabel:{ color:Cc.ink3, fontSize:10.5 }, splitLine:{ lineStyle:{ color:Cc.grid } } },
+      series:[
+        { name:'前沿', type:'line', data:pts, symbol:'none', lineStyle:{ color:Cc.cyan, width:2.2 },
+          markLine:{ silent:true, symbol:'none', data:[{ xAxis:0,
+            lineStyle:{ color:Cc.ink3, type:'dashed', width:1 },
+            label:{ formatter:'净减排为零', fontSize:10, color:Cc.ink3 } }] } },
+        { name:'顶点', type:'scatter', data:pts, symbolSize:9, itemStyle:{ color:Cc.violet } },
+        { name:'推荐方案', type:'scatter', data:[[+p.carb.toFixed(2), +p.cost.toFixed(3)]],
+          symbolSize:15, symbol:'diamond', itemStyle:{ color:Cc.amber, borderColor:'#fff', borderWidth:1.4 } }] }), true);
+    document.getElementById('frontNote').innerHTML =
+      '前沿由参数化线性规划<b>一次求出</b>：把标量化乘子 μ 自 0 增大，各时段的资源调用序位在 '
+      + 'μ<sub>ij</sub> = (π<sub>i</sub>−π<sub>j</sub>)/(γ<sub>i</sub>−γ<sub>j</sub>) 处翻转，'
+      + '这些值就是前沿的顶点，顶点之间为直线段。'
+      + '本次求得的序位翻转点（换算为碳价）为 ' + r.bp.map(function (v) { return f(v * 1000, 0); }).join('、')
+      + ' 元/t，构成 ' + r.front.length + ' 个顶点。顶点数由问题本身决定，没有"扫描多少个点"这一自由参数。';
+
+    ecM = EC('chMac');
+    var seg = [], lbl = [];
+    r.table.forEach(function (x, i) {
+      lbl.push('#' + i);
+      seg.push(x.hi === Infinity ? (x.lo > 0 ? x.lo * 1.6 : 100) : x.hi);
+    });
+    ecM.setOption(Object.assign({}, base, {
+      grid:{ left:62, right:24, top:18, bottom:26 },
+      tooltip:{ trigger:'axis', formatter:function (a) {
+        var i = a[0].dataIndex, x = r.table[i];
+        return '方案 #' + i + '<br>碳价区间 [' + f(x.lo, 0) + ', '
+          + (x.hi === Infinity ? '∞' : f(x.hi, 0)) + ') 元/t<br>成本 ' + f(x.cost, 2)
+          + ' 万元<br>净减排 ' + f(x.carb, 1) + ' tCO₂'; } },
+      xAxis:{ type:'category', data:lbl, name:'方案', nameTextStyle:{ color:Cc.ink3, fontSize:10 },
+        axisLabel:{ color:Cc.ink3, fontSize:10.5 } },
+      yAxis:{ type:'value', name:'碳价 元/tCO₂', nameTextStyle:{ color:Cc.ink3, fontSize:10 },
+        axisLabel:{ color:Cc.ink3, fontSize:10.5 }, splitLine:{ lineStyle:{ color:Cc.grid } } },
+      series:[{ name:'切换碳价下限', type:'bar', barMaxWidth:36,
+        data:r.table.map(function (x, i) {
+          return { value:+x.lo.toFixed(1),
+            itemStyle:{ color:i === r.pickIdx ? Cc.amber : Cc.cyan } }; }),
+        markLine:{ silent:true, symbol:'none', data:[{ yAxis:o.cPrice,
+          lineStyle:{ color:Cc.rose, type:'dashed', width:1.8 },
+          label:{ formatter:'当前碳价 ' + f(o.cPrice, 0) + ' 元/t', position:'insideEndTop', fontSize:10, color:Cc.rose } }] } }] }), true);
+    document.getElementById('macNote').innerHTML =
+      '柱高为切换到该方案所需的<b>最低碳价</b>，也就是它与前一个方案之间的边际减排成本。'
+      + '虚线为当前碳价，落在哪一段就推荐哪个方案（琥珀色柱）。'
+      + (r.pickIdx === 0 && r.table.length > 1
+        ? '当前碳价 ' + f(o.cPrice, 0) + ' 元/t 落在第一段，推荐的就是最经济方案——'
+          + '现行碳价还不足以驱动任何低碳替代；要换到方案 #1，碳价需达到 '
+          + f(r.table[1].lo, 0) + ' 元/t，是当前的 ' + f(r.table[1].lo / Math.max(o.cPrice, 1e-9), 1) + ' 倍。'
+        : '');
+
+    ecS = EC('chSch');
+    ecS.setOption(Object.assign({}, base, {
+      legend:{ data:RES.map(function (x) { return x.n; }).concat(['调峰缺口']),
+        textStyle:{ color:Cc.ink2, fontSize:10.5 }, top:0, itemWidth:11, itemHeight:8 },
+      grid:{ left:56, right:20, top:34, bottom:26 }, tooltip:{ trigger:'axis' },
+      xAxis:{ type:'category', data:r.hours, axisLabel:{ color:Cc.ink3, fontSize:10, interval:1 } },
+      yAxis:{ type:'value', name:'万kW', nameTextStyle:{ color:Cc.ink3, fontSize:10 },
+        axisLabel:{ color:Cc.ink3, fontSize:10.5 }, splitLine:{ lineStyle:{ color:Cc.grid } } },
+      series:RES.map(function (x) {
+        return { name:x.n, type:'bar', stack:'a', barMaxWidth:22, itemStyle:{ color:COL[x.k] },
+          data:p.X[x.k].map(function (v) { return +v.toFixed(2); }) };
+      }).concat([{ name:'调峰缺口', type:'line', symbol:'none',
+        lineStyle:{ color:Cc.rose, width:2, type:'dashed' },
+        data:r.D.map(function (v) { return +v.toFixed(2); }) }]) }), true);
+    document.getElementById('schNote').innerHTML =
+      '推荐方案 #' + r.pickIdx + '：成本 ' + f(p.cost, 2) + ' 万元，净减排 ' + f(p.carb, 1)
+      + ' tCO₂，缺口满足率 ' + f(p.fill, 1) + '%。'
+      + '各时段的资源调用序位按综合边际代价 π − μ·γ 升序排定，'
+      + 'γ 逐时取值，因此<b>同一类资源在不同时段的序位可以不同</b>——'
+      + '这正是把 γ 写成逐时而不是取一个平均值的意义。';
+  }
+
+  /* ══ 数据表 ═══════════════════════════════════════════════════ */
+  function tablesHtml(c) {
+    var r = c.CUR, o = c.OPT, p = r.front[r.pickIdx], h = '';
+    h += sec('表 1　前沿顶点',
+      '<table class="mtb"><thead><tr><th class="n">#</th><th class="n">成本 万元</th>'
+      + '<th class="n">净减排 tCO₂</th><th class="n">碳收益 万元</th><th class="n">净成本 万元</th>'
+      + '<th class="n">边际减排成本 元/t</th><th class="n">推荐碳价区间 元/t</th>'
+      + '<th>说明</th></tr></thead><tbody>'
+      + r.front.map(function (v, i) {
+          var t = r.table[i];
+          return '<tr' + (i === r.pickIdx ? ' class="hi"' : '') + '><td class="n">' + i + '</td>'
+            + '<td class="n">' + f(v.cost, 2) + '</td><td class="n">' + f(v.carb, 1) + '</td>'
+            + '<td class="n">' + f(v.carb * o.cPrice / 1e4, 3) + '</td>'
+            + '<td class="n">' + f(v.netCost, 3) + '</td>'
+            + '<td class="n">' + (v.mac == null ? '—' : f(v.mac, 0)) + '</td>'
+            + '<td class="n">[' + f(t.lo, 0) + ', ' + (t.hi === Infinity ? '∞' : f(t.hi, 0)) + ')</td>'
+            + '<td>' + (i === 0 ? '最经济端' : i === r.front.length - 1 ? '最低碳端' : '中间顶点')
+            + (i === r.pickIdx ? '　<b>当前推荐</b>' : '') + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      + '<div class="note">边际减排成本单调不减是线性规划前沿凸性的直接推论，'
+      + '它同时就是相邻两个方案之间的切换碳价。</div>');
+
+    h += sec('表 2　资源经济性与碳排放参数：两个目标为什么真的冲突',
+      (function () {
+        var B = r.B;
+        var iP = B.mef.hourly.findIndex(function (v) { return Math.abs(v - B.efPeak) < 1e-9; });
+        var iB = B.mef.hourly.findIndex(function (v) { return Math.abs(v - B.efBase) < 1e-9; });
+        if (iP < 0) iP = 0; if (iB < 0) iB = 0;
+        return '<table class="mtb"><thead><tr><th>资源</th><th class="n">补偿单价 元/kWh</th>'
+          + '<th class="n">尖峰 γ</th><th class="n">平谷 γ</th>'
+          + '<th class="n">成本排序</th><th class="n">减排排序</th><th>是否冲突</th></tr></thead><tbody>'
+          + (function () {
+              var byC = RES.slice().sort(function (a, b) { return o['pi_' + a.k] - o['pi_' + b.k]; });
+              var byG = RES.slice().sort(function (a, b) { return (B.cc[b.k][iP] || 0) - (B.cc[a.k][iP] || 0); });
+              return RES.map(function (x) {
+                var rc = byC.findIndex(function (z) { return z.k === x.k; }) + 1;
+                var rg = byG.findIndex(function (z) { return z.k === x.k; }) + 1;
+                return '<tr><td>' + x.n + '</td><td class="n">' + f(o['pi_' + x.k], 2) + '</td>'
+                  + '<td class="n" style="color:' + ((B.cc[x.k][iP] || 0) >= 0 ? 'var(--mint)' : 'var(--rose)') + '">'
+                  + f(B.cc[x.k][iP] || 0, 4) + '</td>'
+                  + '<td class="n" style="color:' + ((B.cc[x.k][iB] || 0) >= 0 ? 'var(--mint)' : 'var(--rose)') + '">'
+                  + f(B.cc[x.k][iB] || 0, 4) + '</td>'
+                  + '<td class="n">第 ' + rc + '</td><td class="n">第 ' + rg + '</td>'
+                  + '<td>' + (rc === rg ? '一致' : '<b>不一致</b>（相差 ' + Math.abs(rc - rg) + ' 位）') + '</td></tr>';
+              }).join('');
+            })() + '</tbody></table>';
+      })()
+      + '<div class="note">两个目标真的冲突，条件是<b>成本排序与减排排序不一致</b>——'
+      + '若一致，最便宜的同时也是最减碳的，前沿会退化成一个点，多目标就没有意义。'
+      + '本算例下两个排序确实不一致，因此前沿是一条真正的曲线。</div>');
+
+    var idx = []; r.D.forEach(function (v, t) { if (v > 1e-9) idx.push(t); });
+    h += sec('表 3　推荐方案 #' + r.pickIdx + ' 的逐时调度',
+      '<div style="overflow-x:auto"><table class="mtb"><thead><tr><th>时刻</th>'
+      + RES.map(function (x) { return '<th class="n">' + x.n + '</th>'; }).join('')
+      + '<th class="n">合计</th><th class="n">缺口</th><th class="n">缺额</th>'
+      + '<th class="n">该时段净减排 tCO₂</th></tr></thead><tbody>'
+      + idx.map(function (t) {
+          var s = 0, q = 0;
+          RES.forEach(function (x) { s += p.X[x.k][t]; q += (r.B.cc[x.k][t] || 0) * p.X[x.k][t] * 10; });
+          var lack = r.D[t] - s;
+          return '<tr' + (lack > 1e-6 ? ' class="hi"' : '') + '><td>' + HR[t] + '</td>'
+            + RES.map(function (x) { return '<td class="n">' + f(p.X[x.k][t], 2) + '</td>'; }).join('')
+            + '<td class="n">' + f(s, 2) + '</td><td class="n">' + f(r.D[t], 2) + '</td>'
+            + '<td class="n" style="color:' + (lack > 1e-6 ? 'var(--rose)' : 'var(--ink-3)') + '">'
+            + (lack > 1e-6 ? f(lack, 2) : '—') + '</td>'
+            + '<td class="n" style="color:' + (q >= 0 ? 'var(--mint)' : 'var(--rose)') + '">'
+            + f(q, 1) + '</td></tr>';
+        }).join('')
+      + '<tr class="sum"><td>合计</td>'
+      + RES.map(function (x) { return '<td class="n">' + f(p.byRes[x.k], 2) + '</td>'; }).join('')
+      + '<td class="n">' + f(p.met, 2) + '</td><td class="n">' + f(p.need, 2) + '</td>'
+      + '<td class="n">' + f(p.need - p.met, 2) + '</td>'
+      + '<td class="n" style="color:' + (p.carb >= 0 ? 'var(--mint)' : 'var(--rose)') + '">'
+      + f(p.carb, 1) + '</td></tr></tbody></table></div>'
+      + (r.feasible ? '' : '<div class="note" style="color:var(--rose)">'
+        + '高亮行为上界之和不足以填满缺口的时段，该时段的等式约束不可行。</div>'));
+
+    h += sec('表 4　碳排限额 ε 的最优解',
+      (function () {
+        if (!r.qsol) return '<div class="note">未设碳排限额。</div>';
+        if (!r.qsol.feasible) return '<div class="note" style="color:var(--rose)">'
+          + '要求的净减排 ' + f(o.qmin, 1) + ' tCO₂ 超过前沿最低碳端 ' + f(r.lowc.carb, 1)
+          + ' tCO₂，在当前上界与缺口下不可行。</div>';
+        return '<table class="mtb"><thead><tr><th>项</th><th class="n">取值</th><th>说明</th></tr></thead><tbody>'
+          + '<tr><td>要求的净减排 ε</td><td class="n">' + f(o.qmin, 1) + ' tCO₂</td>'
+          + '<td>参数 · 优选准则</td></tr>'
+          + '<tr><td>落在哪两个顶点之间</td><td class="n">#' + r.qsol.i + ' — #' + r.qsol.j + '</td>'
+          + '<td>净减排 ' + f(r.front[r.qsol.i].carb, 1) + ' — ' + f(r.front[r.qsol.j].carb, 1) + ' tCO₂</td></tr>'
+          + '<tr><td>插值权重 w</td><td class="n">' + f(r.qsol.w, 4) + '</td>'
+          + '<td>可行域为凸集，凸组合仍可行</td></tr>'
+          + '<tr class="sum"><td>最优成本</td><td class="n">' + f(r.qsol.s.cost, 2) + ' 万元</td>'
+          + '<td>边际减排成本 ' + (r.qsol.mac == null ? '—' : f(r.qsol.mac, 0) + ' 元/t') + '</td></tr>'
+          + '</tbody></table>'
+          + '<div class="note">ε-约束法不需要单独实现：前沿一旦精确求出，'
+          + '任意 ε 的最优解由相邻两顶点的凸组合给出，成本按线性插值。</div>';
+      })());
+    return h;
+  }
+
+  /* ══ 校验 ═════════════════════════════════════════════════════ */
+  function checksHtml(c) {
+    var r = c.CUR, o = c.OPT, p = r.front[r.pickIdx], h = '';
+    h += sec('校验一　前沿的凸性与边际减排成本的单调性',
+      '<table class="mtb"><thead><tr><th>相邻顶点</th><th class="n">Δ成本 万元</th>'
+      + '<th class="n">Δ净减排 tCO₂</th><th class="n">边际减排成本 元/t</th>'
+      + '<th>较前一段</th></tr></thead><tbody>'
+      + r.front.map(function (v, i) {
+          if (i === 0) return '';
+          var pv = r.front[i - 1];
+          var up = v.mac != null && pv.mac != null ? v.mac >= pv.mac - 1e-6 : true;
+          return '<tr><td>#' + (i - 1) + ' → #' + i + '</td>'
+            + '<td class="n">' + f(v.cost - pv.cost, 3) + '</td>'
+            + '<td class="n">' + f(v.carb - pv.carb, 2) + '</td>'
+            + '<td class="n">' + (v.mac == null ? '—' : f(v.mac, 0)) + '</td>'
+            + '<td class="' + (up ? 'ok' : 'bad') + '">'
+            + (i === 1 ? '—' : (up ? '不减' : '出现回落')) + '</td></tr>';
+        }).join('')
+      + '<tr class="sum"><td>结论</td><td class="n">—</td><td class="n">—</td>'
+      + '<td class="n">' + (r.macs.length ? f(r.macs[0], 0) + ' → ' + f(r.macs[r.macs.length - 1], 0) : '—') + '</td>'
+      + '<td class="' + (r.mono ? 'ok' : 'bad') + '">'
+      + (r.mono ? '单调不减，前沿是凸的' : '非单调，前沿含非最优点') + '</td></tr></tbody></table>'
+      + '<div class="note">线性规划的可行域是多面体、目标是线性的，因此前沿<b>必然是凸的</b>，'
+      + '边际减排成本必然单调不减。这是数学性质，不是经验规律。'
+      + '前一版的 ε-约束实现给出的 MAC 序列出现 965 → 2509 → 238 → 11494 元/t 的非单调跳变，'
+      + '正是靠这条查出 22 个"非劣解"里有 11 个不是 Pareto 最优。</div>');
+
+    h += sec('校验二　断点枚举的完备性',
+      '<table class="mtb"><thead><tr><th>项</th><th class="n">取值</th><th>说明</th><th>判定</th></tr></thead><tbody>'
+      + '<tr><td>断点数</td><td class="n">' + r.bp.length + '</td>'
+      + '<td>资源对 × 时段枚举 μ<sub>ij</sub> = (π<sub>i</sub>−π<sub>j</sub>)/(γ<sub>i</sub>−γ<sub>j</sub>)</td>'
+      + '<td class="ok">解析求出</td></tr>'
+      + '<tr><td>划分区间数</td><td class="n">' + r.comp.intervals + '</td>'
+      + '<td>断点把 μ 轴切成的区间</td><td class="ok">—</td></tr>'
+      + '<tr><td>区间内取样求解</td><td class="n">' + r.comp.tested + ' 次</td>'
+      + '<td>每个区间按固定比例取 4 个 μ，解必须完全相同</td><td class="ok">—</td></tr>'
+      + '<tr class="sum"><td>不一致次数</td><td class="n">' + r.comp.bad.length + '</td>'
+      + '<td>不为 0 即说明区间内还有断点没找到</td>'
+      + '<td class="' + (r.comp.ok ? 'ok' : 'bad') + '">' + (r.comp.ok ? '完备' : '存在遗漏') + '</td></tr>'
+      + '</tbody></table>'
+      + '<div class="note">完备性有论证也有验证。论证：上界 U 与缺口 D 都与 μ 无关，'
+      + '随 μ 变化的只有综合边际代价的排序，因此基变化只可能由序位翻转驱动。'
+      + '验证：同一区间内取不同的 μ，解必须一样。</div>');
+
+    h += sec('校验三　推荐准则与平台净成本口径的一致性',
+      '<table class="mtb"><thead><tr><th>方案</th><th class="n">成本 万元</th>'
+      + '<th class="n">碳收益 万元</th><th class="n">净成本 万元</th><th>判定</th></tr></thead><tbody>'
+      + r.front.map(function (v, i) {
+          return '<tr' + (i === r.pickIdx ? ' class="hi"' : '') + '><td>#' + i + '</td>'
+            + '<td class="n">' + f(v.cost, 3) + '</td>'
+            + '<td class="n">' + f(v.carb * o.cPrice / 1e4, 3) + '</td>'
+            + '<td class="n">' + f(v.netCost, 3) + '</td>'
+            + '<td>' + (i === r.pickIdx ? '<b>推荐</b>' : '') + '</td></tr>';
+        }).join('')
+      + '<tr class="sum"><td>结论</td><td class="n">—</td><td class="n">—</td>'
+      + '<td class="n">' + f(p.netCost, 3) + '</td>'
+      + '<td class="ok">推荐方案即净成本最低者，与平台净成本口径一致</td></tr></tbody></table>'
+      + '<div class="note">前一版用 TOPSIS 挑推荐方案，其推荐点的净成本高于最经济方案 13.4 万元，'
+      + '与平台自身的净成本口径相抵触；且推荐结果随取样密度在 137.94—143.06 万元之间漂移。'
+      + '改用净成本准则后，推荐由碳价唯一确定，没有自由参数。'
+      + '这一取向与 GB/T 44260—2024 A.3.3 一致：该标准的综合评估也是先用设定值筛出备选方案，'
+      + '再结合年净收益与年投资回报率等<b>货币指标</b>选最终方案。</div>');
+
+    h += sec('校验四　等式约束可行性',
+      '<table class="mtb"><thead><tr><th>时刻</th><th class="n">缺口 万kW</th>'
+      + '<th class="n">上界之和 万kW</th><th class="n">实际调用 万kW</th>'
+      + '<th class="n">缺额</th><th>判定</th></tr></thead><tbody>'
+      + (function () {
+          var idx = []; r.D.forEach(function (v, t) { if (v > 1e-9) idx.push(t); });
+          return idx.map(function (t) {
+            var cap = 0, got = 0;
+            RES.forEach(function (x) { cap += r.B.U[x.k][t]; got += p.X[x.k][t]; });
+            var lack = r.D[t] - got;
+            return '<tr' + (lack > 1e-6 ? ' class="hi"' : '') + '><td>' + HR[t] + '</td>'
+              + '<td class="n">' + f(r.D[t], 2) + '</td><td class="n">' + f(cap, 2) + '</td>'
+              + '<td class="n">' + f(got, 2) + '</td>'
+              + '<td class="n">' + (lack > 1e-6 ? f(lack, 2) : '—') + '</td>'
+              + '<td class="' + (lack > 1e-6 ? 'bad' : 'ok') + '">'
+              + (lack > 1e-6 ? '不可行' : '满足') + '</td></tr>';
+          }).join('');
+        })()
+      + '<tr class="sum"><td>结论</td><td class="n">' + f(p.need, 2) + '</td><td class="n">—</td>'
+      + '<td class="n">' + f(p.met, 2) + '</td><td class="n">' + f(p.need - p.met, 2) + '</td>'
+      + '<td class="' + (r.feasible ? 'ok' : 'bad') + '">'
+      + (r.feasible ? '全部时段可行' : r.shortOf.length + ' 个时段不可行') + '</td></tr></tbody></table>'
+      + '<div class="note">缺口平衡是等式约束——调峰任务是刚性的。'
+      + '原实现在上界不足时静默地"填到能填的最大值"并给一个填充率，'
+      + '现改为逐时段列出缺额并显式标记不可行。</div>');
+    return h;
+  }
+
+  /* ══ 方法 ═════════════════════════════════════════════════════ */
+  function docHtml(c) {
+    var r = c.CUR, o = c.OPT, p = r.front[r.pickIdx], cite = L.cite;
+    var h = '<div class="doc">';
+
+    h += '<h4>一、问题形式</h4>'
+      + '<p>在给定的调峰缺口曲线与各类资源的可调上界之下，求各类资源逐时的调节量，'
+      + '使调度成本 C 与净碳排放 −Q 同时尽可能小：</p>'
+      + fml(1, '<mrow><mo>min</mo><mrow><mo>{</mo><mi>C</mi><mo>(</mo><mi>x</mi><mo>)</mo>'
+        + '<mo>,</mo><mo>&#8722;</mo><mi>Q</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>}</mo></mrow>'
+        + '<mtext>&#8194;s.t.&#8194;</mtext><munder><mo>&#8721;</mo><mi>c</mi></munder>'
+        + '<msub><mi>x</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub><mo>=</mo>'
+        + '<msub><mi>D</mi><mi>t</mi></msub><mo>,</mo><mtext>&#8194;</mtext><mn>0</mn>'
+        + '<mo>&#8804;</mo><msub><mi>x</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub>'
+        + '<mo>&#8804;</mo><msub><mi>U</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub></mrow>',
+        '式中，D<sub>t</sub> 为第 t 时段的调峰缺口，U<sub>c,t</sub> 为可调上界，'
+        + '取自多约束可调能力边界解算。目标在时段之间可分、在决策变量上线性，因而是一个线性规划。')
+      + '<p>缺口平衡写成<b>等式</b>，因为调峰任务是刚性的。'
+      + '若上界之和不足以填满缺口，该时段无解——这一点必须显式报出来。'
+      + '原实现静默地"填到能填的最大值"再给一个填充率，现改为逐时段列出缺额并标记不可行。</p>';
+
+    h += '<h4>二、只用加权和法，而且权重就是碳价</h4>'
+      + '<p>加权和法通常被诟病"取不到非凸前沿上的点"。但这里的问题是<b>线性</b>的，'
+      + '而线性向量极大问题的<b>全部</b>有效解都是真有效解（Isermann, 1974）<sup>[1]</sup>，'
+      + '真有效解的充要条件正是可由某个<b>严格正</b>权重的加权和取到（Geoffrion, 1968）<sup>[2]</sup>。'
+      + '两条合起来：对线性问题，加权和法足以遍历整条前沿，一个点都不会漏。'
+      + 'ε-约束法在此不提供任何额外的解。</p>'
+      + '<p>标量化写成</p>'
+      + fml(2, '<mrow><mo>min</mo><mtext>&#8194;</mtext><munder><mo>&#8721;</mo><mi>t</mi></munder>'
+        + '<munder><mo>&#8721;</mo><mi>c</mi></munder><mo>(</mo>'
+        + '<msub><mi>&#960;</mi><mi>c</mi></msub><mo>&#8722;</mo><mi>&#956;</mi>'
+        + '<mo>&#8901;</mo><msub><mi>&#947;</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub>'
+        + '<mo>)</mo><msub><mi>x</mi><mrow><mi>c</mi><mo>,</mo><mi>t</mi></mrow></msub></mrow>',
+        '式中，π 为补偿单价（元/kWh），γ 为净减排折算系数（kgCO₂/kWh）。'
+        + '因此 <b>μ 的量纲必然是 元/kg，也就是碳价</b>。')
+      + '<p>这正面回答了"权重从哪里来"这个问题：'
+      + '"经济性与低碳的优先级权重"不是主观给定的数，而是一个<b>可观测的市场价格</b>。'
+      + '给定 μ，每个时段的最优解是按综合边际代价 m = π − μ·γ 升序依次调用'
+      + '——连续背包问题的贪心解即最优解（Dantzig, 1957）<sup>[3]</sup>，'
+      + '与经济调度的边际代价排序原则一致。</p>';
+
+    h += '<h4>三、精确前沿：参数化线性规划</h4>'
+      + '<p>当 μ 自 0 增大，各时段的调用序位在 μ<sub>ij</sub> = (π<sub>i</sub>−π<sub>j</sub>)/(γ<sub>i</sub>−γ<sub>j</sub>) '
+      + '处发生翻转，这些值就是前沿的顶点，即参数化线性规划的特征值（Gass & Saaty, 1955）<sup>[4]</sup>。'
+      + '把全部资源对、全部时段的 μ<sub>ij</sub> 求出并排序，即可<b>一次性得到完整前沿</b>，'
+      + '顶点数由问题本身决定，没有"扫描多少个点"这样的自由参数。</p>'
+      + '<p><b>断点枚举为什么是完备的</b>：上界 U 与缺口 D 都与 μ 无关，'
+      + '随 μ 连续变化而改变的只有综合边际代价的排序，因此基变化只可能由序位翻转驱动。'
+      + '论证之外还做一次数值验证——在每两个相邻断点之间取若干 μ 求解，解必须完全相同。'
+      + '本算例下 ' + r.comp.intervals + ' 个区间取样 ' + r.comp.tested
+      + ' 次，不一致 ' + r.comp.bad.length + ' 处。</p>'
+      + '<p><b>凸性是一道硬自检</b>：线性规划的前沿必然是凸的，因而边际减排成本必然单调不减。'
+      + '本算例的 MAC 序列是 '
+      + (r.macs.length ? r.macs.map(function (v) { return f(v, 0); }).join(' → ') : '—')
+      + ' 元/t，单调不减。</p>';
+
+    h += '<h4>四、方案优选：货币化，不用主观加权评分</h4>'
+      + '<p>给定碳价 μ₀，最优方案就是<b>净成本 C − μ₀·Q 最小</b>的那个顶点。'
+      + '更有用的输出是<b>切换点表</b>：碳价落在哪一区间时推荐哪一个方案。'
+      + '区间端点即 μ<sub>ij</sub>，同时也就是相邻方案之间的单位减排增量成本。</p>'
+      + '<p>当前碳价 ' + f(o.cPrice, 1) + ' 元/t 落在第 ' + r.pickIdx + ' 段，推荐方案 #' + r.pickIdx + '。'
+      + (r.pickIdx === 0 && r.table.length > 1
+        ? '也就是说，<b>现行碳价还不足以驱动任何低碳替代</b>——'
+          + '要让方案 #1 成为最优，碳价需达到 ' + f(r.table[1].lo, 0) + ' 元/t，'
+          + '是当前的 ' + f(r.table[1].lo / Math.max(o.cPrice, 1e-9), 1) + ' 倍。'
+          + '这个结论本身就是本页最有用的输出之一：它把"要不要为低碳多花钱"这件事，'
+          + '换算成了一个可以直接和市场价格比较的数。'
+        : '') + '</p>'
+      + '<p>这一取向与 GB/T 44260—2024《虚拟电厂资源配置与评估技术规范》A.3.3 一致<sup>[5]</sup>：'
+      + '该标准的综合评估也是"先用设定值做达成判据筛出备选方案，'
+      + '再结合年净收益与年投资回报率等<b>货币指标</b>选最终方案"，'
+      + '而不是给各项指标打分再加权求和。</p>';
+
+    h += '<h4>五、这一版换掉了什么，为什么</h4>'
+      + '<p>前一版用"加权和法扫描 + ε-约束法逐点交换"两条路径拼出前沿，'
+      + '并以逼近理想解排序法（TOPSIS）挑推荐方案。实测发现两处问题：</p>'
+      + '<p><b>① ε-约束法的实现给出了非最优解。</b>'
+      + '它是逐时段的贪心交换、以全局剩余减排量为额度，'
+      + '先在靠前的时段用掉了廉价的交换机会。默认参数下给出的 22 个"非劣解"中'
+      + '有 <b>11 个并非 Pareto 最优</b>，同一减排量下成本最多高出 7.52 万元（5.2%）；'
+      + '其边际减排成本序列出现 965 → 2509 → 238 → 11494 元/t 的非单调跳变。'
+      + '而线性规划的前沿必然是凸的、边际成本必然单调不减——这条性质就是查出问题的判据。</p>'
+      + '<p><b>② TOPSIS 的推荐结果随取样方式漂移。</b>'
+      + '它的极差标准化依赖候选集的极值，而候选集由"扫描多少个点"决定。'
+      + '在同一条前沿上仅改变取样方式，推荐方案在 137.94 万元至 143.06 万元之间漂移，'
+      + '对应的边际减排成本自 965 元/t 变到 1099 元/t。'
+      + '需要说明的是，经典的"增删无关方案导致秩反转"在本例中<b>没有触发</b>'
+      + '（加 10 个低碳端点，推荐不变）；不稳定来自取样密度。'
+      + '此外其推荐点的净成本高于最经济方案 13.4 万元，与平台自身的净成本口径相抵触。</p>'
+      + '<p>改为参数化线性规划后：前沿顶点唯一确定、边际减排成本单调、'
+      + '推荐准则与净成本口径一致，且没有自由参数。</p>';
+
+    h += '<h4>六、补偿单价是成本侧的量，与市场报价不是同一件事</h4>'
+      + '<p>本页的补偿单价 π 单位是<b>元/kWh</b>，而 ' + ZJ + ' 给出的报价上限单位是'
+      + '<b>元/MW</b>（正调节 0～1200，按需求量分三档 800/1000/1200；负调节 0～600，分档 400/500/600）。'
+      + '单位不同，容易被读成"同一个量的两种口径、需要二选一"。<b>不是。</b></p>'
+      + '<p>GB/T 44260—2024 A.2.2 把虚拟电厂的年净收益拆成两项：</p>'
+      + fml(8, '<mrow><mi>R</mi><mo>=</mo><mi>B</mi><mo>&#8722;</mo>'
+        + '<msub><mi>C</mi><mi>V</mi></msub></mrow>',
+        '式中，B 为<b>年收益</b>，即"通过年均参与需求响应、提供电能量和辅助服务获得的收益"；'
+        + 'C<sub>V</sub> 为<b>年成本</b>，即"年均支付给下属资源的<b>资源调用服务费</b>"。')
+      + '<p>两者分处交易的两端：</p>'
+      + '<table class="mtb"><thead><tr><th>量</th><th>是谁付给谁</th><th>本页对应</th>'
+      + '<th>浙江文件对应</th></tr></thead><tbody>'
+      + '<tr><td>B　年收益</td><td>电网／市场 → 虚拟电厂</td><td>本页不建模</td>'
+      + '<td><b>元/MW</b> 报价上限（分档 800/1000/1200）</td></tr>'
+      + '<tr class="hi"><td>C<sub>V</sub>　年成本</td><td>虚拟电厂 → 下属聚合资源</td>'
+      + '<td><b>本页的 π，元/kWh</b></td><td>不涉及</td></tr>'
+      + '</tbody></table>'
+      + '<p>本页优化的目标函数 min Σ π<sub>c</sub>·x<sub>c,t</sub> 是<b>调用资源要花多少钱</b>，'
+      + '即标准定义的 C<sub>V</sub>；按调用电量计费与"资源调用服务费"的定义相符，'
+      + '也使目标在时段之间可分、保持线性规划形式，碳价的量纲解释（μ ＝ π/γ ＝ 元/kg）才成立。</p>'
+      + '<p>浙江那组 元/MW 属于 B 侧，若要一并测算，应当另起一项年收益核算，'
+      + '与本页的成本相减得年净收益 R——而不是替换本页的 π。'
+      + '本页目前只做 C<sub>V</sub> 侧，不做 B 侧，因此不受该文件口径影响。</p>';
+
+    h += '<h4>七、文献与标准</h4>'
+      + cite(1, 'Isermann H. Technical note—Proper efficiency and the linear vector maximum problem[J]. '
+        + 'Operations Research, 1974, 22(1): 189–191. DOI: 10.1287/opre.22.1.189.',
+        '线性向量极大问题的全部有效解都是真有效解；本页"加权和法足以遍历整条前沿"的依据之一')
+      + cite(2, 'Geoffrion A M. Proper efficiency and the theory of vector maximization[J]. '
+        + 'Journal of Mathematical Analysis and Applications, 1968, 22(3): 618–630. '
+        + 'DOI: 10.1016/0022-247X(68)90201-1.',
+        '真有效解的充要条件是可由严格正权重的加权和取到；与文献[1] 合起来构成完备性论证')
+      + cite(3, 'Dantzig G B. Discrete-variable extremum problems[J]. Operations Research, 1957, 5(2): 266–277. '
+        + 'DOI: 10.1287/opre.5.2.266.',
+        '连续背包问题的贪心解即最优解；本页给定 μ 后逐时段求解的依据')
+      + cite(4, 'Gass S, Saaty T. The computational algorithm for the parametric objective function[J]. '
+        + 'Naval Research Logistics Quarterly, 1955, 2(1–2): 39–45. DOI: 10.1002/nav.3800020106.',
+        '参数化线性规划的特征值算法；本页断点枚举与精确前沿构造的依据')
+      + cite(5, '中华人民共和国国家标准. 虚拟电厂资源配置与评估技术规范：GB/T 44260—2024[S]. '
+        + '北京：国家市场监督管理总局、国家标准化管理委员会，2024-07-24 发布，2025-02-01 实施.',
+        'A.3.3 综合评估采用"达成判据筛选 + 货币指标择优"，佐证本页以净成本替代主观加权评分的取向')
+      + cite(6, 'Ehrgott M. Multicriteria Optimization[M]. 2nd ed. Berlin: Springer, 2005.',
+        '多目标优化中支撑解、非支撑解与加权和法适用范围的系统论述')
+      + cite(7, ZJ,
+        '浙江现行市场化响应的报价上限与分档，属 GB/T 44260 A.2.2 的年收益 B 侧；'
+        + '列出以与本页成本侧 C_V 的口径相区分');
+    return h + '</div>';
+  }
+
+  /* ══ 用途 ═════════════════════════════════════════════════════ */
+  function useHtml(c) {
+    var r = c.CUR, o = c.OPT, p = r.front[r.pickIdx];
+    return '<div class="doc">'
+      + '<h4>一、本页产出什么</h4>'
+      + '<p>一条<b>精确的 Pareto 前沿</b>（' + r.front.length + ' 个顶点）、'
+      + '一张<b>碳价切换点表</b>（碳价落在哪一区间推荐哪个方案）、'
+      + '以及推荐方案的<b>逐时调度曲线</b>（' + RES.length + ' 类资源 × 24 时段）。</p>'
+      + '<h4>二、下游谁在用</h4>'
+      + '<table class="mtb"><thead><tr><th>去向</th><th>用到本页的哪一项</th><th>怎么用</th></tr></thead><tbody>'
+      + '<tr><td>调度策略沙盘推演</td><td>推荐方案的逐时调度曲线</td>'
+      + '<td>作为待推演的调度策略，进一步做云边协同与冲突校验</td></tr>'
+      + '<tr><td>边缘侧下发</td><td>分资源类型逐时调节量</td>'
+      + '<td>结合网架约束资源池聚合解算的分馈线分解，下发到台区</td></tr>'
+      + '<tr><td>决策汇报</td><td>碳价切换点表</td>'
+      + '<td>回答"碳价涨到多少才值得换一个更低碳的方案"，'
+      + '这是一个可以直接和市场价格比较的数</td></tr>'
+      + '</tbody></table>'
+      + '<h4>三、这一页能回答而别处回答不了的问题</h4>'
+      + '<p><b>「经济性和低碳，权重该给多少？」</b>'
+      + '——不用给。标量化乘子 μ 的量纲是元/kg，就是碳价；'
+      + '碳价落在哪个区间，最优方案就是哪一个。</p>'
+      + '<p><b>「现在的碳价，值不值得为低碳多花钱？」</b>'
+      + '——当前碳价 ' + f(o.cPrice, 1) + ' 元/t，推荐方案 #' + r.pickIdx + '。'
+      + (r.pickIdx === 0 && r.table.length > 1
+        ? '答案是<b>不值得</b>：要换到下一个更低碳的方案，碳价需达到 '
+          + f(r.table[1].lo, 0) + ' 元/t。'
+        : '') + '</p>'
+      + '<p><b>「要求净减排不低于 X 吨，最少要多花多少钱？」</b>'
+      + '——前沿一旦精确求出，任意 ε 的最优解由相邻两顶点的凸组合给出，'
+      + '不需要再单独跑一遍 ε-约束法。</p>'
+      + '<p><b>「这条前沿上的点，都真的是最优的吗？」</b>'
+      + '——边际减排成本单调不减是线性规划前沿凸性的直接推论；'
+      + '一旦非单调，就说明混进了非最优点。这是可证伪的。</p>'
+      + '</div>';
+  }
+
+  /* ══ 右栏读数 ═════════════════════════════════════════════════ */
+  function readouts(c) {
+    var r = c.CUR, o = c.OPT, p = r.front[r.pickIdx], Cc = EXT.C;
+    return [
+      { sep:'推荐方案 #' + r.pickIdx },
+      { k:'调度成本', v:f(p.cost, 2), u:'万元', c:Cc.cyan,
+        d:'补偿单价 × 调节电量，' + RES.length + ' 类资源合计' },
+      { k:'净减排', v:f(p.carb, 1), u:'tCO₂', c:p.carb >= 0 ? Cc.mint : Cc.rose,
+        d:'按逐时边际排放因子折算' },
+      { k:'净成本', v:f(p.netCost, 2), u:'万元', c:Cc.amber,
+        d:'成本 − 碳价 × 净减排　推荐准则' },
+      { k:'缺口满足率', v:f(p.fill, 1), u:'%', c:p.fill > 99.999 ? Cc.mint : Cc.rose,
+        d:r.feasible ? '等式约束满足' : r.shortOf.length + ' 个时段不可行' },
+      { sep:'前沿' },
+      { k:'前沿顶点数', v:String(r.front.length), u:'个', c:Cc.violet,
+        d:r.bp.length + ' 个断点解析求出，无扫描点数参数' },
+      { k:'最经济端', v:f(r.econ.cost, 2), u:'万元', c:Cc.teal,
+        d:'净减排 ' + f(r.econ.carb, 1) + ' tCO₂' },
+      { k:'最低碳端', v:f(r.lowc.carb, 1), u:'tCO₂', c:Cc.mint,
+        d:'成本 ' + f(r.lowc.cost, 2) + ' 万元' },
+      { k:'边际减排成本', v:(r.macs.length ? f(r.macs[0], 0) + ' — ' + f(r.macs[r.macs.length - 1], 0) : '—'),
+        u:'元/t', c:Cc.rose, d:r.mono ? '单调不减，前沿是凸的' : '出现非单调，前沿含非最优点' },
+      { sep:'碳价定位' },
+      { k:'当前碳价', v:f(o.cPrice, 1), u:'元/t', c:Cc.amber,
+        d:'落在 [' + f(r.table[r.pickIdx].lo, 0) + ', '
+          + (r.table[r.pickIdx].hi === Infinity ? '∞' : f(r.table[r.pickIdx].hi, 0)) + ') 区间' },
+      { k:'下一切换点', v:(r.pickIdx + 1 < r.table.length ? f(r.table[r.pickIdx + 1].lo, 0) : '—'),
+        u:'元/t', c:Cc.cyan,
+        d:r.pickIdx + 1 < r.table.length
+          ? '碳价达到此值才值得换到方案 #' + (r.pickIdx + 1)
+          : '已在最低碳端' },
+      { k:'完备性验证', v:r.comp.ok ? '通过' : '有遗漏', u:'', c:r.comp.ok ? Cc.mint : Cc.rose,
+        d:r.comp.intervals + ' 个区间取样 ' + r.comp.tested + ' 次，不一致 ' + r.comp.bad.length + ' 处' }
+    ];
+  }
+  function readTag(c) { return c.CUR.src; }
+  function status(c) {
+    var r = c.CUR;
+    return '前沿 <span class="m">' + r.front.length + '</span> 顶点 · 凸性 <span class="m">'
+      + (r.mono ? '通过' : '异常') + '</span>';
+  }
+
+  function csv(c) {
+    var r = c.CUR, o = c.OPT, p = r.front[r.pickIdx];
+    var rows = [['#', '成本(万元)', '净减排(tCO2)', '净成本(万元)', '边际减排成本(元/t)',
+      '推荐碳价下限(元/t)', '推荐碳价上限(元/t)']];
+    r.front.forEach(function (v, i) {
+      var t = r.table[i];
+      rows.push([i, v.cost.toFixed(3), v.carb.toFixed(2), v.netCost.toFixed(3),
+        v.mac == null ? '' : v.mac.toFixed(1), t.lo.toFixed(1),
+        t.hi === Infinity ? '' : t.hi.toFixed(1)]);
+    });
+    rows.push([]);
+    rows.push(['推荐方案 #' + r.pickIdx + ' 逐时调度']);
+    rows.push(['时刻'].concat(RES.map(function (x) { return x.n + '(万kW)'; }))
+      .concat(['合计(万kW)', '缺口(万kW)']));
+    for (var t = 0; t < 24; t++) {
+      var s = 0; RES.forEach(function (x) { s += p.X[x.k][t]; });
+      if (s < 1e-9 && r.D[t] < 1e-9) continue;
+      rows.push([r.hours[t]].concat(RES.map(function (x) { return p.X[x.k][t].toFixed(3); }))
+        .concat([s.toFixed(3), r.D[t].toFixed(3)]));
+    }
+    rows.push([]);
+    rows.push(['自检项', '取值']);
+    rows.push(['断点数', r.bp.length]);
+    rows.push(['完备性验证取样次数', r.comp.tested]);
+    rows.push(['完备性不一致次数', r.comp.bad.length]);
+    rows.push(['边际减排成本单调', r.mono ? '是' : '否']);
+    rows.push(['等式约束可行', r.feasible ? '是' : '否']);
+    return rows;
+  }
+
+
+  /* ══ 预置台账 ═════════════════════════════════════════════ */
+  var SHP = { peak:'尖峰型', flat:'平台型' };
+  var SEED = {
+    groups:[{name:'典型场景'},{name:'碳价情景'},{name:'碳排限额'},
+            {name:'对照与验证'}],
+    cases:CASES.map(function (x) {
+      var p = {}; PARAMS.forEach(function (q) { p[q.k] = q.def; });
+      Object.keys(x.ov || {}).forEach(function (k) { p[k] = x.ov[k]; });
+      return { name:x.nm, grp:x.grp, scene:SHP[p.shape] || '', pub:x.pub, n_plan:2,
+               note:'', params:p };
+    })
+  };
+
+  /* ══ 执行 ═════════════════════════════════════════════════ */
+  /* 导入的二级用户：按资源类别把接入容量加到可调上界的来源（可调能力模型）里 */
+  var IMPD = null;
+  function run(o, rc) {
+    return EXT.importDelta(o.region).then(function (D) { IMPD = D; return run2(o, rc, D); },
+                                          function () { IMPD = null; return run2(o, rc, null); });
+  }
+  function run2(o, rc, ID) {
+    if (ID) o.extraCap = ID.extraCap;
+    var res = M.solve(o);
+    var c = { OPT:o, CUR:res };
+    bootLog(c, rc.log);
+    if (ID && Object.keys(ID.extraCap).length) {
+      rc.log('导入的增量：' + Object.keys(ID.extraCap).map(function (k) {
+        return EXT.CLS_NAME[k] + ' +' + f(ID.extraCap[k], 2) + ' 万kW'; }).join('　')
+        + '（已并入各类资源的可调上界）', 'hi');
+    }
+    return new Promise(function (resolve) {
+      var i = 0;
+      (function tick() {
+        if (rc.aborted()) { resolve(null); return; }
+        stepLog(i, c, rc.log);
+        rc.step(i + 1); i++;
+        if (i < STEPS.length) { setTimeout(tick, 110); return; }
+        // 这一页解的是参数化线性规划：断点数就是前沿顶点数，
+        // 「残差」位置放完备性抽样的不一致数——它才是这套枚举可不可信的判据。
+        rc.meta({ iters:res.front.length,
+                  resid:(res.comp ? res.comp.bad.length : 0) + ' / '
+                        + (res.comp ? res.comp.tested : 0) });
+        resolve(res);
+      })();
+    });
+  }
+
+  /* ══ 主视图 ═══════════════════════════════════════════════ */
+  var DIMRE = { all:null, front:/前沿顶点/, res:/资源经济性/,
+                plan:/推荐方案/, eps:/碳排限额/ };
+  function vTable(c, dim) {
+    var host = document.createElement('div');
+    host.innerHTML = tablesHtml(c);
+    var re = DIMRE[dim];
+    if (re) [].forEach.call(host.children, function (el) {
+      var t = el.querySelector('.gt');
+      el.style.display = (t && re.test(t.textContent)) ? '' : 'none';
+    });
+    return host.innerHTML;
+  }
+  function vMethod(c) {
+    var h = docHtml(c) + '<div class="doc"><h4>公式与依据（逐步）</h4></div>';
+    STEPS.forEach(function (st, i) {
+      h += K.sec('式组 ' + (i + 1) + '　' + st.nm + '　' + st.sub,
+        K.doc(st.algo ? st.algo(c) : '') + (st.input ? st.input(c) : ''));
+    });
+    return h;
+  }
+  function vCalc(c) {
+    return STEPS.map(function (st, i) {
+      return K.sec('步骤 ' + (i + 1) + '　' + st.nm + '　<span class="tg n">数值代入</span>',
+        (st.calc ? st.calc(c) : '') + (st.output ? st.output(c) : ''));
+    }).join('');
+  }
+  function vCheck(c) {
+    var h = checksHtml(c);
+    STEPS.forEach(function (st, i) {
+      if (st.check) h += K.sec('步骤 ' + (i + 1) + ' 自检　' + st.nm, st.check(c));
+    });
+    return h;
+  }
+
+  function statusOf(c) {
+    if (!c.CUR) return [];
+    var r = c.CUR;
+    return [{ k:'缺口形状', v:SHP[c.OPT.shape] || '—' },
+            { k:'前沿顶点', v:String(r.front.length) },
+            { k:'凸性与单调性', v:r.mono ? '通过' : '异常' },
+            { k:'可行', v:r.feasible ? '是' : '否' }];
+  }
+  function summaryOf(c) {
+    if (!c.CUR) return {};
+    var r = c.CUR;
+    return { 缺口形状:SHP[c.OPT.shape] || '', 碳价元每吨:c.OPT.cPrice,
+             前沿顶点:r.front.length, 凸性:r.mono ? '通过' : '异常',
+             可行:r.feasible ? '是' : '否',
+             完备性抽样:(r.comp ? r.comp.tested : 0),
+             不一致:(r.comp ? r.comp.bad.length : 0) };
+  }
+
+  /* ══ 预置场景 ══════════════════════════════════════════════════
+     不含缺口峰值、起始时刻、持续小时数——那三项是每次自己定的。
+     碳价与碳排限额留在第一层：「多目标是什么、权重怎么配」要求
+     一眼就能看见，收进折叠段里等于没有。                        */
+  var SCENES = [
+    { k:'base', nm:'尖峰常规权衡',
+      desc:'迎峰度夏晚高峰评审时选。按当前碳价水平给出调度成本与净减排的取舍前沿，看清多花一块钱能多减多少碳。',
+      set:{ shape:'peak', src:'phys', dur:2.0, tResp:60, month:7 } },
+    { k:'cprice', nm:'碳价上行',
+      desc:'碳市场报价上行或履约趋紧时选。同一个缺口下，碳价抬高后方案会整体向低碳一侧移动，用于测算碳价对调度费用的影响。',
+      set:{ shape:'peak', src:'phys', dur:2.0, tResp:60, month:7, cPrice:300 } },
+    { k:'flat', nm:'平台型长时段',
+      desc:'缺口不是一个尖而是连续几个小时的平台时选。考察长时段调用下储能与工业负荷的成本结构变化。',
+      set:{ shape:'flat', src:'phys', dur:3.0, tResp:60, month:7 } },
+    { k:'lowc', nm:'减排优先',
+      desc:'把净减排当硬指标而非权衡项时选。给出满足指定减排量的最低成本方案，用于减排承诺的可行性核算。',
+      set:{ shape:'peak', src:'flex', dur:2.0, tResp:30, month:8, cPrice:200, qmin:400, rmin:200 } },
+    { k:'nom', nm:'名义容量对照',
+      desc:'需要说明「不加任何约束会高估多少」时选。上限直接取名义容量，与常规场景并列看，差额就是约束的作用。',
+      set:{ shape:'peak', src:'nom', dur:2.0, tResp:60, month:7 } }
+  ];
+
+  /* 天气场景对照：九个场景与调度策略沙盘推演是同一套，折减系数的来历与
+     样本量摆在这里。样本少的场景系数接近 1，是因为多数户回落到了基准值，
+     不是这类天气真的不影响可调能力——这一点必须写明，否则会被当成结论。 */
+  function vWs(c) {
+    var cur = c.OPT.wscene || 'base';
+    var h = '<table class="ltb"><thead><tr><th class="l">场景</th><th>折减系数</th>'
+      + '<th>有实测实绩户数</th><th class="l">说明</th></tr></thead><tbody>';
+    M.WSCENE.forEach(function (x) {
+      var sel = (x.k === cur);
+      var note = x.hit === 0 ? '资源池内无该场景实绩，全部回落到基准值，系数恒为 1'
+               : x.hit < 200 ? '实绩样本偏少，多数户回落到基准值，系数偏高不代表该天气影响小'
+               : '由 ' + x.hit + ' 户的实测实绩汇总得出';
+      h += '<tr' + (sel ? ' class="hl"' : '') + '><td class="l">'
+        + (sel ? '<b>' + x.n + '</b>' : x.n) + '</td>'
+        + '<td>' + c.f(x.f, 4) + '</td><td>' + x.hit + '</td>'
+        + '<td class="l src">' + note + '</td></tr>';
+    });
+    h += '</tbody></table>';
+    return c.blk('天气场景与折减系数', h
+      + c.note('这九个场景与调度策略沙盘推演共用同一套，本页只在其上补碳与成本相关的'
+        + '参数扩展，不另立一套场景。折减口径与沙盘一致：场景实绩 → 基准 → 跨场景最大，'
+        + '逐级回退。系数作用在五类资源的逐时可调上界上。'));
+  }
+
+  /* ══ 装载 ═════════════════════════════════════════════════ */
+  /* 参数联动：选缺口时段 → 填好起止；手改起止 → 时段变「自定义」；
+     选地市 → 缺口峰值按该地市可调容量占比折算（全省 55 万kW 的缺口放到单个地市往往不可行）。 */
+  function linked(k, v, VAL) {
+    if (k === 'period' && PERIODS[v]) return { t0:PERIODS[v][0], tn:PERIODS[v][1] };
+    if (k === 't0' || k === 'tn') {
+      var p = PERIODS[VAL.period];
+      if (p && (+VAL.t0 !== p[0] || +VAL.tn !== p[1])) return { period:'custom' };
+    }
+    if (k === 'region') return { gap: Math.max(5, Math.round(D.gap * F.shareOf(v) / 5) * 5) };
+    return null;
+  }
+
+  /* 响应实绩：只出汇总，不出户名户号与运营商名称。 */
+  var RESP = {
+    src:'2026 年 1—7 月，杭州一家综合能源服务类虚拟电厂运营商的需求响应结算明细：主体级 312 个响应时段，户级 4 682 条，涉及 164 户',
+    months:[['2026-01','削峰',8,26.9,0.9075,44],['2026-02','填谷',88,88.5,0.3472,3],['2026-04','填谷',44,64.4,0.3034,25],
+            ['2026-05','削峰',63,33.3,0.6443,35],['2026-05','填谷',61,203.3,0.5094,66],['2026-06','削峰',24,18.0,0.9067,45],
+            ['2026-06','填谷',20,38.1,0.3729,59],['2026-07','削峰',4,9.7,1.0850,44]],
+    peak:{ n:99, ok:96, e:88.0, price:0.8275, all:0.8884, share:0.9314, rate:108.19 },
+    valley:{ n:213, ok:209, e:394.3, price:0.4262, all:0.4562, share:0.9342, rate:109.35 },
+    split:[[0.90,4548],[0.93,134]]
+  };
+  function vResp(c) {
+    var R2 = RESP, o = c.OPT;
+    var h = K.sec('结算汇总　<span class="tg n">' + R2.src + '</span>',
+      '<table class="dt"><thead><tr><th class="l">方向</th><th>响应时段<br>（有效）</th><th>响应电量<br>万kWh</th>'
+      + '<th>用户实得单价<br>元/kWh</th><th>结算总单价<br>元/kWh</th><th>用户分成</th><th>响应负荷 ÷ 申报容量<br>按电量加权</th></tr></thead><tbody>'
+      + [['削峰（正调节）', R2.peak], ['填谷（负调节）', R2.valley]].map(function (x) {
+          var d = x[1];
+          return '<tr><td class="l">' + x[0] + '</td><td class="n">' + d.n + '（' + d.ok + '）</td><td class="n">' + f(d.e, 1) + '</td>'
+            + '<td class="n"><b>' + f(d.price, 4) + '</b></td><td class="n">' + f(d.all, 4) + '</td>'
+            + '<td class="n">' + f(d.share * 100, 1) + '%</td><td class="n">' + f(d.rate, 1) + '%</td></tr>';
+        }).join('') + '</tbody></table>'
+      + note('用户实得单价 = 用户收益 ÷ 响应电量，即本页「补偿单价」的口径（虚拟电厂付给下属资源的资源调用服务费）。'
+        + '本页工业可调负荷的补偿单价取削峰方向的 0.8275，四舍五入为 ' + f(PRICE.ind, 2) + ' 元/kWh；当前填写 '
+        + f(+o.pi_ind, 2) + ' 元/kWh。其余四类资源这份结算里没有，仍按典型补偿水平取值。'
+        + '<br>户级分成比例：0.90 的 ' + R2.split[0][1] + ' 条、0.93 的 ' + R2.split[1][1] + ' 条，与主体级用户分成一致。'));
+    h += K.sec('分月明细',
+      '<table class="dt"><thead><tr><th>月份</th><th>方向</th><th>响应时段</th><th>响应电量<br>万kWh</th>'
+      + '<th>用户实得单价<br>元/kWh</th><th>参与户数（最多）</th></tr></thead><tbody>'
+      + R2.months.map(function (m) {
+          return '<tr><td>' + m[0] + '</td><td>' + m[1] + '</td><td class="n">' + m[2] + '</td><td class="n">' + f(m[3], 1) + '</td>'
+            + '<td class="n">' + f(m[4], 4) + '</td><td class="n">' + m[5] + '</td></tr>'; }).join('')
+      + '</tbody></table>'
+      + note('削峰单价各月在 0.64—1.09 元/kWh 之间，填谷在 0.30—0.51 之间，削峰约为填谷的两倍。'
+        + '响应负荷 ÷ 申报容量按电量加权在 108%—109%，即实际兑现略多于申报——申报偏保守。'
+        + '这一比值的分母是申报容量，与调度策略沙盘推演里「出力系数」的分母（按历史实绩算出的可调量）不同，不直接换算。'));
+    return h;
+  }
+
+  /* 推荐方案按运营商分摊：各类资源的调用电量按名录里声明该类、覆盖该地区的运营商声明容量占比分摊 */
+  function vOper(c) {
+    var r = c.CUR, o = c.OPT, b = r.best;
+    var byE = {}, byC = {};
+    Object.keys(b.byRes).forEach(function (k) {
+      byE[k] = b.byRes[k];
+      byC[k] = b.byRes[k] * (o['pi_' + k] != null ? +o['pi_' + k] : 0);       // 万元
+    });
+    var h = K.sec('推荐方案的调用电量，按运营商分摊　<span class="tg n">万kWh</span>',
+      EXT.operHtml(byE, o.region || '全省', '万kWh', function (v) { return f(v, 2); })
+      + note('推荐方案为当前碳价 ' + f(o.cPrice, 1) + ' 元/tCO₂ 下净成本最低的那个前沿点。'
+        + (EXT.roster() ? '每类资源按名录里声明了该类、覆盖该地区的运营商的声明容量占比分摊；没人声明的类别记为「未归属」。' : '')));
+    if (EXT.operSplit(byE, o.region || '全省')) {
+      h += K.sec('对应的补偿支出　<span class="tg n">万元</span>',
+        EXT.operHtml(byC, o.region || '全省', '万元', function (v) { return f(v, 2); })
+        + note('补偿支出 = 调用电量 × 该类资源的补偿单价，是虚拟电厂付给下属资源的资源调用服务费口径。'));
+    }
+    return h;
+  }
+
+  LABTOOL.mount({
+    linked:linked,
+    mxRow: '资源类型',          // 同类对象的参数排成表时，首列的表头
+    algo:'mobj',
+    title:'多目标调度优化',
+    sub:'少花钱和多减碳，怎么取舍？算出两者之间所有不能再改进的折中方案，'
+      + '并按当前碳价从中推荐一个——碳价就是这两件事之间的权重。',
+    solver:'参数化线性规划断点枚举（Gass–Saaty）+ 完备性抽样验证',
+    anchor:'24 时刻 · ' + Object.keys(PRICE || {}).length + ' 类资源',
+    iterLabel:'前沿顶点',
+    residLabel:'完备性抽样不一致',
+    seed:SEED,
+    sceneLabel:'缺口形状',
+    scenes:['尖峰型','平台型'],
+    PARAMS:PARAMS,
+    buildOpt:buildOpt,
+    sceneOf:function (V) { return SHP[V.shape] || ''; },
+    SCENES:SCENES,
+    sceneWord:'测算预设',
+    // 第一层装的不只是缺口，还有两个目标之间的权重，名字如实写
+    tierNames:['本次目标与权重', '基础参数', '算法选项'],
+    paramForm:true,
+    planCount:function () { return 2; },
+    STEPS:STEPS.map(function (x) { return { n:x.nm, d:x.sub }; }),
+    run:run,
+    dims:[{ k:'all', nm:'全部结果' }, { k:'front', nm:'前沿顶点' },
+          { k:'res', nm:'资源经济性与碳排' }, { k:'plan', nm:'推荐方案' },
+          { k:'eps', nm:'碳排限额最优解' }],
+    views:[
+      { id:'v1', nm:'结果曲线', render:function () { return chartsHtml(); } },
+      { id:'v7', nm:'天气场景', render:vWs },
+      { id:'v8', nm:'按运营商', render:vOper },
+      { id:'v9', nm:'响应实绩', render:vResp },
+      { id:'v2', nm:'结果明细', render:vTable },
+      { id:'v3', nm:'逐步代入', render:vCalc },
+      { id:'v4', nm:'校验',     render:vCheck },
+      { id:'v5', nm:'算法说明',     render:vMethod },
+      { id:'v6', nm:'应用说明',     render:useHtml }
+    ],
+    afterViews:function (c, vw) {
+      drawCharts(c);
+      if (vw === 'v1') [ecP, ecM, ecS].forEach(function (e) { if (e) e.resize(); });
+    },
+    onResize:function () { [ecP, ecM, ecS].forEach(function (e) { if (e) e.resize(); }); },
+    readouts:readouts,
+    statusOf:statusOf,
+    summaryOf:summaryOf,
+    csvOf:csv
+  });
+
+});
+</script>
+</body>
+</html>

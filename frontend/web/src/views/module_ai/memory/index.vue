@@ -1,148 +1,143 @@
 <!-- AI 会话记录：Art + useTable -->
 <template>
-  <FaTablePage
-    v-model:show-search-bar="showSearchBar"
-    v-model:columns="columnChecks"
-    :loading="loading"
-    @refresh="refreshData"
-  >
-    <template #search>
-      <FaSearchBar
-        v-show="showSearchBar"
-        ref="searchBarRef"
-        v-model="searchForm"
-        :items="memorySearchItems"
-        :rules="searchBarRules"
-        :is-expand="false"
-        :show-expand="true"
-        :show-reset="true"
-        :show-search="true"
-        :disabled-search="false"
-        :default-expanded="false"
-        @search="handleSearchBarSearch"
-        @reset="onResetSearch"
-      />
-    </template>
+  <div class="fa-full-height">
+    <FaSearchBar
+      v-show="showSearchBar"
+      ref="searchBarRef"
+      v-model="searchForm"
+      :items="memorySearchItems"
+      :rules="searchBarRules"
+      :is-expand="false"
+      :show-expand="true"
+      :show-reset="true"
+      :show-search="true"
+      :disabled-search="false"
+      :default-expanded="false"
+      include-audit
+      @search="handleSearchBarSearch"
+      @reset="onResetSearch"
+    />
 
-    <template #header-left>
-      <FaTableHeaderLeft
-        :remove-ids="selectedIds"
-        :perm-create="['module_ai:chat:create']"
-        :perm-delete="['module_ai:chat:delete']"
-        :delete-loading="batchDeleting"
-        :create-loading="createLoading"
-        @add="handleAdd"
-        @delete="handleBatchDelete"
-      />
-    </template>
-
-    <FaTable
-      mobile-cards
-      ref="faTableRef"
-      row-key="id"
-      :loading="loading"
-      :error="error"
-      :data="data"
-      :columns="columns"
-      :pagination="pagination"
-      @selection-change="onTableSelectionChange"
-      @pagination:size-change="handleSizeChange"
-      @pagination:current-change="handleCurrentChange"
-      @retry="getData"
-    >
-      <template #memory-title="{ row }">
-        <ElInput
-          v-if="editingRowId === row.id"
-          ref="titleInputRef"
-          v-model="editingTitle"
-          size="small"
-          @blur="handleSaveTitle(row)"
-          @keyup.enter="handleSaveTitle(row)"
-        />
-        <ElTooltip v-else content="点击编辑" placement="top">
-          <span class="editable-cell" @click="handleEditTitle(row)">
-            {{ row.title || "未命名会话" }}
-            <ElIcon class="edit-icon"><FaSvgIcon icon="ri:edit-2-line" /></ElIcon>
-          </span>
-        </ElTooltip>
-      </template>
-    </FaTable>
-
-    <template #dialogs>
-      <FaDialog
-        v-model="dialogVisible.visible"
-        :title="dialogVisible.title"
-        dialog-class="session-detail-dialog"
-        modal-class="session-detail-dialog"
-        :form-mode="dialogVisible.type"
-        :confirm-loading="submitLoading"
-        @cancel="handleCloseDialog"
-        @close="handleCloseDialog"
-        @confirm="handleSubmit()"
-        size="xl"
+    <ElCard class="fa-table-card" :style="{ 'margin-top': showSearchBar ? '12px' : '0' }">
+      <FaTableHeader
+        v-model:columns="columnChecks"
+        v-model:showSearchBar="showSearchBar"
+        :loading="loading"
+        @refresh="refreshData"
       >
-        <template v-if="dialogVisible.type === 'detail'">
-          <div class="session-detail-body">
-            <FaDescriptions :column="4" :data="detailFormData" :items="memoryDetailItems">
-              <template #metadata="{ row }">
-                <ElScrollbar v-if="row?.metadata" max-height="min(140px, 18vh)">
-                  <pre class="m-0">{{ JSON.stringify(row?.metadata, null, 2) }}</pre>
-                </ElScrollbar>
-                <span v-else>无</span>
-              </template>
-            </FaDescriptions>
-
-            <ElDivider content-position="left">消息记录</ElDivider>
-            <ElScrollbar
-              v-if="detailFormData.messages && detailFormData.messages.length > 0"
-              max-height="min(300px, 36vh)"
-            >
-              <ElTimeline>
-                <ElTimelineItem
-                  v-for="msg in detailFormData.messages"
-                  :key="msg.id"
-                  :type="msg.role === 'user' ? 'primary' : 'success'"
-                  :icon="msg.role === 'user' ? 'User' : 'ChatDotRound'"
-                >
-                  <div class="message-item">
-                    <div class="message-header">
-                      <FaStatusTag
-                        size="small"
-                        :type="msg.role === 'user' ? 'primary' : 'success'"
-                        :label="msg.role === 'user' ? '用户' : '助手'"
-                      />
-                      <span v-if="msg.created_at" class="message-time">
-                        {{ formatMsgTime(msg.created_at) }}
-                      </span>
-                    </div>
-                    <div class="message-content">{{ msg.content }}</div>
-                  </div>
-                </ElTimelineItem>
-              </ElTimeline>
-            </ElScrollbar>
-            <FaEmptyState v-else icon="ri:history-line" title="暂无消息记录" compact />
-          </div>
-        </template>
-        <template v-else>
-          <FaForm
-            :key="memoryFormRenderKey"
-            ref="dataFormRef"
-            v-model="formData"
-            :items="memoryDialogFormItems"
-            :rules="rules"
-            label-suffix=":"
-            :label-width="96"
-            label-position="right"
-            :span="24"
-            :gutter="16"
-            :show-reset="false"
-            :show-submit="false"
-            class="crud-dialog-art-form"
+        <template #left>
+          <FaTableHeaderLeft
+            :remove-ids="selectedIds"
+            :perm-create="['module_ai:chat:create']"
+            :perm-delete="['module_ai:chat:delete']"
+            :delete-loading="batchDeleting"
+            :create-loading="createLoading"
+            @add="handleAdd"
+            @delete="handleBatchDelete"
           />
         </template>
-      </FaDialog>
-    </template>
-  </FaTablePage>
+      </FaTableHeader>
+
+      <FaTable
+        mobile-cards
+        ref="faTableRef"
+        row-key="id"
+        :loading="loading"
+        :data="data"
+        :columns="columns"
+        :pagination="pagination"
+        @selection-change="onTableSelectionChange"
+        @pagination:size-change="handleSizeChange"
+        @pagination:current-change="handleCurrentChange"
+      >
+        <template #memory-title="{ row }">
+          <ElInput
+            v-if="editingRowId === row.id"
+            ref="titleInputRef"
+            v-model="editingTitle"
+            size="small"
+            @blur="handleSaveTitle(row)"
+            @keyup.enter="handleSaveTitle(row)"
+          />
+          <ElTooltip v-else content="点击编辑" placement="top">
+            <span class="editable-cell" @click="handleEditTitle(row)">
+              {{ row.title || "未命名会话" }}
+              <ElIcon class="edit-icon"><FaSvgIcon icon="ri:edit-2-line" /></ElIcon>
+            </span>
+          </ElTooltip>
+        </template>
+      </FaTable>
+    </ElCard>
+
+    <FaDialog
+      v-model="dialogVisible.visible"
+      :title="dialogVisible.title"
+      dialog-class="session-detail-dialog"
+      modal-class="session-detail-dialog"
+      :form-mode="dialogVisible.type"
+      :confirm-loading="submitLoading"
+      @cancel="handleCloseDialog"
+      @close="handleCloseDialog"
+      @confirm="handleSubmit()"
+      size="xl"
+    >
+      <template v-if="dialogVisible.type === 'detail'">
+        <ElScrollbar max-height="70vh" :view-style="{ overflowX: 'hidden' }">
+          <FaDescriptions
+            :column="4"
+            :data="detailFormData"
+            :items="memoryDetailItems"
+            :scrollbar="false"
+          >
+            <template #metadata="{ row }">
+              <pre v-if="row?.metadata">{{ JSON.stringify(row?.metadata, null, 2) }}</pre>
+              <span v-else>无</span>
+            </template>
+          </FaDescriptions>
+
+          <ElDivider content-position="left">消息记录</ElDivider>
+          <ElTimeline v-if="detailFormData.messages && detailFormData.messages.length > 0">
+            <ElTimelineItem
+              v-for="msg in detailFormData.messages"
+              :key="msg.id"
+              :type="msg.role === 'user' ? 'primary' : 'success'"
+              :icon="msg.role === 'user' ? 'User' : 'ChatDotRound'"
+            >
+              <div class="message-item">
+                <div class="message-header">
+                  <ElTag size="small" :type="msg.role === 'user' ? 'primary' : 'success'">
+                    {{ msg.role === "user" ? "用户" : "助手" }}
+                  </ElTag>
+                  <span v-if="msg.created_at" class="message-time">
+                    {{ formatMsgTime(msg.created_at) }}
+                  </span>
+                </div>
+                <div class="message-content">{{ msg.content }}</div>
+              </div>
+            </ElTimelineItem>
+          </ElTimeline>
+          <FaEmptyState v-else icon="ri:history-line" title="暂无消息记录" compact />
+        </ElScrollbar>
+      </template>
+      <template v-else>
+        <FaForm
+          :key="memoryFormRenderKey"
+          ref="dataFormRef"
+          v-model="formData"
+          :items="memoryDialogFormItems"
+          :rules="rules"
+          label-suffix=":"
+          :label-width="96"
+          label-position="right"
+          :span="24"
+          :gutter="16"
+          :show-reset="false"
+          :show-submit="false"
+          class="crud-dialog-art-form"
+        />
+      </template>
+    </FaDialog>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -167,6 +162,7 @@ import {
 import type { ColumnOption } from "@/types/component";
 import FaDescriptions from "@/components/display/fa-descriptions/index.vue";
 import FaTable from "@/components/tables/fa-table/index.vue";
+import FaTableHeader from "@/components/tables/fa-table-header/index.vue";
 
 type MemorySearchForm = {
   title?: string;
@@ -260,7 +256,6 @@ const {
   columns,
   columnChecks,
   data,
-  error,
   loading,
   pagination,
   getData,
@@ -374,7 +369,7 @@ const detailFormData = ref<Partial<ChatSessionDetail>>({});
 const memoryDetailItems: import("@/components/display/fa-descriptions/index.vue").DescriptionsItem[] =
   [
     { label: "会话ID", prop: "session_id" },
-    { label: "标题", prop: "title", span: 4 },
+    { label: "标题", prop: "title" },
     { label: "用户ID", prop: "user_id", span: 1 },
     { label: "团队ID", prop: "team_id", span: 1 },
     { label: "部门名称", prop: "team_name", span: 1 },
@@ -382,8 +377,8 @@ const memoryDetailItems: import("@/components/display/fa-descriptions/index.vue"
     { label: "创建时间", prop: "created_time", span: 1 },
     { label: "更新时间", prop: "updated_time", span: 1 },
     { label: "消息数量", prop: "message_count", span: 1 },
-    { label: "会话摘要", prop: "summary", span: 4 },
-    { label: "元数据", prop: "metadata", slot: "metadata", span: 4 },
+    { label: "会话摘要", prop: "summary" },
+    { label: "元数据", prop: "metadata", slot: "metadata" },
   ];
 
 const rules = reactive({
@@ -496,8 +491,7 @@ function buildMemoryRowActions(row: ChatSession): TableOperationAction[] {
 
 function formatMemoryOperationCell(row: ChatSession) {
   return renderTableOperationCell(buildMemoryRowActions(row), {
-    wrapperClass:
-      "inline-flex items-center justify-center gap-1 whitespace-nowrap memory-table-actions",
+    wrapperClass: "inline-flex flex-wrap items-center justify-end gap-1 memory-table-actions",
   });
 }
 

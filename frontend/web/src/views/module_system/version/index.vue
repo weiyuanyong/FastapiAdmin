@@ -1,186 +1,200 @@
 <!-- 版本管理 CRUD -->
 <template>
-  <FaTablePage
-    v-model:show-search-bar="showSearchBar"
-    v-model:columns="columnChecks"
-    :loading="loading"
-    @refresh="refreshData"
-  >
-    <template #search>
-      <FaSearchBar
-        v-show="showSearchBar"
-        v-model="searchForm"
-        :items="versionBusinessSearchItems"
-        :is-expand="false"
-        :show-expand="true"
-        :show-reset="true"
-        :show-search="true"
-        :disabled-search="false"
-        :default-expanded="false"
-        @search="handleSearch"
-        @reset="onResetSearch"
-      />
-    </template>
+  <div class="fa-full-height">
+    <FaSearchBar
+      v-show="showSearchBar"
+      v-model="searchForm"
+      :items="versionBusinessSearchItems"
+      :is-expand="false"
+      :show-expand="true"
+      :show-reset="true"
+      :show-search="true"
+      :disabled-search="false"
+      :default-expanded="false"
+      @search="handleSearch"
+      @reset="onResetSearch"
+    />
 
-    <template #header-left>
-      <ElButton type="primary" @click="handleAdd">
-        <ElIcon><FaSvgIcon icon="ri:add-line" /></ElIcon>
-        新增版本
-      </ElButton>
-    </template>
+    <ElCard class="fa-table-card" :style="{ 'margin-top': showSearchBar ? '12px' : '0' }">
+      <FaTableHeader
+        v-model:columns="columnChecks"
+        v-model:showSearchBar="showSearchBar"
+        :loading="loading"
+        @refresh="refreshData"
+      >
+        <template #left>
+          <ElButton type="primary" @click="handleAdd">
+            <ElIcon><FaSvgIcon icon="ri:add-line" /></ElIcon>
+            新增版本
+          </ElButton>
+        </template>
+      </FaTableHeader>
 
-    <FaTable
-      mobile-cards
-      ref="faTableRef"
-      :loading="loading"
-      :error="error"
-      :data="data"
-      :columns="columns"
-      :pagination="pagination"
-      @retry="getData"
-      @pagination:size-change="handleSizeChange"
-      @pagination:current-change="handleCurrentChange"
-    >
-      <template #empty>
-        <FaEmptyState
-          icon="ri:git-branch-line"
-          title="暂无版本"
-          description="发布第一个版本后在这里展示"
-        />
-      </template>
-      <template #mobile-card="{ row }">
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0">
-            <div class="text-sm font-medium truncate">{{ row.title }}</div>
-            <div class="mt-0.5 text-xs text-g-600">{{ row.version }}</div>
-          </div>
-          <FaStatusTag
-            :type="row.status === 1 ? 'success' : row.status === 2 ? 'warning' : 'info'"
-            :label="row.status === 1 ? '已发布' : row.status === 2 ? '已回滚' : '草稿'"
+      <div v-if="isNarrow" class="mobile-card-list mt-4 flex flex-col gap-4">
+        <div v-if="!data.length" class="py-12">
+          <FaEmptyState
+            icon="ri:git-branch-line"
+            title="暂无版本"
+            description="发布第一个版本后在这里展示"
           />
         </div>
-        <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-3 text-xs text-g-600">
-          <span class="col-span-2">
-            发布：{{ row.date || "—" }} · {{ $t("common.sort") }}：{{ row.sort ?? "—" }}
-          </span>
-          <span class="col-span-2"
-            >{{ $t("common.create") }}：{{ formatDateTime(row.created_time) }}</span
-          >
+        <div
+          v-for="row in data"
+          :key="row.id"
+          class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-sm font-medium truncate">{{ row.title }}</div>
+              <div class="mt-0.5 text-xs text-g-600">{{ row.version }}</div>
+            </div>
+            <FaStatusTag
+              :type="row.status === 1 ? 'success' : row.status === 2 ? 'warning' : 'info'"
+              :label="row.status === 1 ? '已发布' : row.status === 2 ? '已回滚' : '草稿'"
+            />
+          </div>
+          <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-3 text-xs text-g-600">
+            <span class="col-span-2">
+              发布：{{ row.date || "—" }} · {{ $t("common.sort") }}：{{ row.sort ?? "—" }}
+            </span>
+            <span class="col-span-2"
+              >{{ $t("common.create") }}：{{ formatDateTime(row.created_time) }}</span
+            >
+          </div>
+          <div class="mobile-card-actions">
+            <ElButton link type="primary" size="small" @click="openDetailDialog(row)">
+              {{ $t("common.detail") }}
+            </ElButton>
+            <ElButton link type="primary" size="small" @click="openEditDialog('edit', row)">
+              {{ $t("common.edit") }}
+            </ElButton>
+            <ElButton link type="primary" size="small" @click="handleChangeStatus(row)">
+              {{ $t("common.changeStatus") }}
+            </ElButton>
+            <ElButton link type="danger" size="small" @click="deleteVersionRow(row)">
+              {{ $t("common.delete") }}
+            </ElButton>
+          </div>
         </div>
-        <div class="mobile-card-actions">
-          <ElButton link type="primary" size="small" @click="openDetailDialog(row)">
-            {{ $t("common.detail") }}
-          </ElButton>
-          <ElButton link type="primary" size="small" @click="openEditDialog('edit', row)">
-            {{ $t("common.edit") }}
-          </ElButton>
-          <ElButton link type="primary" size="small" @click="handleChangeStatus(row)">
-            {{ $t("common.changeStatus") }}
-          </ElButton>
-          <ElButton link type="danger" size="small" @click="deleteVersionRow(row)">
-            {{ $t("common.delete") }}
-          </ElButton>
-        </div>
+        <ElPagination
+          v-if="data.length"
+          class="justify-center mt-1"
+          layout="prev, pager, next"
+          :current-page="pagination.current"
+          :page-size="pagination.size"
+          :total="pagination.total"
+          @current-change="handleCurrentChange"
+        />
+      </div>
+      <FaTable
+        v-else
+        ref="faTableRef"
+        :loading="loading"
+        :data="data"
+        :columns="columns"
+        :pagination="pagination"
+        @pagination:size-change="handleSizeChange"
+        @pagination:current-change="handleCurrentChange"
+      />
+    </ElCard>
+
+    <FaDialog
+      v-model="dialogVisible.visible"
+      :title="dialogVisible.title"
+      dialog-class="crud-embed-dialog"
+      modal-class="crud-embed-dialog"
+      :form-mode="dialogVisible.type"
+      :confirm-loading="submitLoading"
+      @cancel="handleCloseDialog"
+      @close="handleCloseDialog"
+      @confirm="handleSubmit()"
+      size="xl"
+    >
+      <template v-if="dialogVisible.type === 'detail'">
+        <FaDescriptions
+          :column="4"
+          :data="detailFormData"
+          :items="versionDetailItems"
+          label-width="120px"
+          max-height="70vh"
+        >
+          <template #status="{ row }">
+            <ElTag :type="statusTagType(String(row?.status ?? 0))" effect="plain">
+              {{ statusLabel(String(row?.status ?? 0)) }}
+            </ElTag>
+          </template>
+          <template #content="{ row }">
+            <FaMarkdownRenderer
+              v-if="row?.content"
+              :content="String(row.content)"
+              height="auto"
+              max-height="260px"
+            />
+            <span v-else class="text-g-400">—</span>
+          </template>
+        </FaDescriptions>
       </template>
-    </FaTable>
+      <template v-else>
+        <FaForm
+          :key="versionFormRenderKey"
+          scrollbar
+          max-height="70vh"
+          ref="dataFormRef"
+          v-model="formData"
+          :items="versionDialogFormItems"
+          :rules="rules"
+          label-suffix=":"
+          :label-width="96"
+          label-position="right"
+          :span="24"
+          :gutter="16"
+          :show-reset="false"
+          :show-submit="false"
+          class="crud-dialog-art-form"
+        >
+          <template #status>
+            <ElSelect v-model="formData.status" placeholder="请选择状态">
+              <ElOption :value="0" label="草稿" />
+              <ElOption :value="1" label="已发布" />
+              <ElOption :value="2" label="已回滚" />
+            </ElSelect>
+          </template>
+          <template #content>
+            <FaWangEditor
+              ref="versionEditorRef"
+              v-model="versionEditorHtml"
+              height="300px"
+              placeholder="请输入更新内容..."
+            />
+          </template>
+        </FaForm>
+      </template>
+    </FaDialog>
 
-    <template #dialogs>
-      <FaDialog
-        v-model="dialogVisible.visible"
-        :title="dialogVisible.title"
-        dialog-class="crud-embed-dialog"
-        modal-class="crud-embed-dialog"
-        :form-mode="dialogVisible.type"
-        :confirm-loading="submitLoading"
-        @cancel="handleCloseDialog"
-        @close="handleCloseDialog"
-        @confirm="handleSubmit()"
-        size="xl"
-      >
-        <template v-if="dialogVisible.type === 'detail'">
-          <FaDescriptions
-            :column="4"
-            :data="detailFormData"
-            :items="versionDetailItems"
-            label-width="120px"
-            max-height="70vh"
-          >
-            <template #status="{ row }">
-              <FaStatusTag
-                :type="statusTagType(String(row?.status ?? 0))"
-                effect="plain"
-                :label="statusLabel(String(row?.status ?? 0))"
-              />
-            </template>
-            <template #content="{ row }">
-              <ElScrollbar v-if="row?.content" max-height="min(260px, 32vh)">
-                <FaMarkdownRenderer :content="String(row.content)" />
-              </ElScrollbar>
-              <span v-else class="text-g-400">—</span>
-            </template>
-          </FaDescriptions>
-        </template>
-        <template v-else>
-          <FaForm
-            :key="versionFormRenderKey"
-            scrollbar
-            max-height="70vh"
-            ref="dataFormRef"
-            v-model="formData"
-            :items="versionDialogFormItems"
-            :rules="rules"
-            label-suffix=":"
-            :label-width="96"
-            label-position="right"
-            :span="24"
-            :gutter="16"
-            :show-reset="false"
-            :show-submit="false"
-            class="crud-dialog-art-form"
-          >
-            <template #status>
-              <ElSelect v-model="formData.status" placeholder="请选择状态">
-                <ElOption :value="0" label="草稿" />
-                <ElOption :value="1" label="已发布" />
-                <ElOption :value="2" label="已回滚" />
-              </ElSelect>
-            </template>
-            <template #content>
-              <FaWangEditor
-                ref="versionEditorRef"
-                v-model="versionEditorHtml"
-                height="300px"
-                placeholder="请输入更新内容..."
-              />
-            </template>
-          </FaForm>
-        </template>
-      </FaDialog>
-
-      <!-- 状态变更弹窗 -->
-      <FaDialog
-        v-model="statusDialog.visible"
-        :title="`变更状态 - ${statusDialog.version}`"
-        size="sm"
-        @close="statusDialog.visible = false"
-      >
-        <ElRadioGroup v-model="statusDialog.value">
-          <ElRadio v-for="opt in STATUS_OPTIONS" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </ElRadio>
-        </ElRadioGroup>
-        <template #footer>
-          <ElButton @click="statusDialog.visible = false">{{ $t("common.cancel") }}</ElButton>
-          <ElButton type="primary" :loading="statusDialog.loading" @click="confirmChangeStatus">
-            确定
-          </ElButton>
-        </template>
-      </FaDialog>
-    </template>
-  </FaTablePage>
+    <!-- 状态变更弹窗 -->
+    <ElDialog
+      v-model="statusDialog.visible"
+      :title="`变更状态 - ${statusDialog.version}`"
+      width="380px"
+      @close="statusDialog.visible = false"
+    >
+      <ElRadioGroup v-model="statusDialog.value">
+        <ElRadio v-for="opt in STATUS_OPTIONS" :key="opt.value" :value="opt.value">
+          {{ opt.label }}
+        </ElRadio>
+      </ElRadioGroup>
+      <template #footer>
+        <ElButton @click="statusDialog.visible = false">{{ $t("common.cancel") }}</ElButton>
+        <ElButton type="primary" :loading="statusDialog.loading" @click="confirmChangeStatus">
+          确定
+        </ElButton>
+      </template>
+    </ElDialog>
+  </div>
 </template>
 
 <script setup lang="ts">
+import { useWindowSize } from "@vueuse/core";
 import {
   formatDateTime,
   renderTableOperationCell,
@@ -191,6 +205,7 @@ import VersionAPI, { type VersionForm, type VersionTable } from "@/api/module_sy
 import type { AuditSearchFormParams } from "@/components/forms/fa-search-bar/auditSearchFormItems";
 import type { FormItem } from "@/components/forms/fa-form/index.vue";
 import type { ColumnOption } from "@/types/component";
+import FaTableHeader from "@/components/tables/fa-table-header/index.vue";
 import FaTable from "@/components/tables/fa-table/index.vue";
 import FaDialog from "@/components/modal/fa-dialog/index.vue";
 import FaDescriptions from "@/components/display/fa-descriptions/index.vue";
@@ -264,7 +279,6 @@ const {
   columnChecks,
   data,
   loading,
-  error,
   pagination,
   getData,
   replaceSearchParams,
@@ -327,6 +341,9 @@ const {
 
 const faTableRef = ref<{ elTableRef?: { clearSelection: () => void } } | null>(null);
 
+const { width: viewportWidth } = useWindowSize();
+const isNarrow = computed(() => viewportWidth.value < 1025);
+
 function buildVersionRowActions(row: VersionTable): TableOperationAction[] {
   return [
     {
@@ -363,7 +380,7 @@ function buildVersionRowActions(row: VersionTable): TableOperationAction[] {
 
 function renderVersionOperationCell(row: VersionTable) {
   return renderTableOperationCell(buildVersionRowActions(row), {
-    wrapperClass: "inline-flex items-center justify-center gap-1 whitespace-nowrap",
+    wrapperClass: "inline-flex flex-wrap items-center justify-end gap-1",
   });
 }
 
@@ -379,7 +396,7 @@ const versionDetailItems: import("@/components/display/fa-descriptions/index.vue
     { label: "状态", prop: "status", slot: "status" },
     { label: "发布日期", prop: "date" },
     { label: "排序", prop: "sort" },
-    { label: "备注", prop: "description", span: 4 },
+    { label: "备注", prop: "description" },
     { label: "更新内容", prop: "content", slot: "content", span: 4 },
     { label: "创建时间", prop: "created_time" },
     { label: "更新时间", prop: "updated_time" },
@@ -390,42 +407,42 @@ const versionDialogFormItems: FormItem[] = [
     key: "version",
     label: "版本号",
     type: "input",
-    span: 12,
+    span: 8,
     props: { placeholder: "请输入版本号", maxlength: 50 },
   },
   {
     key: "title",
     label: "标题",
     type: "input",
-    span: 12,
+    span: 8,
     props: { placeholder: "请输入标题", maxlength: 200 },
   },
   {
     key: "date",
     label: "发布日期",
     type: "date",
-    span: 12,
+    span: 8,
     props: { placeholder: "请选择日期", valueFormat: "YYYY-MM-DD" },
   },
   {
     key: "status",
     label: "状态",
     type: "select",
-    span: 12,
+    span: 8,
     props: { placeholder: "请选择状态" },
   },
   {
     key: "sort",
     label: "排序",
     type: "number",
-    span: 12,
+    span: 8,
     props: { controlsPosition: "right", min: 0, max: 9999 },
   },
   {
     key: "description",
     label: "备注",
     type: "input",
-    span: 12,
+    span: 8,
     props: { type: "textarea", rows: 3, placeholder: "请输入备注" },
   },
   { key: "content", label: "更新内容", type: "input", span: 24 },

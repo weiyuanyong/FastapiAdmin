@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>网站运维手册 · mingjia</title>
+<style>
+  :root {
+    --bg: #f6f7fb;
+    --card: #ffffff;
+    --ink: #1f2430;
+    --muted: #6b7280;
+    --accent: #4f6bff;
+    --accent-soft: #eef1ff;
+    --border: #e5e7eb;
+    --code-bg: #0f172a;
+    --code-ink: #e2e8f0;
+    --warn-bg: #fff7e6;
+    --warn-border: #f5c542;
+    --ok: #16a34a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.7;
+    font-size: 15px;
+  }
+  header {
+    background: linear-gradient(135deg, #1b2140 0%, #2a1f45 60%, #4f6bff 140%);
+    color: #fff;
+    padding: 40px 32px 36px;
+  }
+  header .wrap { max-width: 960px; margin: 0 auto; }
+  header h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: .5px; }
+  header .sub { color: #c7d0ff; font-size: 14px; }
+  header .meta { margin-top: 14px; font-size: 12.5px; color: #9aa3d8; }
+  header .meta b { color: #d6dcff; font-weight: 600; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px; }
+  nav.toc {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 20px;
+    margin: 20px auto 8px;
+    max-width: 960px;
+  }
+  nav.toc h2 { margin: 0 0 10px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+  nav.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+  nav.toc li { margin: 4px 0; break-inside: avoid; }
+  nav.toc a { color: var(--accent); text-decoration: none; font-size: 14px; }
+  nav.toc a:hover { text-decoration: underline; }
+  section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 24px 26px;
+    margin: 18px 0;
+  }
+  section h2 {
+    margin: 0 0 14px;
+    font-size: 19px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid var(--accent-soft);
+  }
+  section h2 .no { color: var(--accent); margin-right: 8px; }
+  section h3 { font-size: 15px; margin: 18px 0 8px; }
+  p { margin: 8px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 9px 12px; text-align: left; vertical-align: top; }
+  th { background: #f0f2ff; font-weight: 600; white-space: nowrap; }
+  tr:nth-child(even) td { background: #fafbfe; }
+  code {
+    font-family: "SF Mono", "JetBrains Mono", Consolas, "Courier New", monospace;
+    background: #eef0f7;
+    color: #31406b;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 13px;
+  }
+  pre {
+    background: var(--code-bg);
+    color: var(--code-ink);
+    padding: 14px 16px;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  pre code { background: none; color: inherit; padding: 0; }
+  pre .cm { color: #7ee787; }        /* comment */
+  pre .p { color: #c9d1d9; }         /* punctuation */
+  .callout {
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin: 12px 0;
+    font-size: 14px;
+    border-left: 4px solid;
+  }
+  .callout.warn { background: var(--warn-bg); border-color: var(--warn-border); }
+  .callout.info { background: var(--accent-soft); border-color: var(--accent); }
+  .callout.ok { background: #e8f7ee; border-color: var(--ok); }
+  .badge {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .badge.win { background: #e8f4ff; color: #0a66c2; }
+  .badge.docker { background: #e0f2fe; color: #0369a1; }
+  .badge.up { background: #e8f7ee; color: var(--ok); }
+  footer { text-align: center; color: var(--muted); font-size: 12.5px; padding: 20px 0 40px; }
+  @media (max-width: 640px) {
+    nav.toc ol { columns: 1; }
+    header { padding: 28px 20px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>网站运维手册</h1>
+    <div class="sub">mingjia · 本地部署运维指南</div>
+    <div class="meta">
+      项目路径：<b>D:\mingjia\git\mingjia-ai\apps\mingjia</b><br>
+      更新时间：2026-11-11 · 当前状态：<span class="badge up">运行中 ✓</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<nav class="toc">
+  <h2>目录</h2>
+  <ol>
+    <li><a href="#arch">架构：谁跑在哪</a></li>
+    <li><a href="#access">访问方式（怎么看）</a></li>
+    <li><a href="#status">查看状态</a></li>
+    <li><a href="#logs">查看日志</a></li>
+    <li><a href="#restart">启动 / 停止 / 重启</a></li>
+    <li><a href="#config">配置文件</a></li>
+    <li><a href="#notes">注意事项</a></li>
+  </ol>
+</nav>
+
+<section id="arch">
+  <h2><span class="no">1</span>架构：谁跑在哪</h2>
+  <div class="callout info">
+    <b>关键结论：</b><code>http://localhost:5180/web</code> 并不在 Docker 里——只有 MySQL 和 Redis 在 Docker 中，前端和后端都是 Windows 本机进程。你从 Windows 侧感知到的就是四个 localhost 端口，无需登录 WSL。
+  </div>
+  <table>
+    <thead>
+      <tr><th>组件</th><th>运行位置</th><th>端口</th><th>技术</th><th>启动方式</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Web 前端</b></td>
+        <td><span class="badge win">Windows 进程</span></td>
+        <td>5180</td>
+        <td>Vue3 + Vite</td>
+        <td><code>pnpm dev</code></td>
+      </tr>
+      <tr>
+        <td><b>后端 API</b></td>
+        <td><span class="badge win">Windows 进程</span></td>
+        <td>8001</td>
+        <td>FastAPI + uv</td>
+        <td><code>uv run main.py run --env=dev</code></td>
+      </tr>
+      <tr>
+        <td><b>MySQL 8.0</b></td>
+        <td><span class="badge docker">WSL Docker</span></td>
+        <td>3306</td>
+        <td>容器 <code>fastapiadmin-mysql</code></td>
+        <td><code>docker run</code>（自启）</td>
+      </tr>
+      <tr>
+        <td><b>Redis 7</b></td>
+        <td><span class="badge docker">WSL Docker</span></td>
+        <td>6379</td>
+        <td>容器 <code>fastapiadmin-redis</code></td>
+        <td><code>docker run</code>（自启）</td>
+      </tr>
+    </tbody>
+  </table>
+  <p style="color:var(--muted);font-size:13.5px;">
+    MySQL/Redis 虽在 WSL Docker 内，但通过端口映射（<code>-p 3306:3306</code>、<code>-p 6379:6379</code>）对 Windows 同样是 localhost 可达。
+  </p>
+</section>
+
+<section id="access">
+  <h2><span class="no">2</span>访问方式（怎么看）</h2>
+  <p>直接用 Windows 的 Chrome / Edge 浏览器打开即可：</p>
+  <table>
+    <thead><tr><th>用途</th><th>地址</th></tr></thead>
+    <tbody>
+      <tr><td><b>管理后台（登录页）</b></td><td><a href="http://localhost:5180/web" style="color:var(--accent);font-weight:600;">http://localhost:5180/web</a></td></tr>
+      <tr><td>后端 API 根</td><td>http://localhost:8001</td></tr>
+      <tr><td>Swagger 接口文档</td><td>http://localhost:8001/api/v1/docs</td></tr>
+      <tr><td>后端健康检查</td><td>http://localhost:8001/api/v1/monitor/health/check</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn">
+    登录账号：<code>admin</code> / <code>123456</code>（另内置 <code>super</code>、<code>user</code>，密码同为 <code>123456</code>）。登录时需<b>拖动滑块完成拼图验证</b>。
+  </div>
+</section>
+
+<section id="status">
+  <h2><span class="no">3</span>查看状态</h2>
+  <pre><code><span class="cm"># 四个端口是否在监听（5180 / 8001 / 6379 / 3306）</span>
+netstat -ano | grep -E <span class="p">":(5180|8001|6379|3306)"</span> | grep LISTENING
+
+<span class="cm"># 后端健康检查（db_status / redis_status 都 = 1 才正常）</span>
+curl http://127.0.0.1:8001/api/v1/monitor/health/check
+
+<span class="cm"># Docker 容器状态</span>
+wsl -e docker ps</code></pre>
+  <div class="callout ok">正常状态：前端页面可打开、健康检查返回 <code>success:true</code>、四个容器/端口均在线。</div>
+</section>
+
+<section id="logs">
+  <h2><span class="no">4</span>查看日志</h2>
+  <pre><code><span class="cm"># 后端日志（loguru 落盘）</span>
+tail -f D:/mingjia/git/mingjia-ai/apps/FastapiAdmin/backend/logs/fastapiadmin.log
+
+<span class="cm"># Docker 容器日志</span>
+wsl -e docker logs --tail 100 fastapiadmin-mysql
+wsl -e docker logs --tail 100 fastapiadmin-redis</code></pre>
+  <p style="color:var(--muted);font-size:13.5px;">前端 dev server 日志在其启动的控制台；浏览器端报错看 F12 控制台。</p>
+</section>
+
+<section id="restart">
+  <h2><span class="no">5</span>启动 / 停止 / 重启</h2>
+  <p>项目根目录：<code>D:\mingjia\git\mingjia-ai\apps\FastapiAdmin</code></p>
+  <h3>后端</h3>
+  <pre><code>cd backend
+uv run main.py run --env=dev        <span class="cm"># 启动（首次自动建表 + 导种子数据）</span></code></pre>
+  <h3>前端</h3>
+  <pre><code>cd frontend/web
+pnpm dev                            <span class="cm"># 启动，端口 5180</span></code></pre>
+  <h3>Docker 基础设施（一般不用管，容器已设 --restart unless-stopped）</h3>
+  <pre><code>wsl -e docker restart fastapiadmin-mysql fastapiadmin-redis   <span class="cm"># 重启</span>
+wsl -e docker stop    fastapiadmin-mysql fastapiadmin-redis   <span class="cm"># 停止</span>
+wsl -e docker start   fastapiadmin-mysql fastapiadmin-redis   <span class="cm"># 启动</span></code></pre>
+</section>
+
+<section id="config">
+  <h2><span class="no">6</span>配置文件</h2>
+  <table>
+    <thead><tr><th>项</th><th>路径</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>后端环境变量</td><td><code>backend/env/.env.dev</code></td><td>数据库 / Redis / 密钥（<b>已 gitignore，勿提交</b>）</td></tr>
+      <tr><td>前端环境变量</td><td><code>frontend/web/.env</code> + <code>.env.development</code></td><td>端口 5180、代理到 8001</td></tr>
+      <tr><td>数据库</td><td>容器 <code>fastapiadmin-mysql</code></td><td>库名 <code>fastapiadmin</code>，root 密码见 <code>.env.dev</code></td></tr>
+      <tr><td>数据持久化</td><td>MySQL 容器数据卷</td><td>随容器存在</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="notes">
+  <h2><span class="no">7</span>注意事项</h2>
+  <ol>
+    <li><b>前后端当前不是开机自启</b>：它们是会话级后台进程，Windows 重启 / 关机后会停，需按第 5 节手动重启；MySQL / Redis 容器例外，WSL 起来后会自动拉起。</li>
+    <li>前端跑的是 <b>Vite dev 模式</b>（热更新、适合开发调试）。若需"生产式"部署，要 <code>pnpm build</code> 后用 Nginx 或后端托管 <code>dist</code>，属另一套流程。</li>
+    <li>后端默认数据库为 <b>MySQL</b>（已从 SQLite 切换，SQLite 在调度器并发写时会出现 <code>database is locked</code>）。</li>
+  </ol>
+</section>
+
+</div>
+
+<footer>FastapiAdmin 本地运维手册 · 生成于 2026-11-11</footer>
+
+</body>
+</html>

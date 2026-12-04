@@ -99,9 +99,8 @@ async def batch_set_available_dict_type_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:dict_type:patch"]))],
     data: Annotated[BatchSetAvailable, Body(description="状态设置")],
     db: Annotated[AsyncSession, Depends(db_getter)],
-    redis: Annotated[Redis, Depends(redis_getter)],
 ) -> JSONResponse:
-    await DictTypeService(auth, db).set_available(data=data, redis=redis)
+    await DictTypeService(auth, db).set_available(data=data)
     return SuccessResponse(msg="批量修改字典类型状态成功")
 
 
@@ -173,9 +172,8 @@ async def batch_set_available_dict_data_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:dict_data:patch"]))],
     data: Annotated[BatchSetAvailable, Body(description="状态设置")],
     db: Annotated[AsyncSession, Depends(db_getter)],
-    redis: Annotated[Redis, Depends(redis_getter)],
 ) -> JSONResponse:
-    await DictDataService(auth, db).set_available(data=data, redis=redis)
+    await DictDataService(auth, db).set_available(data=data)
     return SuccessResponse(msg="批量修改字典数据状态成功")
 
 

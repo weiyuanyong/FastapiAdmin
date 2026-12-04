@@ -1,7 +1,7 @@
 <!-- 字典管理：左侧字典类型列表 + 右侧字典数据面板 -->
 <template>
   <div class="fa-full-height">
-    <FaWorkbench :side-width="300">
+    <FaWorkbench :side-width="380">
       <template #side>
         <FaSidePanel title="字典类型" class="dict-type-panel">
           <template #search>
@@ -33,49 +33,53 @@
               v-hasPerm="['module_system:dict_type:create']"
               type="primary"
               size="small"
+              plain
               @click="handleAdd"
             >
               新增
             </ElButton>
           </template>
-          <div v-if="error && !data.length" class="dict-type-empty dict-type-error" role="alert">
-            <p>{{ $t("common.loadFailed") }}</p>
-            <p class="dict-type-error__message">{{ error.message }}</p>
-            <ElButton size="small" plain @click="getData()">
-              {{ $t("common.retry") }}
-            </ElButton>
-          </div>
-          <FaEmptyState v-else-if="!data.length" title="暂无字典类型" compact />
+          <div v-if="!data.length" class="dict-type-empty">暂无字典类型</div>
           <div
             v-for="row in data"
             :key="row.id"
             class="dict-type-row"
             :class="{ 'is-active': row.id === currentDictTypeId }"
-            role="button"
-            tabindex="0"
-            :aria-current="row.id === currentDictTypeId ? 'true' : undefined"
             @click="handleDictTypeRowClick(row)"
-            @keydown.enter.prevent="handleDictTypeRowClick(row)"
-            @keydown.space.prevent="handleDictTypeRowClick(row)"
           >
             <div class="min-w-0 flex-1">
               <div class="dict-type-name">{{ row.dict_name }}</div>
               <div class="dict-type-code">{{ row.dict_type }}</div>
             </div>
-            <span class="dict-type-more" @click.stop @keydown.stop>
-              <FaButtonMore
-                :list="buildDictMoreItems(row)"
-                @click="(entry: ButtonMoreItem) => runDictTypeAction(row, String(entry.key))"
-              />
-            </span>
+            <ElDropdown
+              trigger="click"
+              @command="(cmd) => runDictTypeAction(row, String(cmd))"
+              @click.stop
+            >
+              <button type="button" class="dict-type-more" aria-label="更多操作">
+                <ElIcon><FaSvgIcon icon="ri:more-2-fill" /></ElIcon>
+              </button>
+              <template #dropdown>
+                <ElDropdownMenu>
+                  <ElDropdownItem
+                    v-for="act in buildDictRowActions(row)"
+                    :key="act.key"
+                    :command="act.key"
+                  >
+                    {{ act.label }}
+                  </ElDropdownItem>
+                </ElDropdownMenu>
+              </template>
+            </ElDropdown>
           </div>
         </FaSidePanel>
       </template>
 
-      <div class="dict-data-card">
+      <div class="fa-card dict-data-card">
         <DictDataPanel
           :key="currentDictTypeId"
           :dict-type="currentDictType"
+          :dict-label="currentDictLabel"
           :dict-type-id="currentDictTypeId"
         />
       </div>
@@ -136,7 +140,6 @@ import DictAPI, { type DictForm, type DictTable } from "@/api/module_system/dict
 import { useDictStore } from "@stores";
 import { renderTableOperationCell, resolveStatusColumns, type TableOperationAction } from "@utils";
 import type { FormItem } from "@/components/forms/fa-form/index.vue";
-import type { ButtonMoreItem } from "@/components/forms/fa-button-more/types";
 import FaForm from "@/components/forms/fa-form/index.vue";
 import DictDataPanel from "./components/DictDataPanel.vue";
 import FaStatusTag from "@/components/display/fa-status-tag/index.vue";
@@ -178,7 +181,7 @@ const dictDetailItems: import("@/components/display/fa-descriptions/index.vue").
         map: { "0": { type: "success", text: "启用" }, "1": { type: "danger", text: "停用" } },
       },
     },
-    { label: "描述", prop: "description", span: 4 },
+    { label: "描述", prop: "description" },
     { label: "创建时间", prop: "created_time" },
     { label: "更新时间", prop: "updated_time" },
   ];
@@ -251,21 +254,18 @@ const dictDialogFormItems = computed<FormItem[]>(() => [
   {
     label: "字典名称",
     key: "dict_name",
-    span: 12,
     type: "input",
     props: { placeholder: "请输入字典名称", maxlength: 50 },
   },
   {
     label: "字典类型",
     key: "dict_type",
-    span: 12,
     type: "input",
     props: { placeholder: "请输入字典类型", maxlength: 50 },
   },
   {
     label: "状态",
     key: "status",
-    span: 12,
     type: "radiogroup",
     props: {
       options: [
@@ -290,7 +290,6 @@ const dictDialogFormItems = computed<FormItem[]>(() => [
 
 const {
   data,
-  error,
   getData,
   replaceSearchParams,
   refreshData,
@@ -343,6 +342,7 @@ const {
 
 // ─── 右侧面板状态 ───
 const currentDictType = ref("");
+const currentDictLabel = ref("");
 const currentDictTypeId = ref(0);
 const hasAutoSelected = ref(false);
 const selectedDictRowId = ref<number | null>(null);
@@ -350,6 +350,7 @@ const selectedDictRowId = ref<number | null>(null);
 function handleDictTypeRowClick(row: DictTable) {
   selectedDictRowId.value = row.id ?? null;
   currentDictType.value = row.dict_type || "";
+  currentDictLabel.value = row.dict_name || "";
   currentDictTypeId.value = row.id ?? 0;
 }
 
@@ -384,7 +385,6 @@ function buildDictRowActions(row: DictTable): TableOperationAction[] {
       key: "detail",
       label: "详情",
       artType: "view",
-      icon: "ri:eye-line",
       perm: "module_system:dict_type:detail",
       run: () => void handleOpenDictTypeDetail(row.id!),
     },
@@ -410,29 +410,6 @@ function buildDictRowActions(row: DictTable): TableOperationAction[] {
   return all;
 }
 
-function dictActionColor(action: TableOperationAction): string {
-  if (action.tone === "danger") return "var(--el-color-danger)";
-  if (action.tone === "success") return "var(--el-color-success)";
-  if (action.tone === "warning") return "var(--el-color-warning)";
-  if (action.artType === "delete") return "var(--el-color-danger)";
-  if (action.artType === "edit" || action.artType === "add") return "var(--el-color-primary)";
-  return "var(--el-color-info)";
-}
-
-function buildDictMoreItems(row: DictTable): ButtonMoreItem[] {
-  return buildDictRowActions(row).map((action) => {
-    const color = dictActionColor(action);
-    return {
-      key: action.key,
-      label: action.label,
-      icon: action.icon,
-      iconColor: color,
-      color,
-      auth: action.perm,
-    };
-  });
-}
-
 function runDictTypeAction(row: DictTable, key: string): void {
   const action = buildDictRowActions(row).find((a) => a.key === key);
   action?.run();
@@ -441,8 +418,7 @@ function runDictTypeAction(row: DictTable, key: string): void {
 
 function formatDictOperationCell(row: DictTable) {
   return renderTableOperationCell(buildDictRowActions(row), {
-    wrapperClass:
-      "inline-flex items-center justify-center gap-1 whitespace-nowrap dict-table-actions",
+    wrapperClass: "inline-flex flex-wrap items-center justify-end gap-1 dict-table-actions",
   });
 }
 
@@ -458,6 +434,7 @@ async function deleteDictTypeRow(id: number, name: string) {
     if (id === currentDictTypeId.value) {
       currentDictTypeId.value = 0;
       currentDictType.value = "";
+      currentDictLabel.value = "";
       selectedDictRowId.value = null;
     }
 
@@ -494,6 +471,7 @@ watch(data, (newData) => {
   if (newData && newData.length === 0) {
     currentDictTypeId.value = 0;
     currentDictType.value = "";
+    currentDictLabel.value = "";
     selectedDictRowId.value = null;
   }
 });
@@ -512,14 +490,7 @@ watch(data, (newData) => {
   flex-direction: column;
   min-height: 0;
   height: 100%;
-}
-
-/* 标准列表卡片：与角色/岗位页一致，不再叠加第二层 fa-card */
-.dict-data-card :deep(.fa-workbench__main .el-card.fa-table-card),
-.dict-data-card :deep(.el-card.fa-table-card) {
-  background: var(--default-box-color);
-  border: 1px solid var(--fa-card-border) !important;
-  box-shadow: none;
+  padding: 12px 16px;
 }
 
 /* 让字典数据面板和内部表格填满右侧卡片，与常规列表页保持一致的固定表格区 */
@@ -557,16 +528,6 @@ watch(data, (newData) => {
 
 .dict-type-row.is-active {
   background: var(--el-color-primary-light-9);
-}
-
-.dict-type-more {
-  display: inline-flex;
-  flex: none;
-}
-
-.dict-type-row:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: -2px;
 }
 
 .dict-type-name {
@@ -616,18 +577,5 @@ watch(data, (newData) => {
   padding: 12px 8px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
-}
-
-.dict-type-error {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
-}
-
-.dict-type-error__message {
-  margin: 0;
-  line-height: 1.5;
-  word-break: break-word;
 }
 </style>

@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>分区分月电碳因子测算 · 多元数据感知 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<link rel="stylesheet" href="io-lab.css">
+<link rel="stylesheet" href="_style/lab-base.css">
+<link rel="stylesheet" href="_style/lab-tool.css">
+<link rel="stylesheet" href="_style/lab-work.css">
+<link rel="stylesheet" href="_style/lab-console.css">
+<script src="assets/vendor/echarts.min.js"></script>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main"><div id="root"></div></main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'sense-carbon',crumb:['多元数据感知','分区分月电碳因子测算']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="carbon-model.js"></script>
+<script src="io-lab.js"></script>
+<script src="lab-tool.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function (md) {
+  var C = window.CARBON, META = C.meta();
+  var L = window.IOLAB, fold = L.fold, st = L.st, nom = L.nom, cite = L.cite,
+      fml = L.fml, SUM = L.SUM, MUL = L.MUL;
+  var K = window.LABTOOL, f = K.f;
+  var OFF = C.OFFICIAL, BASE = C.BASELINE, B = C.BAL;
+  var CUR = null, OPT = null, ecM = null, ecE = null, ecF = null;
+
+  /* 取图表实例：认容器，不认变量。
+     结果页签切走再切回时，renderViews() 会重写 innerHTML，旧容器节点随之销毁、
+     新建同名节点。原先写的是 if(!ecM) ecM=echarts.init(...)，只判断变量空不空——
+     变量还指着那个已脱离文档的死节点，于是跳过初始化，setOption 画在死节点上，
+     新容器永远是空的，表现就是「切回结果数据，图没了」。
+     改为按当前容器取：容器上已有实例就复用，没有就在新容器上建，旧实例顺手释放。 */
+  function ecOn(id, prev) {
+    var el = document.getElementById(id);
+    if (!el) return prev;
+    var got = echarts.getInstanceByDom(el);
+    if (got) return got;
+    try { if (prev && prev.getDom && !document.body.contains(prev.getDom())) prev.dispose(); } catch (e) {}
+    return echarts.init(el);
+  }
+  function pct(x){ return (x>=0?'+':'')+x.toFixed(2)+'%'; }
+
+  function render(){
+    var r=CUR, base=EXT.echartsBase(), Cc=EXT.C;
+    var m=r.mef, cal=r.cal;
+
+    /* ── 标定结果 ── */
+    /* 电量平衡与公开数据对照 */
+    var PUB={clean:2250,wp:803,therm:3200,uhv:1600};
+    function cmp(v,p){ var d=(v/p-1)*100; return '<td class="n">'+v.toFixed(1)+'</td>'
+        +'<td class="n">'+p.toFixed(0)+'</td><td class="n" style="color:'
+        +(Math.abs(d)<1?'var(--mint)':Math.abs(d)<5?'var(--amber)':'var(--rose)')+'">'
+        +(d>=0?'+':'')+d.toFixed(2)+'%</td>'; }
+    var hC2=r.thermHours.coal;
+    document.getElementById('balBox').innerHTML=
+      '<table class="mtb"><thead><tr><th>量</th><th class="n">模型</th><th class="n">公开数据</th>'
+      +'<th class="n">偏差</th><th>说明</th></tr></thead><tbody>'
+      +'<tr><td>清洁能源发电量 亿kWh</td>'+cmp(r.cleanGen,PUB.clean)
+      +'<td>核电 + 水电（含抽蓄）+ 风光 + 生物质及其他</td></tr>'
+      +'<tr><td>风电与光伏发电量 亿kWh</td>'+cmp(r.wpGen,PUB.wp)
+      +'<td>光伏装机由清洁电源装机合计反推得 '+(OPT.cap.pv||0).toFixed(0)+' 万kW</td></tr>'
+      +'<tr><td>火电发电量 亿kWh</td>'+cmp(r.gen.coal+r.gen.gas,PUB.therm)
+      +'<td>燃煤为省内发电量的平衡项，燃气按自身调峰任务给定</td></tr>'
+      +'<tr class="hi"><td>净受入电量 亿kWh</td>'
+      +'<td class="n">'+r.dc.toFixed(1)+'</td><td class="n">&gt; '+PUB.uhv+'</td>'
+      +'<td class="n">—</td>'
+      +'<td>公开值是<b>两交三直特高压通道</b>口径，不含 500 kV 联络线净受入，'
+      +'故为下限；模型按电量平衡得 '+r.dc.toFixed(0)+' 亿kWh，占用电量 '
+      +(r.dcShare*100).toFixed(1)+'%</td></tr>'
+      +'<tr class="hi"><td>燃煤年利用小时</td><td class="n">'+hC2.toFixed(0)+'</td>'
+      +'<td class="n">—</td><td class="n">—</td>'
+      +'<td>平衡项的输出，是对用电量与非化石出力两组输入的自检；'
+      +'若煤电装机实为 5900 万kW，则为 '+(r.gen.coal*1e4/5900).toFixed(0)+' 小时</td></tr>'
+      +'</tbody></table>'
+      +'<div class="note">电量平衡分两条，各解一个未知量：'
+      +'<b>省内平衡</b>——燃煤电量 = 省内一次发电量（省内发电量扣除抽蓄放电）− 其余省内电源；'
+      +'<b>全省平衡</b>——净受入电量 = 用电量 ÷ (1 − 线损率) + 抽蓄循环损失 − 省内一次上网电量。'
+      +'用电量 '+r.use.toFixed(1)+' 亿kWh、线损率 '+(r.loss*100).toFixed(1)
+      +'% → 供电量需求 '+r.needTot.toFixed(1)+'；省内一次发电 '+r.genPrim.toFixed(1)
+      +' 亿kWh、厂用电率 '+(r.aux*100).toFixed(1)+'% → 省内上网 '+r.onGrid.toFixed(1)+'。'
+      +'排放因子的分母取省内一次发电量 + 净受入电量 = '+r.supply.toFixed(1)+' 亿kWh。</div>';
+
+    /* 送端合成 */
+    var sm=r.sender;
+    document.getElementById('sndBox').innerHTML=
+      '<table class="mtb"><thead><tr><th>通道</th><th>送端</th>'
+      +'<th class="n">送端官方因子 kgCO₂/kWh</th><th class="n">电量 亿kWh</th>'
+      +'<th class="n">占净受入 %</th><th>说明</th></tr></thead><tbody>'
+      +sm.rows.map(function(x){
+        return '<tr><td>'+x.ch+'</td><td>'+x.from+'</td>'
+          +'<td class="n">'+x.ef.toFixed(4)+'</td><td class="n">'+x.e.toFixed(1)+'</td>'
+          +'<td class="n">'+(x.e/sm.total*100).toFixed(1)+'</td><td>'+x.note+'</td></tr>';
+      }).join('')
+      +'<tr class="sum"><td>合成</td><td>—</td><td class="n">'+sm.ef.toFixed(4)+'</td>'
+      +'<td class="n">'+sm.total.toFixed(1)+'</td><td class="n">100.0</td>'
+      +'<td>按电量加权</td></tr></tbody></table>'
+      +'<div class="note">送端各省的因子取自与本省同一批公告的省级表（2023 年）。'
+      +'特高压通道电量按额定容量 × 年利用小时 '+sm.hUHV.toFixed(0)+' 小时估算，'
+      +'其余部分视为 500 kV 联络线净受入，按华东区域电力平均因子 '+C.EC_EF+' 计。<br>'
+      +'<b>标定值 '+cal.efDc.toFixed(4)+'　送端合成值 '+sm.ef.toFixed(4)
+      +'　相差 '+((cal.efDc/sm.ef-1)*100).toFixed(1)+'%。</b>'
+      +'两者的差有一个明确来源：官方省级因子最新只公布到 <b>2023 年</b>（2025-12-31 发布），'
+      +'而电源结构数据是 <b>2025 年</b>的。用 2023 年的因子去标定 2025 年的结构，'
+      +'这两年本省结构改善的效果（光伏已超越煤电成为第一大电源）会被记到外来受电因子上，使它偏高。'
+      +'切到<b>前推模式</b>即可避开这一点：外来受电因子由送端因子合成，'
+      +'年度因子成为输出，可与官方公布的历年值直接对照。</div>';
+
+    var devF=(cal.fossilImplied/OPT.efFossil-1)*100, devP=(r.provAnnual/OPT.efProv-1)*100;
+    var scen=(r.mode==='fwd');
+    var hC=r.thermHours.coal, hG=r.thermHours.gas;
+    var hOk=(hC>=2500&&hC<=6000);
+    document.getElementById('calBox').innerHTML=
+       st('燃煤度电排放',cal.efCoal.toFixed(4),'kgCO₂/kWh',Cc.rose,
+          '基准工况下由锚点一定　折算供电煤耗 '+cal.coalGce.toFixed(0)+' gce/kWh')
+      +st('外来受电',cal.efDc.toFixed(4),'kgCO₂/kWh',Cc.amber,
+          scen?'前推模式：由送端省份官方因子合成':'由锚点二反解　标定模式下的自由参数')
+      +st('年度合成因子',r.provAnnual.toFixed(4),'kgCO₂/kWh',
+          scen?Cc.cyan:(Math.abs(devP)<0.01?Cc.mint:Cc.amber),
+          scen?'前推模式下为输出　相对官方 2023 年值 '+pct(devP)
+              :'锚点二 '+OPT.efProv.toFixed(4)+'　偏差 '+pct(devP))
+      +st('燃煤年利用小时',hC.toFixed(0),'小时',hOk?Cc.mint:Cc.rose,
+          '平衡项的输出　燃气 '+hG.toFixed(0)+' 小时'+(hOk?'':'　已偏离常规运行区间'));
+
+    var g=r.gen, tot=r.supply;
+    var rows=META.filter(function(c){return c.k!=='psh';}).map(function(c){
+      var e=g[c.k]||0, ef=(c.k==='coal'?cal.efCoal:c.k==='gas'?cal.efGas:c.k==='dc'?cal.efDc:0);
+      return '<tr><td>'+c.name+'</td><td class="n">'+e.toFixed(1)+'</td>'
+        +'<td class="n">'+(e/tot*100).toFixed(2)+'</td>'
+        +'<td class="n">'+ef.toFixed(4)+'</td>'
+        +'<td class="n">'+(e*ef).toFixed(1)+'</td>'
+        +'<td>'+(c.lcmr?'必须运行':'边际')+'</td></tr>';
+    }).join('');
+    document.getElementById('calTbl').innerHTML=
+      '<table class="mtb"><thead><tr><th>电源</th><th class="n">年上网电量 亿kWh</th>'
+      +'<th class="n">占比 %</th><th class="n">度电排放 kgCO₂/kWh</th><th class="n">年排放 万tCO₂</th>'
+      +'<th>调度属性</th></tr></thead><tbody>'+rows
+      +'<tr class="sum"><td>合计</td><td class="n">'+tot.toFixed(1)+'</td><td class="n">100.00</td>'
+      +'<td class="n">'+r.provAnnual.toFixed(4)+'</td>'
+      +'<td class="n">'+(r.provAnnual*tot).toFixed(1)+'</td><td>—</td></tr></tbody></table>'
+      +'<div class="note">燃煤是电量平衡的平衡项：全省上网电量 '+r.demand.toFixed(0)
+      +' 亿kWh 减去其余电源后的缺口由燃煤承担，因此它的年利用小时数（'+hC.toFixed(0)
+      +' 小时）是<b>输出</b>而不是输入，可用来判断用电量与非化石出力的输入取得对不对——'
+      +'常规运行区间大致在 2500—6000 小时。燃气承担尖峰调峰任务，年电量按自身装机与利用小时给定，'
+      +'非化石出力增加时先被挤出的是燃煤。<br>'
+      +'隐含化石能源电力因子 '+cal.fossilImplied.toFixed(4)+'，锚点一 '+OPT.efFossil.toFixed(4)
+      +'，偏差 '+pct(devF)+'。<br>'
+      +'抽水蓄能按能量平衡口径处理：抽水耗电 '+r.pump.toFixed(1)
+      +' 亿kWh 计入需求，放电 '+r.annualEnergy.psh.toFixed(1)+' 亿kWh 不计入一次供给，'
+      +'循环损失 '+r.pLoss.toFixed(1)+' 亿kWh 落在需求侧。'
+      +'"调度属性"一列的划分取自区域电网基准线排放因子的低成本／必须运行机组定义。</div>';
+
+    /* ── 分月结构与 AEF ── */
+    var mn=Math.min.apply(null,r.ef), mx=Math.max.apply(null,r.ef);
+    var iMn=r.ef.indexOf(mn), iMx=r.ef.indexOf(mx);
+    document.getElementById('statBox').innerHTML=
+       st('月度最低',mn.toFixed(4),'kgCO₂/kWh',Cc.mint,r.months[iMn]+'　汛期水电与新能源出力占比高')
+      +st('月度最高',mx.toFixed(4),'kgCO₂/kWh',Cc.rose,r.months[iMx]+'　迎峰时段火电顶峰出力')
+      +st('月度极差',((mx/mn-1)*100).toFixed(1),'%',Cc.violet,'最高月相对最低月的上浮幅度')
+      +st('年度加权',r.annualAvg.toFixed(4),'kgCO₂/kWh',Cc.cyan,
+          r.region+'　按'+(r.cityInfo?'用电量':'发电量')+'加权');
+
+    var KEYS=['nuke','hydro','wind','pv','bio','dc','gas','coal'];
+    var COLS=[Cc.violet,Cc.teal,Cc.mint,Cc.amber,'#8FA3BF',Cc.cyan,'#C98BE0',Cc.rose];
+    var series=KEYS.map(function(k,i){
+      return {name:C.nameOf(k),type:'bar',stack:'g',barMaxWidth:26,
+              itemStyle:{color:COLS[i]},emphasis:{focus:'series'},
+              data:r.mix.map(function(x){return +(x.g[k]||0).toFixed(1);})};
+    });
+    ecM = ecOn('chMix', ecM);
+    ecM.setOption(Object.assign({},base,{
+      legend:{data:KEYS.map(C.nameOf),textStyle:{color:Cc.ink2,fontSize:10.5},top:0,itemWidth:11,itemHeight:8},
+      grid:{left:52,right:20,top:34,bottom:26},
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow'}},
+      xAxis:{type:'category',data:r.months,axisLabel:{color:Cc.ink3,fontSize:10.5}},
+      yAxis:{type:'value',name:'亿kWh',nameTextStyle:{color:Cc.ink3,fontSize:10},
+             axisLabel:{color:Cc.ink3,fontSize:10.5},splitLine:{lineStyle:{color:Cc.grid}}},
+      series:series}),true);
+
+    ecE = ecOn('chEf', ecE);
+    ecE.setOption(Object.assign({},base,{
+      grid:{left:56,right:20,top:30,bottom:26},
+      tooltip:{trigger:'axis',valueFormatter:function(v){return (+v).toFixed(4)+' kgCO₂/kWh';}},
+      xAxis:{type:'category',data:r.months,axisLabel:{color:Cc.ink3,fontSize:10.5}},
+      yAxis:{type:'value',name:'kgCO₂/kWh',scale:true,nameTextStyle:{color:Cc.ink3,fontSize:10},
+             axisLabel:{color:Cc.ink3,fontSize:10.5,formatter:function(v){return (+v).toFixed(3);}},
+             splitLine:{lineStyle:{color:Cc.grid}}},
+      series:[{name:'平均排放因子',type:'line',smooth:true,symbolSize:6,
+               lineStyle:{color:Cc.cyan,width:2.2},itemStyle:{color:Cc.cyan},
+               areaStyle:{color:'rgba(56,189,248,.10)'},
+               data:r.ef.map(function(v){return +v.toFixed(4);}),
+               markLine:{silent:true,symbol:'none',
+                 data:[{yAxis:+OPT.efProv,lineStyle:{color:Cc.amber,type:'dashed',width:1.6},
+                        label:{formatter:'官方省级年度值 '+OPT.efProv.toFixed(4),fontSize:10,
+                               color:Cc.amber,position:'insideEndTop'}}]}}]}),true);
+
+    document.getElementById('efNote').innerHTML=
+      '曲线为'+r.region+'的逐月平均排放因子。全省口径按发电量加权后精确等于官方省级年度值，'
+      +'这是标定的直接结果，不是拟合的近似。'+(r.cityInfo?
+      '地市曲线由本地发电结构与净受入合成，'+r.cityInfo.n+'的 7 月净受入率为 '
+      +(r.cityInfo.jul.netRate*100).toFixed(1)+'%。':'');
+
+    /* ── 边际因子 ── */
+    var chk=m.chkOM;
+    document.getElementById('mefBox').innerHTML=
+       st('尖峰／高峰边际',m.efPeak.toFixed(4),'kgCO₂/kWh',Cc.amber,
+          (m.peakUnit==='gas'?'燃气':'燃煤')+'顶峰　该时段最后被调用的机组')
+      +st('平段／低谷边际',m.efBase.toFixed(4),'kgCO₂/kWh',Cc.rose,'燃煤承担基本调峰')
+      +st('火电电量加权',m.om.toFixed(4),'kgCO₂/kWh',Cc.cyan,'即区域电网基准线因子的简单 OM 口径')
+      +st('平均因子之比',(m.hourAvg/r.provAnnual).toFixed(2),'倍',Cc.violet,
+          '逐时边际年均 '+m.hourAvg.toFixed(4)+' ÷ 年度平均 '+r.provAnnual.toFixed(4));
+
+    ecF = ecOn('chMef', ecF);
+    ecF.setOption(Object.assign({},base,{
+      legend:{data:['边际排放因子','当月平均排放因子'],textStyle:{color:Cc.ink2,fontSize:10.5},top:0,itemWidth:11,itemHeight:8},
+      grid:{left:56,right:20,top:34,bottom:26},
+      tooltip:{trigger:'axis',valueFormatter:function(v){return (+v).toFixed(4);}},
+      xAxis:{type:'category',data:r.hours,axisLabel:{color:Cc.ink3,fontSize:10,interval:1}},
+      yAxis:{type:'value',name:'kgCO₂/kWh',min:0,nameTextStyle:{color:Cc.ink3,fontSize:10},
+             axisLabel:{color:Cc.ink3,fontSize:10.5},splitLine:{lineStyle:{color:Cc.grid}}},
+      series:[{name:'边际排放因子',type:'line',step:'middle',symbol:'none',
+               lineStyle:{color:Cc.amber,width:2.4},areaStyle:{color:'rgba(246,184,60,.10)'},
+               data:m.hourly.map(function(v){return +v.toFixed(4);}),
+               markLine:{silent:true,symbol:'none',data:[
+                 {yAxis:BASE.om,lineStyle:{color:Cc.mint,type:'dashed',width:1.6},
+                  label:{formatter:BASE.region+' OM '+BASE.om,fontSize:10,color:Cc.mint,position:'insideStartTop'}}]}},
+              {name:'当月平均排放因子',type:'line',symbol:'none',
+               lineStyle:{color:Cc.cyan,width:1.6,type:'dashed'},
+               data:r.hours.map(function(){return +r.ef[6].toFixed(4);})}]}),true);
+
+    document.getElementById('mefNote').innerHTML=
+      '边际时段取自现行分时电价的时段划分：本次取「'+(m.wide?'尖峰与高峰':'仅尖峰')+'」口径，'
+      +'折合燃气年运行 '+m.runH+' 小时；模型给定的燃气年等效满发小时数为 '+m.fullH
+      +' 小时，两者相除得平均负荷率 '+(m.loadFactor*100).toFixed(0)+'%，量级相容。<br>'
+      +'口径校验：窄口径（仅尖峰）年均 '+m.band.narrow.avg.toFixed(4)
+      +'，宽口径（尖峰与高峰）年均 '+m.band.wide.avg.toFixed(4)+'，'
+      +BASE.region+'公布的电量边际排放因子 OM 为 '+BASE.om+' kgCO₂/kWh，'
+      +(chk.inBand?'落在两者之间。':'未落在两者之间，需检查电源结构输入。')
+      +'该 OM 由'+BASE.doc.replace(/^国家应对气候变化战略研究和国际合作中心/,'国家气候战略中心')
+      +'给出，'+BASE.vintage+'。';
+
+    /* ── 调节动作系数 ── */
+    var a=r.action, aef=r.ef[6];
+    var acts=[
+      ['尖峰时段减负荷（空调、工业）', -a.shedPeak,  aef,  '置换的是尖峰边际机组'],
+      ['平谷时段减负荷（空调、工业）', -a.shedBase,  aef,  '置换的是燃煤'],
+      ['低谷时段增负荷（填谷）',        -a.fillValley,-aef, '增加的是燃煤出力'],
+      ['储能　谷充峰放',               -a.essArb,   -aef*(1/a.etaRt-1), '放电电量来自谷段充电，计往返效率'],
+      ['充电桩　由峰段移至谷段',        -a.evShift,   0,    '同日内电量在两类边际机组之间转移'],
+      ['分布式光伏　限发',             -a.pvCurtail,-aef,  '净负荷上升，由燃煤补足']
+    ];
+    document.getElementById('actBox').innerHTML=
+      '<table class="mtb"><thead><tr><th>调节动作</th><th class="n">边际口径 净减排</th>'
+      +'<th class="n">平均口径 净减排</th><th class="n">相差</th><th>被置换或被增加的机组</th></tr></thead><tbody>'
+      +acts.map(function(x){
+        var d=Math.abs(x[2])>1e-9?(x[1]/x[2]).toFixed(2)+' 倍':'平均口径给出 0';
+        var col=x[1]>=0?'var(--mint)':'var(--rose)';
+        return '<tr><td>'+x[0]+'</td>'
+          +'<td class="n" style="color:'+col+'">'+x[1].toFixed(4)+'</td>'
+          +'<td class="n">'+x[2].toFixed(4)+'</td><td class="n">'+d+'</td><td>'+x[3]+'</td></tr>';
+      }).join('')
+      +'</tbody></table>'
+      +'<div class="note">单位 kgCO₂ / kWh 调节量，正为净减排、负为净增排。'
+      +'平均口径一列取 7 月平均排放因子 '+aef.toFixed(4)+' 作对照。'
+      +'储能与充电桩是把电量在时段之间搬运，其净碳排由两个时段的边际因子之差决定；'
+      +'用单一平均因子核算时，这个差被消掉了，充电桩一项因此恒为零。<br>'
+      +'盈亏平衡：储能谷充峰放要做到不增排，充电时段的边际因子须不高于 '
+      +(a.etaRt*m.efPeak).toFixed(4)+' kgCO₂/kWh（＝往返效率 '+a.etaRt+' × 放电时段边际因子 '
+      +m.efPeak.toFixed(4)+'），而谷段实际为 '+m.efBase.toFixed(4)+'。</div>';
+
+    /* ── 分时分区：四个时段 × 十一个地市 ── */
+    renderBand(r);
+
+    /* ── 分地市 ── */
+    var cs=r.cities.slice().sort(function(x,y){return y.annual-x.annual;});
+    document.getElementById('cityBox').innerHTML=
+      '<table class="mtb"><thead><tr><th>地市</th><th class="n">用电量占比 %</th>'
+      +'<th class="n">年度因子</th><th class="n">相对全省</th><th class="n">7月净受入率 %</th>'
+      +'<th>本地电源特征</th></tr></thead><tbody>'
+      +cs.map(function(c){
+        var d=(c.annual/r.provAnnual-1)*100;
+        return '<tr'+(c.n===r.region?' class="hi"':'')+'><td>'+c.n+'</td>'
+          +'<td class="n">'+(c.dShare*100).toFixed(1)+'</td>'
+          +'<td class="n">'+c.annual.toFixed(4)+'</td>'
+          +'<td class="n" style="color:'+(d>0?'var(--rose)':'var(--mint)')+'">'+pct(d)+'</td>'
+          +'<td class="n">'+(c.jul.netRate*100).toFixed(1)+'</td><td>'+c.tag+'</td></tr>';
+      }).join('')
+      +'<tr class="sum"><td>按用电量加权</td><td class="n">100.0</td>'
+      +'<td class="n">'+r.identity.weighted.toFixed(4)+'</td>'
+      +'<td class="n">'+r.identity.dev.toExponential(1)+'%</td><td class="n">0.0</td>'
+      +'<td>与全省因子相同</td></tr></tbody></table>'
+      +'<div class="note">分地市因子按净受入法计算：本地各类电源发电量按电源禀赋分配，'
+      +'净受入电量按全省因子计排放，两项之和除以本地用电量。'
+      +'各地市按用电量加权后回到全省因子是这一算式的恒等结果，'
+      +'表中最后一行的偏差为浮点误差量级，模型内不含任何分区修正系数与截断区间。'
+      +'净受入率为负表示该地市本地发电量大于本地用电量。</div>';
+
+    /* ── 公布值取值变动对结果的影响 ── */
+    var ancs=[0.78,0.80,OPT.efFossil,0.85,0.88].filter(function(v,i,arr){return arr.indexOf(v)===i;})
+              .sort(function(x,y){return x-y;});
+    document.getElementById('ancBox').innerHTML=
+      '<table class="mtb"><thead><tr><th class="n">锚点一 火电因子</th><th class="n">燃煤度电排放</th>'
+      +'<th class="n">折算供电煤耗 gce/kWh</th><th class="n">外来受电</th>'
+      +'<th class="n">全省年度因子</th><th class="n">逐时边际年均</th></tr></thead><tbody>'
+      +ancs.map(function(f){
+        var x=C.compute({efFossil:f,efProv:OPT.efProv,efGas:OPT.efGas,eta:OPT.eta,
+                         cap:OPT.cap,hours:OPT.hours,mefBand:OPT.mefBand,peakUnit:OPT.peakUnit});
+        var cur=Math.abs(f-OPT.efFossil)<1e-9;
+        return '<tr'+(cur?' class="hi"':'')+'><td class="n">'+f.toFixed(4)+'</td>'
+          +'<td class="n">'+x.efCoal.toFixed(4)+'</td>'
+          +'<td class="n">'+x.cal.coalGce.toFixed(0)+'</td>'
+          +'<td class="n">'+x.efDc.toFixed(4)+'</td>'
+          +'<td class="n">'+x.provAnnual.toFixed(4)+'</td>'
+          +'<td class="n">'+x.mef.hourAvg.toFixed(4)+'</td></tr>';
+      }).join('')
+      +'</tbody></table>'
+      +'<div class="note">官方公布的化石能源电力因子是全国口径，没有分省的化石口径可用。'
+      +'把它当锚点一时，燃煤与外来受电之间的分摊会随取值移动，'
+      +'但全省年度因子这一列始终精确等于锚点二，不受影响；'
+      +'受影响的是边际因子，也就是可调能力与调度寻优两页真正用到的量。'
+      +'若改以全国火电平均供电煤耗反推燃煤度电排放，对应的锚点一约在 0.78 一档。</div>';
+
+    /* ── 敏感度 ── */
+    var sens=[];
+    function runS(patch){
+      var o={}; for(var q in OPT) o[q]=OPT[q];
+      o.mode='fwd';
+      for(var q2 in patch) o[q2]=patch[q2];
+      var x=C.compute(o);
+      return { ann:x.provAnnual, om:x.mef.om, h:x.thermHours.coal };
+    }
+    META.forEach(function(c){
+      if(!OPT.cap[c.k]) return;
+      var up={},dn={};
+      for(var k in OPT.cap){ up[k]=OPT.cap[k]; dn[k]=OPT.cap[k]; }
+      up[c.k]=OPT.cap[c.k]*1.1; dn[c.k]=OPT.cap[c.k]*0.9;
+      var a=runS({cap:up}), b=runS({cap:dn});
+      sens.push({n:c.name+' 装机', ann:(a.ann-b.ann)/2, om:(a.om-b.om)/2, hu:a.h, hd:b.h});
+    });
+    var da=runS({use:OPT.use*1.1}), db=runS({use:OPT.use*0.9});
+    sens.push({n:'全社会用电量', ann:(da.ann-db.ann)/2, om:(da.om-db.om)/2, hu:da.h, hd:db.h});
+    var ga=runS({genLocal:OPT.genLocal*1.1}), gb=runS({genLocal:OPT.genLocal*0.9});
+    sens.push({n:'省内发电量', ann:(ga.ann-gb.ann)/2, om:(ga.om-gb.om)/2, hu:ga.h, hd:gb.h});
+    sens.sort(function(a,b){return Math.abs(b.ann)-Math.abs(a.ann);});
+    var mxd=Math.max.apply(null,sens.map(function(x){return Math.abs(x.ann);}))||1;
+    document.getElementById('sensBox').innerHTML=
+      '<table class="sens"><thead><tr><th>参数（±10%）</th><th class="n">年度因子 半差分</th>'
+      +'<th class="n">火电电量加权边际因子 半差分</th>'
+      +'<th class="n">燃煤利用小时 −10% → +10%</th><th>影响幅度</th></tr></thead><tbody>'
+      +sens.map(function(x){
+        var w=Math.max(2,Math.abs(x.ann)/mxd*100);
+        return '<tr><td>'+x.n+'</td>'
+          +'<td class="n" style="color:'+(x.ann>=0?'var(--rose)':'var(--mint)')+'">'
+          +(x.ann>=0?'+':'')+x.ann.toFixed(4)+'</td>'
+          +'<td class="n">'+(x.om>=0?'+':'')+x.om.toFixed(4)+'</td>'
+          +'<td class="n">'+x.hd.toFixed(0)+' → '+x.hu.toFixed(0)+'</td>'
+          +'<td><span class="bar" style="width:'+w.toFixed(0)+'px;background:'
+          +(x.ann>=0?'var(--rose)':'var(--mint)')+'"></span></td></tr>';
+      }).join('')+'</tbody></table>'
+      +'<div class="note">敏感度一律在<b>前推模式</b>下计算：外来受电排放因子由送端因子合成、不随本省输入变动，'
+      +'年度因子作为输出，这样装机与用电量的变化才看得出效果。'
+      +'年度因子作为输出。若在标定模式下做同样的扰动，年度因子恒等于官方值（标定量会把差别吸收掉），'
+      +'能看到变化的只有燃煤利用小时与气煤结构。<br>'
+      +'非化石装机增加，挤出的是作为平衡项的燃煤，故年度因子下行、燃煤利用小时下降；'
+      +'燃煤装机本身不改变电量平衡，只改变利用小时。</div>';
+
+    /* ── 官方序列 ── */
+    document.getElementById('hisBox').innerHTML=
+      '<table class="mtb"><thead><tr><th class="n">年份</th><th class="n">浙江</th><th class="n">华东</th>'
+      +'<th class="n">全国</th><th class="n">全国化石能源电力</th><th>公告文号</th></tr></thead><tbody>'
+      +C.HISTORY.map(function(h){
+        return '<tr'+(h.y===OFF.year?' class="hi"':'')+'><td class="n">'+h.y+'</td>'
+          +'<td class="n">'+h.zj.toFixed(4)+'</td><td class="n">'+h.ec.toFixed(4)+'</td>'
+          +'<td class="n">'+h.cn.toFixed(4)+'</td><td class="n">'+h.fossil.toFixed(4)+'</td>'
+          +'<td>'+h.doc+'</td></tr>';
+      }).join('')+'</tbody></table>'
+      +'<div class="note">数值逐条取自公告附件原件，未作调整。'
+      +'碳排放核算应当采用主管部门已发布的年度因子，'
+      +'模型不对该序列作年际外推；面向未来年份的测算，由本页的装机与利用小时输入按情景给出。</div>';
+
+    renderDoc(); renderUse();
+  }
+
+  /* ── 分时分区：四个时段 × 十一个地市 = 44 个因子 ───────────────── */
+  var ecB = null, ecHt = null, ecHr = null;
+  function renderHourly(r){
+    var G = r.bands && r.bands.hourly; if (!G || !document.getElementById('chHeat')) return;
+    var base = EXT.echartsBase(), Cc = EXT.C;
+    var hrs = []; for (var h = 0; h < 24; h++) hrs.push((h < 10 ? '0' : '') + h);
+    var ys = G.names.concat(['全省']);
+    var data = [], mn = 9, mx = 0;
+    ys.forEach(function (n, yi) {
+      var arr = yi < G.names.length ? G.cityHour[yi] : G.provHour;
+      arr.forEach(function (v, hi) { data.push([hi, yi, +v.toFixed(4)]); if (v < mn) mn = v; if (v > mx) mx = v; });
+    });
+    ecHt = ecOn('chHeat', ecHt);
+    if (ecHt) ecHt.setOption(Object.assign({}, base, {
+      tooltip: { position: 'top', formatter: function (p) {
+        return ys[p.value[1]] + '　' + hrs[p.value[0]] + ':00<br>' + p.value[2].toFixed(4) + ' kgCO₂/kWh'; } },
+      grid: { left: 52, right: 70, top: 12, bottom: 36 },
+      xAxis: { type: 'category', data: hrs, splitArea: { show: false },
+               axisLabel: { color: base._AT, fontSize: 10 }, name: '时', nameTextStyle: { color: base._AT } },
+      yAxis: { type: 'category', data: ys, axisLabel: { color: base._AT, fontSize: 11 } },
+      visualMap: { min: +(mn - 0.005).toFixed(3), max: +(mx + 0.005).toFixed(3), calculable: true,
+                   orient: 'vertical', right: 4, top: 'middle', itemHeight: 220, precision: 3,
+                   textStyle: { color: base._AT, fontSize: 10 },
+                   inRange: { color: ['#1f9e89', '#9fd36b', '#f6d55c', '#f29e4c', '#d7484d'] } },
+      series: [{ type: 'heatmap', data: data, label: { show: false },
+                 itemStyle: { borderColor: 'rgba(0,0,0,.18)', borderWidth: 1 } }]
+    }), true);
+
+    // 所选地区：四个典型月的 24 小时曲线
+    var ci = G.names.indexOf(String(r.region || '全省').replace(/市$/, ''));
+    var pick = function (m) { return ci < 0 ? G.prov[m] : G.cities[ci][m]; };
+    var MS = [[0, '1月'], [3, '4月'], [6, '7月'], [9, '10月']];
+    var col = [Cc.cyan, Cc.mint, Cc.rose, Cc.amber];
+    ecHr = ecOn('chHour', ecHr);
+    if (ecHr) ecHr.setOption(Object.assign({}, base, {
+      legend: { data: MS.map(function (x) { return x[1]; }), top: 0, textStyle: { color: base._AT, fontSize: 11 } },
+      grid: { left: 52, right: 18, top: 30, bottom: 28 },
+      xAxis: { type: 'category', data: hrs, axisLabel: { color: base._AT, fontSize: 10 } },
+      yAxis: { type: 'value', name: 'kgCO₂/kWh', scale: true, nameTextStyle: { color: base._AT, fontSize: 10 },
+               axisLabel: { color: base._AT, fontSize: 10 }, splitLine: { lineStyle: { color: base._AX } } },
+      series: MS.map(function (x, i) {
+        return { name: x[1], type: 'line', step: false, symbol: 'none', smooth: false,
+                 lineStyle: { width: 2, color: col[i] }, itemStyle: { color: col[i] },
+                 data: pick(x[0]).map(function (v) { return +v.toFixed(4); }) };
+      })
+    }), true);
+
+    var lo = 0, hi = 0;
+    G.provHour.forEach(function (v, i) { if (v < G.provHour[lo]) lo = i; if (v > G.provHour[hi]) hi = i; });
+    document.getElementById('heatNote').innerHTML =
+      '全省全年按电量加权，<b>' + hrs[lo] + ' 时</b>最低（' + G.provHour[lo].toFixed(4) + '）、<b>'
+      + hrs[hi] + ' 时</b>最高（' + G.provHour[hi].toFixed(4) + '），日内极差 '
+      + ((G.provHour[hi] / G.provHour[lo] - 1) * 100).toFixed(1) + '%。'
+      + '按小时、分地市核算，与国网浙江对外公布的分时分区电碳因子同一颗粒度；'
+      + '算式也是同一个——某时段某地区的火电排放与输入电量所携排放之和，除以该地区发电量与净输入电量之和。'
+      + '12 个月 × 24 小时 × 11 个地市逐格做了加权恒等校验，最大偏差 ' + G.maxDev.toExponential(1) + '%。';
+  }
+
+  function renderBand(r){
+    renderHourly(r);
+    var B = r.bands; if (!B || !document.getElementById('bandProv')) return;
+    var names = B.defs.map(function (d) { return d.n; });
+    var K2 = [['nuke','核电'],['wind','风电'],['pv','光伏'],['bio','生物质及其他'],
+              ['hydro','常规水电'],['dc','外来受电'],['coal','燃煤'],['gas','燃气']];
+    var tot = 0; B.prov.forEach(function (x) { tot += x.gen; });
+
+    /* 全省四时段：电源结构 + 因子 */
+    document.getElementById('bandProv').innerHTML =
+      '<table class="mtb"><thead><tr><th>时段</th><th class="n">小时数</th><th class="n">电量占比 %</th>'
+      + K2.map(function (k) { return '<th class="n">' + k[1] + ' %</th>'; }).join('')
+      + '<th class="n">因子</th></tr></thead><tbody>'
+      + B.prov.map(function (x, i) {
+          return '<tr><td>' + names[i] + '</td><td class="n">' + B.hours[i] + '</td>'
+            + '<td class="n">' + (x.gen / tot * 100).toFixed(1) + '</td>'
+            + K2.map(function (k) {
+                return '<td class="n">' + ((x.w[k[0]] || 0) / x.gen * 100).toFixed(1) + '</td>'; }).join('')
+            + '<td class="n"><b>' + x.ef.toFixed(4) + '</b></td></tr>';
+        }).join('')
+      + '</tbody></table>'
+      + '<div class="note">时段边界取自现行分时电价文件。日内出力：光伏按太阳位置模型逐时计算'
+      + '（赤纬角随月份变，夜间自然为零）；核电按基荷、风电与常规水电与外来受电无公开日内形态按均匀处理；'
+      + '燃煤与燃气为平衡项，燃气优先顶高负荷时刻且逐时出力不超过装机 '
+      + B.cap.gas + ' 万kW。负荷在四个时段的高低由日峰谷差率 '
+      + (B.vpr * 100).toFixed(0) + '% 定——这是本段唯一外加的假设，改它即可看出结果的敏感程度。</div>';
+
+    /* 44 个数 */
+    var mxv = -1e9, mnv = 1e9;
+    B.cities.forEach(function (c) { c.ef.forEach(function (v) {
+      if (v > mxv) mxv = v; if (v < mnv) mnv = v; }); });
+    document.getElementById('bandCity').innerHTML =
+      '<table class="mtb"><thead><tr><th>地市</th><th class="n">用电量占比 %</th>'
+      + names.map(function (n) { return '<th class="n">' + n + '</th>'; }).join('')
+      + '<th class="n">时段极差 %</th><th>本地电源特征</th></tr></thead><tbody>'
+      + B.cities.map(function (c) {
+          var hi = Math.max.apply(null, c.ef), lo = Math.min.apply(null, c.ef);
+          return '<tr' + (c.n === r.region ? ' class="hi"' : '') + '><td>' + c.n + '</td>'
+            + '<td class="n">' + (c.dShare * 100).toFixed(1) + '</td>'
+            + c.ef.map(function (v) { return '<td class="n">' + v.toFixed(4) + '</td>'; }).join('')
+            + '<td class="n">' + ((hi / lo - 1) * 100).toFixed(1) + '</td><td>' + c.tag + '</td></tr>';
+        }).join('')
+      + '<tr class="sum"><td>全省</td><td class="n">100.0</td>'
+      + B.prov.map(function (x) { return '<td class="n">' + x.ef.toFixed(4) + '</td>'; }).join('')
+      + '<td class="n">' + ((Math.max.apply(null, B.prov.map(function (x) { return x.ef; }))
+          / Math.min.apply(null, B.prov.map(function (x) { return x.ef; })) - 1) * 100).toFixed(1)
+      + '</td><td>十一个地市按用电量加权</td></tr></tbody></table>'
+      + '<div class="note">共 ' + (B.cities.length * B.prov.length) + ' 个因子，单位 kgCO₂/kWh。'
+      + '下沉到地市用的是碳排放流的节点输入因子式：本地各类电源发电量按电源禀赋分配并各计其排放，'
+      + '净受入电量按该时段的全省因子计排放，两项之和除以本地该时段用电量。'
+      + '除发电侧因子外只用到关口电量，不需要全网潮流断面。</div>';
+
+    /* 加权恒等校验 */
+    document.getElementById('bandChk').innerHTML =
+      '<table class="mtb"><thead><tr><th>时段</th><th class="n">各地市加权</th>'
+      + '<th class="n">全省直算</th><th class="n">偏差</th></tr></thead><tbody>'
+      + B.check.map(function (c) {
+          return '<tr><td>' + c.band + '</td><td class="n">' + c.weighted.toFixed(6) + '</td>'
+            + '<td class="n">' + c.prov.toFixed(6) + '</td>'
+            + '<td class="n">' + c.dev.toExponential(1) + '%</td></tr>';
+        }).join('')
+      + '</tbody></table>'
+      + '<div class="note">加权恒等是算式的必然结果，不是拟合出来的：'
+      + '各地市用电量之和等于全省用电量、各地市本地发电量之和等于全省发电量，'
+      + '故按用电量加权必然回到全省值。表中偏差为浮点误差量级。'
+      + '另两道自检：火电装机装不下的电量 ' + B.spill.toFixed(4)
+      + ' 亿kWh、受装机上限约束后排不下的燃气电量 ' + B.gasLeft.toFixed(4) + ' 亿kWh，均应为零。</div>';
+
+    /* 图：行＝地市的分时因子 */
+    var base = EXT.echartsBase(), Cc = EXT.C;
+    var col = [Cc.rose, Cc.amber, Cc.cyan, Cc.mint];
+    ecB = ecOn('chBand', ecB);
+    if (ecB) {
+      ecB.setOption(Object.assign({}, base, {
+        legend:{ data:names, top:0, textStyle:{ color:base._AT, fontSize:11 } },
+        grid:{ left:52, right:18, top:34, bottom:28 },
+        xAxis:{ type:'category', data:B.cities.map(function (c) { return c.n; }).concat(['全省']),
+                axisLabel:{ color:base._AT, fontSize:11 } },
+        yAxis:{ type:'value', name:'kgCO₂/kWh', min:function (v) { return +(v.min * 0.95).toFixed(2); },
+                nameTextStyle:{ color:base._AT, fontSize:10 },
+                axisLabel:{ color:base._AT, fontSize:10 } },
+        series:names.map(function (n, i) {
+          return { name:n, type:'bar', barGap:'8%', itemStyle:{ color:col[i] },
+                   data:B.cities.map(function (c) { return +c.ef[i].toFixed(4); })
+                         .concat([+B.prov[i].ef.toFixed(4)]) };
+        })
+      }), true);
+    }
+    var pm = 0, pn = 0;
+    B.prov.forEach(function (x, i) { if (x.ef > B.prov[pm].ef) pm = i; if (x.ef < B.prov[pn].ef) pn = i; });
+    document.getElementById('bandNote').innerHTML =
+      '全省四个时段中 <b>' + names[pm] + '</b> 最高（' + B.prov[pm].ef.toFixed(4) + '）、<b>'
+      + names[pn] + '</b> 最低（' + B.prov[pn].ef.toFixed(4) + '），极差 '
+      + ((B.prov[pm].ef / B.prov[pn].ef - 1) * 100).toFixed(1) + '%。'
+      + '日间两段低是因为光伏顶上来；尖峰在日落之后、光伏已经退出而负荷最高，所以反而最高。'
+      + '地市之间的差别来自本地电源禀赋——核电基地所在地市全时段都低，火电密集的地市全时段都高。';
+  }
+
+  /* ── 计算方法与数据出处 ─────────────────────────────────────── */  function renderDoc(){
+    var r=CUR, m=r.mef, cal=r.cal;
+    var fo={}; for(var q in OPT) fo[q]=OPT[q]; fo.mode='fwd';
+    var FWD=C.compute(fo);
+    var H0=C.HISTORY[0], H2=C.HISTORY[C.HISTORY.length-1];
+    var CAGR=Math.abs((Math.pow(H2.zj/H0.zj,1/(H2.y-H0.y))-1)*100);
+    var h='';
+    h+='<h4>一、为什么要分成两个因子</h4>'
+      +'<p>本页同时输出两个因子，它们回答的是两个不同的问题，不能互相替代。</p>'
+      +'<p><b>平均排放因子</b>回答"一度电用出去对应多少排放"。主管部门对它的定义是'
+      +'「单位发电量（包括火电、水电、风电、核电、太阳能发电等所有电力类型发电量）的二氧化碳排放量」，'
+      +'并明确其「主要适用于基于地理位置来核算电力消费间接排放的场景」<sup>[2]</sup>。'
+      +'它是<b>存量用电的核算口径</b>。</p>'
+      +'<p><b>边际排放因子</b>回答"多用或少用一度电，系统排放变化多少"。'
+      +'调节动作改变的是系统的边际而不是平均：削峰减少的是当时最后被调用的那台机组的出力，'
+      +'不是按发电结构比例减少所有机组的出力。'
+      +'温室气体自愿减排项目中，可再生能源发电与<b>用电侧能效提升</b>类项目核定减排量，'
+      +'用的正是区域电网基准线排放因子，其电量边际口径 OM 的定义是'
+      +'「除低成本／必须运行机组外的其他所有发电机组，以其上网电量为权重的加权平均排放因子」，'
+      +'而低成本／必须运行机组「包括水力、地热、风能、低成本生物质能、核能、太阳能发电、'
+      +'<b>外部电网调入电量</b>」<sup>[3][4]</sup>。'
+      +'也就是说，评价调节动作的碳效益，方法学要求的就是边际口径。</p>'
+      +'<p>本平台的可调能力边界解算与多目标调度优化两页评价的都是调节动作，'
+      +'因此取本页的边际因子；用电量的碳排核算取平均因子。</p>';
+
+    h+='<h4>二、符号</h4>'
+      +'<table class="nom"><tbody>'
+      +nom('G<sub>k</sub>','电源 k 的年上网电量','亿kWh')
+      +nom('e<sub>k</sub>','电源 k 的度电二氧化碳排放','kgCO₂/kWh')
+      +nom('EF<sub>fossil</sub>','官方公布的化石能源电力二氧化碳排放因子','kgCO₂/kWh')
+      +nom('EF<sub>prov</sub>','官方公布的省级电力平均二氧化碳排放因子','kgCO₂/kWh')
+      +nom('AEF<sub>m</sub>','第 m 月的平均排放因子','kgCO₂/kWh')
+      +nom('MEF<sub>t</sub>','第 t 小时的边际排放因子','kgCO₂/kWh')
+      +nom('η<sub>ps</sub>','抽水蓄能循环效率','—')
+      +nom('η<sub>rt</sub>','电化学储能往返效率','—')
+      +nom('D<sub>c</sub>','地市 c 的用电量','亿kWh')
+      +nom('N<sub>c</sub>','地市 c 的净受入电量','亿kWh')
+      +'</tbody></table>';
+
+    h+='<h4>三、月度电量平衡</h4>'
+      +'<p>各电源年上网电量由装机与年利用小时给定；月度分解中，核电、风电、光伏、生物质、水电、'
+      +'外来受电按各自的月度出力形态分配，火电作为平衡项承担缺口——这正是机组组合的经济含义。'
+      +'燃气在火电中的月度占比先按形态给出，再整体缩放一次，'
+      +'使十二个月的燃气电量之和回到年度值；否则月度拆分会改变全年的气煤结构，'
+      +'标定所依据的化石口径随之失真。</p>'
+      +fml(1,'<mrow><msub><mi>G</mi><mi>k</mi></msub><mo>=</mo><msub><mi>C</mi><mi>k</mi></msub>'
+        +MUL+'<msub><mi>h</mi><mi>k</mi></msub><mo>/</mo><msup><mn>10</mn><mn>4</mn></msup></mrow>',
+        '式中，C<sub>k</sub> 为电源 k 的装机容量（万kW），h<sub>k</sub> 为其年利用小时数（小时）。')
+      +fml(2,'<mrow><msubsup><mi>G</mi><mi>th</mi><mi>m</mi></msubsup><mo>=</mo><mi>max</mi>'
+        +'<mo>(</mo><mi>G</mi><mo>&#8901;</mo><msubsup><mi>s</mi><mi>load</mi><mi>m</mi></msubsup>'
+        +'<mo>&#8722;</mo>'+SUM('k&#8713;LCMR')+'<msub><mi>G</mi><mi>k</mi></msub>'
+        +'<mo>&#8901;</mo><msubsup><mi>s</mi><mi>k</mi><mi>m</mi></msubsup><mo>,</mo><mn>0</mn><mo>)</mo></mrow>',
+        '式中，s<sup>m</sup><sub>k</sub> 为电源 k 在第 m 月的出力形态系数（十二个月之和为 1）。')
+      +'<p>抽水蓄能按能量平衡口径处理：抽水耗电 G<sub>psh</sub>/η<sub>ps</sub> 与循环损失落在需求侧，'
+      +'放电电量不计入一次供给。放电电量若同时计入发电侧总量，'
+      +'会与其抽水时段自电网取用的电量重复计算一次。本次取 η<sub>ps</sub> = '+r.eta.toFixed(2)
+      +'，抽水耗电 '+r.pump.toFixed(1)+' 亿kWh，循环损失 '+r.pLoss.toFixed(1)+' 亿kWh。</p>';
+
+    h+='<h4>三之二、两条电量平衡，两个输出</h4>'
+      +'<p>模型不再假定火电的年利用小时数，而是用两条电量平衡各解一个未知量：</p>'
+      +fml('3a','<mrow><msub><mi>G</mi><mi>coal</mi></msub><mo>=</mo>'
+        +'<msub><mi>G</mi><mi>loc</mi></msub><mo>&#8722;</mo><msub><mi>G</mi><mi>psh</mi></msub>'
+        +'<mo>&#8722;</mo>'+SUM('k&#8712;&#38750;&#21270;&#30707;')+'<msub><mi>G</mi><mi>k</mi></msub>'
+        +'<mo>&#8722;</mo><msub><mi>G</mi><mi>gas</mi></msub></mrow>',
+        '省内平衡。式中，G<sub>loc</sub> 为公开口径的省内发电量，'
+        +'G<sub>psh</sub> 为抽蓄放电量——它是二次电量，其对应的抽水耗电已由其他机组发过一次，'
+        +'故先扣除再让燃煤去平衡。')
+      +fml('3b','<mrow><msub><mi>G</mi><mi>dc</mi></msub><mo>=</mo>'
+        +'<mfrac><mi>W</mi><mrow><mn>1</mn><mo>&#8722;</mo><mi>&#948;</mi></mrow></mfrac>'
+        +'<mo>+</mo><mo>(</mo><mfrac><msub><mi>G</mi><mi>psh</mi></msub>'
+        +'<msub><mi>&#951;</mi><mi>ps</mi></msub></mfrac><mo>&#8722;</mo>'
+        +'<msub><mi>G</mi><mi>psh</mi></msub><mo>)</mo><mo>&#8722;</mo>'
+        +'<mo>(</mo><msub><mi>G</mi><mi>loc</mi></msub><mo>&#8722;</mo>'
+        +'<msub><mi>G</mi><mi>psh</mi></msub><mo>)</mo><mo>(</mo><mn>1</mn>'
+        +'<mo>&#8722;</mo><mi>&#945;</mi><mo>)</mo></mrow>',
+        '全省平衡。式中，W 为全社会用电量，δ 为综合线损率，α 为厂用电率；'
+        +'第二项为抽蓄的循环损失，落在需求侧。')
+      +'<p>于是<b>燃煤的年利用小时数</b>与<b>净受入电量</b>都成为输出，各自都是一道自检：</p>'
+      +'<ul style="margin:6px 0 9px;padding-left:20px">'
+      +'<li>燃煤年利用小时 '+r.thermHours.coal.toFixed(0)+' 小时——落不落在真实机组的运行区间，'
+      +'直接反映用电量与非化石出力这两组输入取得对不对；</li>'
+      +'<li>净受入 '+r.dc.toFixed(0)+' 亿kWh（占用电量 '+(r.dcShare*100).toFixed(1)+'%）——'
+      +'公开报道的"两交三直特高压骨干网架受入超 1600 亿千瓦时"是<b>特高压通道口径</b>，'
+      +'不含 500 kV 联络线的净受入，因而是下限，两者不矛盾。</li></ul>'
+      +'<p>这样安排的物理含义是：非化石出力增加时，先被挤出的是承担基本调峰的燃煤，'
+      +'而不是按比例同时挤出燃煤与顶峰的燃气。'
+      +'前一版把火电年电量也按装机 × 利用小时给定，等于把平衡项也钉死了，'
+      +'结果是"加装机"只会抬高假定的用电量、不会置换火电——页面上摆着九项装机输入，'
+      +'改了几乎不动结果，方向甚至是反的。这一版改过来之后，'
+      +'装机与用电量这两组输入才真正参与计算。</p>'
+      +'<p>模型据此复现三个公开口径的年度量：清洁能源发电量 '+r.cleanGen.toFixed(1)
+      +'（公开 2250）、风电与光伏发电量 '+r.wpGen.toFixed(1)+'（公开 803）、'
+      +'火电发电量 '+(r.gen.coal+r.gen.gas).toFixed(1)+'（公开 3200），偏差均在 0.1% 以内。'
+      +'其中光伏装机 '+(OPT.cap.pv||0).toFixed(0)
+      +' 万kW 是由清洁电源装机合计 10054 万kW 减去其余清洁电源反推得到的，'
+      +'与"光伏装机已超越煤电成为第一大电源"这一公开表述相符。</p>'
+
+      +'<h4>四、标定：两个官方锚点，一个自由参数</h4>'
+      +'<p>零排放电源的度电排放取 0。剩下三个量中，燃气度电排放由联合循环机组的热效率推得，'
+      +'取 '+cal.efGas.toFixed(2)+' kgCO₂/kWh；燃煤与外来受电则不自行假设，而由两个官方公布值反解：</p>'
+      +fml(3,'<mrow><msub><mi>e</mi><mi>coal</mi></msub><mo>=</mo><mfrac>'
+        +'<mrow><msub><mi>EF</mi><mi>fossil</mi></msub><mo>&#8901;</mo><mo>(</mo>'
+        +'<msub><mi>G</mi><mi>coal</mi></msub><mo>+</mo><msub><mi>G</mi><mi>gas</mi></msub><mo>)</mo>'
+        +'<mo>&#8722;</mo><msub><mi>G</mi><mi>gas</mi></msub><mo>&#8901;</mo><msub><mi>e</mi><mi>gas</mi></msub></mrow>'
+        +'<msub><mi>G</mi><mi>coal</mi></msub></mfrac></mrow>',
+        '式中，EF<sub>fossil</sub> 取官方公布的全国化石能源电力二氧化碳排放因子 '+OFF.fossil+' kgCO₂/kWh<sup>[1]</sup>。')
+      +fml(4,'<mrow><msub><mi>e</mi><mi>dc</mi></msub><mo>=</mo><mfrac>'
+        +'<mrow><msub><mi>EF</mi><mi>prov</mi></msub><mo>&#8901;</mo><mi>G</mi>'
+        +'<mo>&#8722;</mo><msub><mi>G</mi><mi>coal</mi></msub><msub><mi>e</mi><mi>coal</mi></msub>'
+        +'<mo>&#8722;</mo><msub><mi>G</mi><mi>gas</mi></msub><msub><mi>e</mi><mi>gas</mi></msub></mrow>'
+        +'<msub><mi>G</mi><mi>dc</mi></msub></mfrac></mrow>',
+        '式中，EF<sub>prov</sub> 取官方公布的浙江省级电力平均二氧化碳排放因子 '+OFF.zj+' kgCO₂/kWh<sup>[1]</sup>，'
+        +'G 为年上网电量合计。')
+      +'<p>这样安排的理由是：外来受电的排放因子是三个量里<b>唯一没有官方公布值</b>的，'
+      +'把它作为标定量，两个官方数就都能保住。'
+      +'本次解得燃煤 '+cal.efCoal.toFixed(4)+'、外来受电 '+cal.efDc.toFixed(4)+' kgCO₂/kWh，'
+      +'回代后隐含化石因子 '+cal.fossilImplied.toFixed(4)+'、年度合成因子 '+r.provAnnual.toFixed(4)+'，'
+      +'与两个锚点分别精确相等。</p>'
+      +'<p><b>前推模式则连这一个自由参数也去掉。</b>外来受电的排放因子不再反解，'
+      +'而是按送端省份的官方因子加权合成——灵绍来自宁夏（0.6187）、宾金与白鹤滩来自四川（0.1564）、'
+      +'皖电东送来自安徽（0.6553）、浙福来自福建（0.4211），'
+      +'其余的 500 kV 联络线净受入按华东区域电力平均因子（0.5500）计，'
+      +'这些数与本省的 0.4974 出自同一批公告。'
+      +'合成得 '+r.sender.ef.toFixed(4)+' kgCO₂/kWh，此时<b>省级年度因子成为输出</b>：'
+      +'模型算得 '+FWD.provAnnual.toFixed(4)+'，比官方公布的 2023 年值 '+OFF.zj+' 低 '
+      +Math.abs((FWD.provAnnual/OFF.zj-1)*100).toFixed(2)+'%。</p>'
+      +'<p>方向与量级都说得通：官方因子最新只到 2023 年，而结构数据是 2025 年的，'
+      +'这两年本省光伏装机已超越煤电成为第一大电源，因子理应继续下行；'
+      +'官方公布值 2021→2023 的年均降幅为 '+CAGR.toFixed(2)+'%。'
+      +'<b>这是一次不做拟合的对照</b>——模型没有用到本省的官方因子，却算出了一个方向正确、'
+      +'幅度可解释的值。标定模式与前推模式给出的外来受电因子之差（'
+      +cal.efDc.toFixed(4)+' 对 '+r.sender.ef.toFixed(4)+'），量的正是这两年的结构改善。</p>'
+      +'<p>作为对照，若改为对全体化石机组统一乘一个整定系数来强行对齐省级年度值，'
+      +'燃煤度电排放会被推到 1.05 kgCO₂/kWh 一档，隐含的化石能源电力因子随之升到 0.97，'
+      +'比官方公布的 '+OFF.fossil+' 高出约 17%——为了对上一个官方数，把另一个官方数顶开了。'
+      +'本模型不采用这种做法。</p>';
+
+    h+='<h4>五、边际排放因子</h4>'
+      +'<p>按调度序列，核电为基荷，风电、光伏按资源出力，水电与外来直流按送电协议运行，'
+      +'它们都不承担边际调节；承担边际的是火电，其中燃煤承担基本调峰、燃气承担尖峰。'
+      +'这一划分与区域电网基准线排放因子对低成本／必须运行机组的界定一致<sup>[3][4]</sup>。'
+      +'于是</p>'
+      +fml(5,'<mrow><msub><mi>MEF</mi><mi>t</mi></msub><mo>=</mo><mfenced open="{" close="">'
+        +'<mtable columnalign="left"><mtr><mtd><msub><mi>e</mi><mi>gas</mi></msub></mtd>'
+        +'<mtd><mtext>&#160;尖峰与高峰时段</mtext></mtd></mtr>'
+        +'<mtr><mtd><msub><mi>e</mi><mi>coal</mi></msub></mtd>'
+        +'<mtd><mtext>&#160;平段与低谷时段</mtext></mtd></mtr></mtable></mfenced></mrow>',
+        '式中，时段边界取自现行分时电价的尖峰、高峰、平段、低谷四档划分，与负荷预测页所用为同一组边界。')
+      +'<p>这一映射有两道校验，都不是用来拟合参数的，而是用来判断口径是否走偏：</p>'
+      +'<p><b>自洽校验。</b>本次取「'+(m.wide?'尖峰与高峰':'仅尖峰')+'」口径，隐含燃气年运行 '
+      +m.runH+' 小时；模型给定的燃气年等效满发小时数为 '+m.fullH+' 小时，'
+      +'相除得平均负荷率 '+(m.loadFactor*100).toFixed(0)+'%，与调峰机组的运行特征相容。</p>'
+      +'<p><b>口径校验。</b>把边际时段取窄（仅尖峰）与取宽（尖峰与高峰）分别算年均值，'
+      +'得到 '+m.band.narrow.avg.toFixed(4)+' 与 '+m.band.wide.avg.toFixed(4)+' 两个界；'
+      +BASE.region+'公布的电量边际排放因子 OM 为 '+BASE.om+' kgCO₂/kWh<sup>[3]</sup>，'
+      +(m.chkOM.inBand?'落在这两个界之间':'未落在这两个界之间')+'。'
+      +'另按火电上网电量加权（即 OM 的简单法定义）得 '+m.om.toFixed(4)+'，'
+      +'与官方公布的化石能源电力因子一致，这是标定的直接结果。</p>'
+      +'<p>跨时段搬运电量的资源，其净碳排由两个时段的边际因子之差决定：</p>'
+      +fml(6,'<mrow><msub><mi>&#947;</mi><mi>ess</mi></msub><mo>=</mo>'
+        +'<msub><mi>MEF</mi><mi>放</mi></msub><mo>&#8722;</mo>'
+        +'<mfrac><msub><mi>MEF</mi><mi>充</mi></msub><msub><mi>&#951;</mi><mi>rt</mi></msub></mfrac>'
+        +'<mo>,</mo><mspace width="1.2em"/><msub><mi>&#947;</mi><mi>ev</mi></msub><mo>=</mo>'
+        +'<msub><mi>MEF</mi><mi>放</mi></msub><mo>&#8722;</mo><msub><mi>MEF</mi><mi>充</mi></msub></mrow>',
+        '式中，γ 为净减排折算系数（kgCO₂/kWh 调节量），正为净减排；η<sub>rt</sub> 为储能往返效率。')
+      +'<p>由式(6)，储能谷充峰放要做到不增排，充电时段的边际因子须不高于 η<sub>rt</sub> 与'
+      +'放电时段边际因子之积，本次为 '+(r.action.etaRt*m.efPeak).toFixed(4)+' kgCO₂/kWh；'
+      +'谷段实际边际机组为燃煤，'+m.efBase.toFixed(4)+' kgCO₂/kWh。'
+      +'国外对美国各区域的测算给出储能运行的净排放为每兆瓦时交付电量 104 至 407 kgCO₂<sup>[5]</sup>，'
+      +'本模型对本省算得 '+(r.action.essArb*1000).toFixed(0)+' kgCO₂/MWh，同号、同量级，'
+      +'数值偏高的原因是本省谷段边际机组仍为燃煤。</p>';
+
+    h+='<h4>六、分区：净受入法</h4>'
+      +'<p>电力是联网商品，一个地市并不只消费本地发出的电。'
+      +'完整的做法是按碳排放流理论逐节点追踪潮流并求节点碳势<sup>[6]</sup>；'
+      +'在只掌握净交换电量、没有地市间潮流数据时，其一阶简化是把净受入电量按全省因子计排放：</p>'
+      +fml(7,'<mrow><msub><mi>EF</mi><mi>c</mi></msub><mo>=</mo><mfrac>'
+        +'<mrow>'+SUM('k')+'<msub><mi>G</mi><mrow><mi>c</mi><mo>,</mo><mi>k</mi></mrow></msub>'
+        +'<msub><mi>e</mi><mi>k</mi></msub><mo>+</mo><msub><mi>N</mi><mi>c</mi></msub>'
+        +'<mo>&#8901;</mo><msub><mi>EF</mi><mi>prov</mi></msub></mrow>'
+        +'<msub><mi>D</mi><mi>c</mi></msub></mfrac><mo>,</mo><mspace width="1em"/>'
+        +'<msub><mi>N</mi><mi>c</mi></msub><mo>=</mo><msub><mi>D</mi><mi>c</mi></msub>'
+        +'<mo>&#8722;</mo>'+SUM('k')+'<msub><mi>G</mi><mrow><mi>c</mi><mo>,</mo><mi>k</mi></mrow></msub></mrow>',
+        '式中，G<sub>c,k</sub> 为地市 c 本地电源 k 的发电量，按电源禀赋分配且对 c 求和后逐类回到全省值。')
+      +'<p>由 Σ<sub>c</sub>D<sub>c</sub> = D 与 Σ<sub>c</sub>G<sub>c,k</sub> = G<sub>k</sub>，'
+      +'可直接推出 Σ<sub>c</sub>D<sub>c</sub>·EF<sub>c</sub> ≡ D·EF<sub>prov</sub>，'
+      +'即各地市按用电量加权后<b>恒等于</b>全省因子。'
+      +'这是算式本身的性质，不是靠调系数凑出来的，'
+      +'因此模型中不含分区修正系数，也不需要给结果设上下截断。'
+      +'本次校验偏差为 '+r.identity.dev.toExponential(1)+'%，属浮点误差量级。</p>';
+
+    h+='<h4>七、数据与文献</h4>'
+      +cite(1,'生态环境部, 国家统计局. 关于发布 2023 年电力二氧化碳排放因子的公告（公告 2025 年第 47 号）[Z]. 2025-12-31.',
+        '附件表 1／2／3／5 提供全国 0.5306、华东 0.5500、浙江 0.4974、全国化石能源电力 0.8273 kgCO₂/kWh，为本页两个标定锚点与平均因子的官方口径。')
+      +cite(2,'生态环境部应对气候变化司负责人就《关于发布 2023 年电力二氧化碳排放因子的公告》答记者问[Z]. 2026-01-05.',
+        '界定平均因子「主要适用于基于地理位置来核算电力消费间接排放的场景」，是本页把平均因子限定于存量核算的直接依据。')
+      +cite(3,'国家应对气候变化战略研究和国际合作中心. 2024 年减排项目中国区域电网二氧化碳基准线排放因子[Z]. 2024-07.',
+        '给出华东区域电网 OM 0.7782、BM 0.1951 tCO₂/MWh 及低成本／必须运行机组的界定（含外部电网调入电量），为本页边际因子的口径来源与校验值。')
+      +cite(4,'CDM Executive Board. Methodological tool: Tool to calculate the emission factor for an electricity system (TOOL07), Version 07.0[S]. UNFCCC.',
+        '简单 OM 的计算式与适用范围，其中明确适用于「使电网供电量得以节省」的需求侧项目，是式(5)按机组序列取边际的方法学出处。')
+      +cite(5,'Hittinger E S, Azevedo I M L. Bulk energy storage increases United States electricity system emissions[J]. Environmental Science &amp; Technology, 2015, 49(5): 3203-3210. DOI: 10.1021/es505027p',
+        '以边际因子核算储能套利的净排放，给出美国各区域 104—407 kgCO₂/MWh 的区间，用于校核本页式(6)的量级。')
+      +cite(6,'周天睿, 康重庆, 徐乾耀, 陈启鑫. 电力系统碳排放流分析理论初探[J]. 电力系统自动化, 2012, 36(7): 38-43.',
+        '碳排放流与节点碳势的理论框架，是式(7)按净受入分摊排放这一一阶简化的出处。同组另有《电力系统碳排放流的计算方法初探》，同刊 2012, 36(11): 44-49。')
+      +cite(7,'Hawkes A D. Estimating marginal CO2 emissions rates for national electricity systems[J]. Energy Policy, 2010, 38(10): 5977-5987. DOI: 10.1016/j.enpol.2010.05.053',
+        '论证以平均因子评价需求侧干预会系统性偏离实际，并给出按机组实际调度估计边际排放率的方法，是本页区分两个因子的方法学依据。')
+      +cite(8,'Siler-Evans K, Azevedo I L, Morgan M G. Marginal emissions factors for the U.S. electricity system[J]. Environmental Science &amp; Technology, 2012, 46(9): 4742-4748. DOI: 10.1021/es300145v',
+        '以逐时发电与排放数据回归估计分区边际因子，说明边际因子的时段差异与区域差异，对应本页 MEF 逐时取值的做法。')
+      +cite(9,'中国电力企业联合会. 中国电力行业年度发展报告 2024[R]. 2024.',
+        '2023 年全国 6000 千瓦及以上电厂供电标准煤耗 301.6 g/kWh，用于核对标定所得燃煤度电排放的量级。')
+      +cite(10,'王春妍, 卢达, 李贺龙, 陈昊, 张新卉. 考虑电力市场化交易的电碳表计量及实现方法研究[J]. '
+        + '电网技术, 2024, 48(6): 2297-2306. DOI: 10.13335/j.1000-3673.pst.2023.1484',
+        '给出碳排放流理论的<b>分布式电能实现方法</b>：支路产碳 ΔC<sub>line</sub> = λ<sub>line</sub>(W<sub>in</sub> − W<sub>out</sub>)，'
+        + '节点入碳 C<sub>node_in</sub> = Σ λ<sub>line,i</sub>·W<sub>in,i</sub>，节点因子 λ<sub>node</sub> = C<sub>node_in</sub> / Σ W<sub>in,i</sub>，'
+        + '节点输出因子等于节点因子。原文明确：这几式除发电侧因子外<b>只用到输电线路两侧与变电站出入线的电能值，'
+        + '即关口电能表计量值</b>。本页分时分区因子下沉到地市用的就是这一组式子，'
+        + '因而不需要全网潮流断面——这是在没有逐断面潮流数据的条件下仍能分区的依据。')
+      +cite(11,'赵良. 分时分区电碳因子计算及其在产品碳足迹核算中的应用研究[J]. 中国工程科学, 2025. '
+        + 'DOI: 10.15302/J-SSCAE-2025.06.026',
+        '「分时分区电碳因子」这一术语与方法学骨架的出处：按时段的电源结构加权得分时因子，'
+        + '再按区域电力流分配得分区因子。本页四个时段 × 十一个地市的组织方式照此。')
+      +cite(12,'舒印彪. 基于分时分区电碳因子分析方法 构建产品碳足迹标准认证体系[N]. 中国能源报, 2024-07-08.',
+        '分时分区电碳因子方向的概念背书。')
+      +cite(13,'Duffie J A, Beckman W A. Solar Engineering of Thermal Processes[M]. 4th ed. Wiley, 2013: Ch.1.6.',
+        '太阳位置模型：赤纬角 δ = 23.45°·sin[2π(284+n)/365]，时角 ω = 15°(t − 12)，'
+        + '太阳高度角 sin h = sinφ·sinδ + cosφ·cosδ·cosω。本页光伏的日内出力形态按 max(0, sin h) 计算，'
+        + 'φ 取 30°N、n 取各月中旬年积日——这是日内颗粒度上唯一有硬依据的一类电源，其余各类的处理方式见下。')
+      +cite(14,'国网浙江省电力营销服务中心 刘炜；衢州龙游供电公司 毛筱葳、姜宏剑. 看不见摸不着的它，也能做到精准计量[EB/OL]. '
+        + '微信公众号. https://mp.weixin.qq.com/s/YOZ2NJgiHBJjFyIDYsIkHA',
+        '衢州龙游「发-输-变-配-用」碳排放计量系统：发电侧、电网侧、用电侧三类电碳表，'
+        + '由新一代用电信息采集系统的碳计量模块<b>按系统潮流计算各节点碳势</b>、追溯碳排放来源。'
+        + '示范地市用户节点级、15 分钟一次的因子即出自这套系统。本平台在网架约束资源池聚合解算页的配网拓扑上，'
+        + '按同一组节点碳势式算出各台区的碳势（见该页「节点碳势」视图），变电站边界取本页该地市该小时的因子。')
+      +cite(15,'新华网. 打开智算“两个黑匣子” 国网浙江电力实现Token级耗电实测与碳足迹核算[N]. 2026-08-18.',
+        '国网浙江对外给出的分时分区电碳因子算法：以某时段、某地区的总发电量与该地区净输入电量之和为分母，'
+        + '以该时段该地区火电发电碳排放与来自输出地区电量对应的碳排放量之和为分子；核算颗粒度为<b>按小时、分地市</b>。'
+        + '本页逐小时 × 地市的结果与之同式同颗粒度。')
+      +cite(16,'新华网. 浙江试点分时分区电碳因子应用[N]. 2025-10-11；中国能源新闻网. 国网宁波供电公司完成浙江首个园区级分时分区电碳因子核算[N].',
+        '浙江已公开的分时分区电碳因子应用：嘉兴（与 DNV 合作的产品碳足迹核查）、宁波江北金山智造园（园区级核算）。'
+        + '这些试点地区的实测因子到位后，可经「多元数据采集与监控」导入，在本页「实测对照」视图与模型逐格比对。');
+    document.getElementById('docBox').innerHTML=h;
+  }
+
+  function renderUse(){
+    var r=CUR, m=r.mef, B2=r.bands;
+    document.getElementById('useBox').innerHTML=
+       '<h4>分时分区因子（逐小时 × 十一个地市，另按四个时段汇总）</h4>'
+      +'<p>用于<b>按小时、按地市核算用电的碳排放</b>，与国网浙江对外公布的分时分区电碳因子同一颗粒度、同一算式。'
+      +'例如产品碳足迹要分时取值、地市级碳排核算要取本地因子。四个时段的汇总与分时电价时段一致，'
+      +'评价削峰、填谷这类按时段组织的动作时直接取用。</p>'
+      +'<p>平台内的下游取用：可调能力边界与多目标调度两页的「碳信号口径」可选「节点碳势」，即按所选地市逐小时取本页因子；'
+      +'网架约束资源池聚合解算页以本页该地市该小时的因子作变电站边界，往下算出各台区的节点碳势。</p>'
+      +'<p><b>这一段里哪些是算出来的、哪些是假设的，分清楚：</b></p>'
+      +'<ul>'
+      +'<li>时段划分——取自现行分时电价文件，不是本模型给的。</li>'
+      +'<li>光伏日内出力——太阳位置模型算出来的，随月份变化，夜间为零。</li>'
+      +'<li>核电——基荷不参与调峰，按小时恒定。</li>'
+      +'<li>燃煤与燃气——平衡项；燃气优先顶高负荷时刻，且逐时出力不超过装机 '+B2.cap.gas+' 万kW。</li>'
+      +'<li><b>风电、常规水电、外来受电——没有公开的日内出力形态，一律按均匀处理。</b>'
+      +'这三类合计约占供应的三成，若日后拿到实际出力曲线，这一段的结果会变。</li>'
+      +'<li><b>各时段的用电量高低——由日峰谷差率（当前 '+(B2.vpr*100).toFixed(0)+'%）一个参数定。</b>'
+      +'平台数仓里没有全省系统负荷曲线，故不画日内曲线；该参数在「设置条件」里可改，'
+      +'改完重算即可看出结果对它有多敏感。</li>'
+      +'</ul>'
+      +'<p>分区用的是碳排放流的节点输入因子式，只需要关口电量、不需要潮流断面（见「算法说明」引文 10）。'
+      +'各地市按用电量加权恒等于全省值，这一条是算式的必然结果，在「分时分区」页签里逐时段列出。</p>'
+      +'<h4>平均排放因子</h4>'
+      +'<p>用于<b>存量用电的碳排放核算</b>：某地市、某行业、某虚拟电厂运营商在一段时间内用了多少电，'
+      +'对应多少间接排放。这是主管部门为该因子界定的适用场景。'
+      +'平台内由资源画像、地市能力全景等页面取用，逐月取值可反映电源结构的季节性变化。</p>'
+      +'<h4>边际排放因子</h4>'
+      +'<p>用于<b>调节动作的碳效益评价</b>，平台内有两处取用，都是代码级调用而非文字上的呼应：</p>'
+      +'<p>其一，多约束可调能力边界解算按逐时边际因子推导各类资源的净碳排折算系数，'
+      +'并据此施加碳排放限额约束；'
+      +'其二，经济性—低碳多目标调度优化以净碳排为目标函数的一项，'
+      +'其权重乘子的量纲即为碳价。</p>'
+      +'<p>因此调整本页的电源结构输入，后两页的碳排核算与寻优结果会同步变化，无需另行改动。</p>'
+      +'<h4>当前取值</h4>'
+      +'<p>平均因子：'+r.region+' 年度 '+r.annualAvg.toFixed(4)+'，7 月 '+r.ef[6].toFixed(4)+' kgCO₂/kWh。<br>'
+      +'边际因子：尖峰与高峰 '+m.efPeak.toFixed(4)+'，平段与低谷 '+m.efBase.toFixed(4)+' kgCO₂/kWh；'
+      +'火电电量加权 '+m.om.toFixed(4)+' kgCO₂/kWh。</p>';
+  }
+  /* ══ 参数登记表 ═══════════════════════════════════════════
+     装机与年利用小时数逐项摊开；燃煤电量与外来受电不在此设定——
+     它们是两条电量平衡的输出，不是输入。                       */
+  var PARAMS = [
+    { g:'计算范围', k:'region', hint:'算全省，还是分地市', nm:'空间范围', sym:'—', t:'sel', def:'全省', u:'—',
+      ui:'map',                       // 与其余解算页一致：地区一律在浙江地图上点选
+      opts:[['全省','全省']].concat(C.CITIES.map(function (x) { return [x.n, x.n]; })),
+      rng:'全省及 ' + C.CITIES.length + ' 个地市', src:'省级与地市电力平衡表' },
+    { g:'计算范围', k:'mefBand', tier:3, nm:'峰段界定', hint:'哪些时段算作尖峰', sym:'—', t:'sel', def:'wide', u:'—',
+      opts:[['wide','尖峰与高峰'],['narrow','仅尖峰']], rng:'宽 / 窄',
+      src:'时段边界取自现行分时电价文件；两者给出边际因子的上下界' },
+    { g:'计算范围', k:'peakUnit', tier:3, nm:'尖峰边际机组', sym:'—', t:'sel', def:'gas', u:'—',
+      opts:[['gas','燃气'],['coal','燃煤']], rng:'燃气 / 燃煤',
+      src:'尖峰时段最后被调用的机组类型' },
+    { g:'计算范围', k:'mode', tier:3, nm:'计算模式', hint:'年度值是否与已公布的省级因子对齐', sym:'—', t:'sel', def:'cal', u:'—',
+      opts:[['cal','对齐公布值'],['fwd','独立推算']], rng:'对齐公布值 / 独立推算',
+      src:'对齐公布值时年度值恒等于官方发布值；独立推算不含拟合参数，年度值成为计算输出',
+      note:'两种模式的年度值之差，就是这套模型自身的口径误差' },
+
+    { g:'电量基础数据', k:'use', hint:'全省一年用掉多少电', tier:2, nm:'全社会用电量', sym:'E<sub>use</sub>', t:'num', def:B.use,
+      u:'亿kWh', step:10, rng:'1000 — 20000', src:'省级电力工业统计快报' },
+    { g:'电量基础数据', k:'genLocal', hint:'省内自己发了多少电，含抽蓄放电', tier:2, nm:'省内发电量', sym:'E<sub>gen</sub>', t:'num', def:B.genLocal,
+      u:'亿kWh', step:10, rng:'500 — 15000',
+      src:'含抽蓄放电；模型内先扣除抽蓄放电再让燃煤去平衡' },
+    { g:'电量基础数据', k:'loss', hint:'从发电到用电，路上损掉百分之几', tier:2, nm:'综合线损率', sym:'&#955;', t:'num', def:+(B.loss * 100).toFixed(1),
+      u:'%', step:0.1, rng:'0 — 12', src:'省级电网线损统计' },
+    { g:'电量基础数据', k:'aux', hint:'火电厂自己用掉百分之几', tier:2, nm:'厂用电率', sym:'&#945;', t:'num', def:+(B.aux * 100).toFixed(1),
+      u:'%', step:0.1, rng:'0 — 12', src:'火电厂用电率统计' },
+    { g:'电量基础数据', k:'hUHV', hint:'用来把净受入拆成特高压与联络线两部分', tier:2, nm:'特高压通道年利用小时', sym:'h<sub>UHV</sub>', t:'num', def:4500,
+      u:'小时', step:100, rng:'1000 — 8000', src:'用于把净受入拆成特高压受入与 500 kV 联络线净受入' },
+
+    { g:'公布值与效率', k:'efFossil', hint:'锚点一：拿它反解燃煤的度电排放', tier:2, nm:'全国化石能源电力因子', sym:'EF<sub>fossil</sub>',
+      t:'num', def:OFF.fossil, u:'kgCO₂/kWh', step:0.001, rng:'0.5 — 1.2',
+      src:'锚点一，用于反解燃煤度电排放' },
+    { g:'公布值与效率', k:'efProv', hint:'锚点二：拿它反解外来受电的排放因子', tier:2, nm:'浙江省年度因子', sym:'EF<sub>prov</sub>',
+      t:'num', def:OFF.zj, u:'kgCO₂/kWh', step:0.001, rng:'0.2 — 1.0',
+      src:'锚点二，用于反解外来受电排放因子' },
+    { g:'公布值与效率', k:'efGas', hint:'燃气机组一度电排多少碳', tier:2, nm:'燃气度电排放', sym:'EF<sub>gas</sub>',
+      t:'num', def:0.40, u:'kgCO₂/kWh', step:0.01, rng:'0.2 — 0.7',
+      src:'由联合循环机组热效率推得' },
+    { g:'公布值与效率', k:'eta', hint:'抽上去再发出来，还剩多少电', tier:2, nm:'抽蓄循环效率', sym:'&#951;<sub>ps</sub>',
+      t:'num', def:0.75, u:'—', step:0.01, rng:'0.5 — 0.95', src:'决定抽水耗电与循环损失' },
+    { g:'公布值与效率', k:'vpr', tier:2, nm:'日峰谷差率', sym:'&#948;', hint:'低谷负荷比最高负荷低多少，分时测算就靠它定四个时段的负荷高低',
+      t:'num', def:35, u:'%', step:1, rng:'20 — 50',
+      src:'公开的电力供需形势指标。平台数仓里没有全省系统负荷曲线（15 分钟级那几张表是建档工业用户的避峰形态，不是系统负荷），'
+        + '故不画日内曲线，只按分时电价的四个时段给四档负荷率：尖峰 1.00、低谷 1−本值，中间两档按时段档位线性内插',
+      note:'这是分时测算唯一外加的假设，结果对它的敏感程度可在本页改值直接看出来' },
+    { g:'公布值与效率', k:'etaRt', hint:'储能充放一圈之后还剩多少电', tier:2, nm:'储能往返效率', sym:'&#951;<sub>rt</sub>',
+      t:'num', def:0.88, u:'—', step:0.01, rng:'0.6 — 0.98',
+      src:'用于折算跨时段搬运电量的净碳排' }
+  ];
+  META.forEach(function (c) {
+    PARAMS.push({ g:'分电源装机', k:'cap_' + c.k, hint:'各类电源各有多少装机', tier:2, nm:c.name + ' 装机', sym:'C<sub>' + c.k + '</sub>',
+      t:'num', def:c.cap, u:'万kW', step:1, rng:'0 — 20000', src:c.note || '省级电力平衡表装机口径' });
+  });
+  META.filter(function (c) { return !c.derived; }).forEach(function (c) {
+    PARAMS.push({ g:'年利用小时数', k:'hr_' + c.k, hint:'各类电源一年发多少小时', tier:2, nm:c.name + ' 年利用小时', sym:'h<sub>' + c.k + '</sub>',
+      t:'num', def:c.hours, u:'小时/年', step:50, rng:'0 — 8760',
+      src:'该类机组的年利用小时统计',
+      note:'燃煤与外来受电不在此设定——它们是两条电量平衡的输出' });
+  });
+
+  function buildOpt(V) {
+    var cap = {}, hrs = {};
+    META.forEach(function (c) {
+      cap[c.k] = +V['cap_' + c.k];
+      if (!c.derived) hrs[c.k] = +V['hr_' + c.k];
+    });
+    return { region:V.region, mode:V.mode, use:+V.use, genLocal:+V.genLocal,
+             loss:(+V.loss) / 100, aux:(+V.aux) / 100, hUHV:+V.hUHV,
+             mefBand:V.mefBand, peakUnit:V.peakUnit, cap:cap, hours:hrs,
+             efFossil:+V.efFossil, efProv:+V.efProv, efGas:+V.efGas,
+             eta:+V.eta, etaRt:+V.etaRt, vpr:(+V.vpr) / 100 };
+  }
+
+  /* ══ 预置台账 ═════════════════════════════════════════════ */
+  function withOv(ov) {
+    var p = {}; PARAMS.forEach(function (q) { p[q.k] = q.def; });
+    Object.keys(ov || {}).forEach(function (k) { p[k] = ov[k]; });
+    return p;
+  }
+  var SEED = {
+    groups:[{name:'全省测算'},{name:'分地市测算'},{name:'对照与验证'}],
+    cases:[
+      { name:'全省 · 标定模式', grp:'全省测算', scene:'标定', pub:1, n_plan:12,
+        note:'默认', params:withOv({}) },
+      { name:'全省 · 前推模式', grp:'对照与验证', scene:'前推', pub:1, n_plan:12,
+        note:'年度值成为输出', params:withOv({ mode:'fwd' }) },
+      { name:'边际口径 · 仅尖峰', grp:'对照与验证', scene:'标定', pub:1, n_plan:12,
+        params:withOv({ mefBand:'narrow' }) },
+      { name:'尖峰边际取燃煤', grp:'对照与验证', scene:'标定', pub:1, n_plan:12,
+        note:'看碳排结论是否翻转', params:withOv({ peakUnit:'coal' }) },
+      { name:'官方省级因子 ±0.02', grp:'对照与验证', scene:'标定', pub:0, n_plan:12,
+        params:withOv({ efProv:+(OFF.zj + 0.02).toFixed(3) }) },
+      { name:'燃气度电排放取 0.45', grp:'对照与验证', scene:'标定', pub:0, n_plan:12,
+        params:withOv({ efGas:0.45 }) }
+    ].concat(C.CITIES.slice(0, 4).map(function (x) {
+      return { name:x.n + ' · 标定模式', grp:'分地市测算', scene:'标定', pub:0, n_plan:12,
+               params:withOv({ region:x.n }) };
+    }))
+  };
+
+  /* ══ 执行 ═════════════════════════════════════════════════ */
+  var STEPS = [
+    { n:'电量平衡', d:'燃煤电量与净受入都是输出' },
+    { n:'送端合成', d:'外来受电因子由送端电源结构合成' },
+    { n:'锚点标定', d:'两个官方锚点 · 一个自由参数' },
+    { n:'分月分解', d:'12 个月的电源结构与平均因子' },
+    { n:'边际因子', d:'分时段边际机组 → 24 小时取值' },
+    { n:'分时分区', d:'12 月 × 24 小时 × 11 地市，另按四个时段汇总' },
+    { n:'交叉校验', d:'公开数据对照 + 锚点与输入敏感性' }
+  ];
+  /* ══ 实测因子：装载、按小时归并、与模型逐格比对 ══════════════════
+     数据从「多元数据采集与监控」导入（类型：实测电碳因子），可以是全省口径的分时分区因子，
+     也可以是电碳表系统在示范地市的用户节点因子；15 分钟一条的按小时取平均。
+     这里不拿实测值去改模型——只比对、给出按地区的校正系数，模型自身的加权恒等与锚点标定不受影响。 */
+  var MEAS = null;
+  function loadMeas() {
+    if (!window.VPP || !VPP.api) return Promise.resolve(null);
+    return VPP.api('/api/lab/ds?kind=cfactor').then(function (r) {
+      var ids = ((r && r.rows) || []).map(function (x) { return x.id; });
+      if (!ids.length) { MEAS = null; return null; }
+      return Promise.all(ids.map(function (id) {
+        return VPP.api('/api/lab/ds/rows?id=' + id + '&limit=20000')
+          .then(function (d) { return (d && d.rows) || []; }).catch(function () { return []; });
+      })).then(function (a) { MEAS = aggMeas([].concat.apply([], a)); return MEAS; });
+    }).catch(function () { MEAS = null; return null; });
+  }
+  function aggMeas(rows) {
+    var cells = {}, n = 0, src = {}, d0 = null, d1 = null;
+    rows.forEach(function (x) {
+      var city = String(x.city || '').replace(/市$/, ''), dt = String(x.date || ''), tm = String(x.time || '');
+      var ef = +x.ef;
+      if (!city || !/^\d{4}-\d{2}-\d{2}$/.test(dt) || !/^\d{1,2}:\d{2}$/.test(tm) || !(ef >= 0)) return;
+      var m = +dt.slice(5, 7) - 1, h = +tm.split(':')[0];
+      var key = city + '|' + m + '|' + h;
+      var c = cells[key] || (cells[key] = { city:city, m:m, h:h, sum:0, n:0 });
+      c.sum += ef; c.n++; n++;
+      if (x.src) src[x.src] = 1;
+      if (!d0 || dt < d0) d0 = dt; if (!d1 || dt > d1) d1 = dt;
+    });
+    var list = Object.keys(cells).map(function (k) { var c = cells[k]; c.v = c.sum / c.n; return c; });
+    return list.length ? { cells:list, rows:n, src:Object.keys(src), from:d0, to:d1 } : null;
+  }
+  function cmpMeas(r) {
+    if (!MEAS || !r || !r.bands || !r.bands.hourly) return null;
+    var G = r.bands.hourly, by = {};
+    MEAS.cells.forEach(function (c) {
+      var ci = G.names.indexOf(c.city);
+      var mv = ci < 0 ? (c.city === '全省' ? G.prov[c.m][c.h] : null) : G.cities[ci][c.m][c.h];
+      if (mv == null) return;
+      var g = by[c.city] || (by[c.city] = { city:c.city, cells:[], sm:0, sx:0 });
+      g.cells.push({ m:c.m, h:c.h, meas:c.v, model:mv, n:c.n });
+      g.sm += c.v; g.sx += mv;
+    });
+    var out = Object.keys(by).map(function (k) {
+      var g = by[k], n = g.cells.length, mm = g.sm / n, mx = g.sx / n, ape = 0, sxy = 0, sxx = 0, syy = 0;
+      g.cells.forEach(function (c) {
+        ape += Math.abs(c.model - c.meas) / Math.max(c.meas, 1e-9);
+        sxy += (c.meas - mm) * (c.model - mx); sxx += (c.meas - mm) * (c.meas - mm); syy += (c.model - mx) * (c.model - mx);
+      });
+      var hrs = {}; g.cells.forEach(function (c) { hrs[c.h] = 1; });
+      return { city:g.city, n:n, hours:Object.keys(hrs).length, meas:mm, model:mx,
+               bias:(mx / mm - 1) * 100, mape:ape / n * 100, k:g.sm / g.sx,
+               r: (sxx > 1e-12 && syy > 1e-12) ? sxy / Math.sqrt(sxx * syy) : null, cells:g.cells };
+    }).sort(function (a, b) { return b.n - a.n; });
+    return out;
+  }
+
+  function run(o, rc) {
+    C.resetParams();
+    var r = C.compute(o);
+    CUR = r; OPT = o;
+    rc.log('空间范围 ' + r.region + '　模式 ' + (o.mode === 'cal' ? '标定（对齐官方省级值）' : '前推（送端合成）'));
+    rc.log('边际时段口径 ' + (o.mefBand === 'wide' ? '尖峰与高峰' : '仅尖峰')
+      + '　尖峰边际机组 ' + (o.peakUnit === 'gas' ? '燃气' : '燃煤'));
+    return loadMeas().then(function () { return new Promise(function (resolve) {
+      var seq = [
+        function () {
+          rc.log('步骤 1　电量平衡', 'hi');
+          rc.log('　　全社会用电 ' + f(o.use, 1) + ' 亿kWh　省内发电 ' + f(o.genLocal, 1)
+            + ' 亿kWh　线损 ' + f(o.loss * 100, 1) + '%　厂用电 ' + f(o.aux * 100, 1) + '%');
+          rc.log('　　燃煤电量与净受入由两条平衡解出，不作为输入');
+        },
+        function () {
+          rc.log('步骤 2　送端合成', 'hi');
+          rc.log('　　外来受电排放因子由送端电源结构合成——把最后一个自由参数变成可校验量');
+        },
+        function () {
+          rc.log('步骤 3　锚点标定', 'hi');
+          rc.log('　　锚点一 官方化石能源电力因子 ' + f(o.efFossil, 4) + ' kgCO₂/kWh');
+          rc.log('　　锚点二 官方省级年度因子 ' + f(o.efProv, 4) + ' kgCO₂/kWh');
+          rc.log('　　标定后年度平均因子 ' + f(r.annualAvg, 4) + ' kgCO₂/kWh', 'ok');
+        },
+        function () {
+          rc.log('步骤 4　分月分解', 'hi');
+          var lo = 0, hi = 0;
+          r.ef.forEach(function (v, i) { if (v < r.ef[lo]) lo = i; if (v > r.ef[hi]) hi = i; });
+          rc.log('　　12 个月平均因子区间 ' + f(r.ef[lo], 4) + '（' + r.mix[lo].m + '） ~ '
+            + f(r.ef[hi], 4) + '（' + r.mix[hi].m + '） kgCO₂/kWh');
+        },
+        function () {
+          rc.log('步骤 5　边际因子', 'hi');
+          var m = r.mef;
+          rc.log('　　尖峰与高峰 ' + f(m.efPeak, 4) + '　平段与低谷 ' + f(m.efBase, 4)
+            + '　火电电量加权 ' + f(m.om, 4) + ' kgCO₂/kWh');
+          rc.log('　　平均因子只用于存量核算；调节动作的碳效益必须用边际因子', 'ok');
+        },
+        function () {
+          rc.log('步骤 6　分时分区', 'hi');
+          var B = r.bands;
+          rc.log('　　时段边界取自现行分时电价文件：'
+            + B.defs.map(function (d, i) { return d.n + ' ' + B.hours[i] + 'h'; }).join('　'));
+          rc.log('　　日内出力：光伏按太阳位置模型逐时算；核电基荷、风电／常规水电／外来受电无公开日内形态按均匀；'
+            + '燃煤燃气为平衡项，燃气优先顶峰且逐时不超过装机');
+          rc.log('　　全省四时段因子　'
+            + B.prov.map(function (x) { return x.name + ' ' + f(x.ef, 4); }).join('　') + ' kgCO₂/kWh');
+          var mx = 0, mn = 0;
+          B.prov.forEach(function (x, i) { if (x.ef > B.prov[mx].ef) mx = i; if (x.ef < B.prov[mn].ef) mn = i; });
+          rc.log('　　时段极差 ' + f((B.prov[mx].ef / B.prov[mn].ef - 1) * 100, 1) + '%（'
+            + B.prov[mx].name + ' 最高、' + B.prov[mn].name + ' 最低）');
+          rc.log('　　按节点因子式下沉到 ' + B.cities.length + ' 个地市，四个时段得 '
+            + (B.prov.length * B.cities.length) + ' 个分时分区因子', 'ok');
+          rc.log('　　逐小时：12 个月 × 24 小时 × ' + B.cities.length + ' 个地市共 '
+            + (12 * 24 * B.cities.length) + ' 个，逐格加权恒等校验最大偏差 '
+            + B.hourly.maxDev.toExponential(1) + '%', 'ok');
+          var dv = 0; B.check.forEach(function (c) { dv = Math.max(dv, Math.abs(c.dev)); });
+          rc.log('　　加权恒等校验：各地市按用电量加权回到全省值，四个时段最大偏差 '
+            + f(dv, 6) + '%', dv < 1e-6 ? 'ok' : 'hi');
+          if (B.spill > 1e-6) rc.log('　　注意：有 ' + f(B.spill, 2) + ' 亿kWh 火电装机装不下，负荷形态不可行', 'hi');
+          var cm = cmpMeas(r);
+          if (cm && cm.length) {
+            rc.log('　　实测对照：已导入 ' + MEAS.rows + ' 条实测因子，覆盖 ' + cm.length + ' 个地区、'
+              + cm.reduce(function (a, x) { return a + x.n; }, 0) + ' 个地区×月×小时格');
+            cm.slice(0, 4).forEach(function (x) {
+              rc.log('　　　' + x.city + '　模型均值 ' + f(x.model, 4) + ' / 实测 ' + f(x.meas, 4)
+                + '　偏差 ' + (x.bias >= 0 ? '+' : '') + f(x.bias, 1) + '%　校正系数 ' + f(x.k, 3));
+            });
+          } else rc.log('　　实测对照：尚未导入实测因子，对照视图给出导入方法');
+        },
+        function () {
+          rc.log('步骤 7　交叉校验', 'hi');
+          rc.log('　　与公开数据的对照、以及各项输入对结果的影响程度，已一并算出，见「校验」页签');
+          rc.meta({ resid:f(r.annualAvg, 4) + ' kgCO₂/kWh' });
+        }
+      ];
+      var i = 0;
+      (function tick() {
+        if (rc.aborted()) { resolve(null); return; }
+        seq[i](); rc.step(i + 1); i++;
+        if (i < seq.length) { setTimeout(tick, 110); return; }
+        resolve(r);
+      })();
+    }); });
+  }
+
+  /* ══ 主视图 ═══════════════════════════════════════════════
+     原有的 render() 是一次性往十四个固定 id 里写的（含 echarts 初始化）。
+     外壳会把所有视图的容器同时放进 DOM（只切 .on 显隐），所以这些 id
+     始终存在，render() 可以原样调用，视图只负责摆容器。          */
+  function vCurve() {
+    return K.sec('图 1　分月电源结构', '<div id="chMix" style="height:280px"></div>')
+         + K.sec('图 2　分月平均排放因子',
+             '<div id="chEf" style="height:250px"></div><div class="lnote" id="efNote"></div>')
+         + K.sec('图 3　边际排放因子的逐时取值',
+             '<div id="chMef" style="height:250px"></div><div class="lnote" id="mefNote"></div>');
+  }
+  function vMeas() {
+    var cm = cmpMeas(CUR);
+    if (!cm || !cm.length) {
+      return K.sec('实测对照　<span class="tg n">尚无实测数据</span>',
+        '<div class="doc"><p>这里用来把模型算出的分时分区因子，和实际核算出来的因子逐格对比。'
+        + '可以导两类数据：<b>全省</b>的分时分区因子，以及电碳表系统在<b>示范地市</b>的'
+        + '用户节点级、15 分钟一次的因子。拿到哪一份都可以导。</p>'
+        + '<p><b>怎么导</b>：到「多元数据采集与监控」→「仿真对象数据导入」→「＋ 实测电碳因子」，'
+        + '下载模板，按 地区 / 日期 / 时刻 / 电碳因子 / 来源 五列填好，CSV 导入即可。15 分钟一条照收，平台按小时取平均。</p>'
+        + '<p><b>导进来之后</b>：重新计算一次，本视图按 地区 × 月份 × 小时 逐格比对，'
+        + '给出各地区的平均偏差、平均绝对百分比误差、相关系数，以及按地区的校正系数（实测之和 ÷ 模型之和）。'
+        + '实测只用来比对和给出校正系数，不回写模型——模型自身的锚点标定与加权恒等不受影响。</p></div>');
+    }
+    var h = K.sec('实测对照　<span class="tg n">' + MEAS.rows + ' 条实测，' + MEAS.from + ' 至 ' + MEAS.to
+        + (MEAS.src.length ? '，来源：' + MEAS.src.join('、') : '') + '</span>',
+      '<table class="mtb"><thead><tr><th>地区</th><th class="n">比对格数</th><th class="n">覆盖小时</th>'
+      + '<th class="n">实测均值</th><th class="n">模型均值</th><th class="n">平均偏差 %</th>'
+      + '<th class="n">平均绝对百分比误差 %</th><th class="n">相关系数</th><th class="n">校正系数</th></tr></thead><tbody>'
+      + cm.map(function (x) {
+          return '<tr><td>' + x.city + '</td><td class="n">' + x.n + '</td><td class="n">' + x.hours + '</td>'
+            + '<td class="n">' + x.meas.toFixed(4) + '</td><td class="n">' + x.model.toFixed(4) + '</td>'
+            + '<td class="n" style="color:' + (Math.abs(x.bias) > 10 ? 'var(--rose)' : 'var(--ink)') + '">'
+            + (x.bias >= 0 ? '+' : '') + x.bias.toFixed(1) + '</td>'
+            + '<td class="n">' + x.mape.toFixed(1) + '</td>'
+            + '<td class="n">' + (x.r == null ? '—' : x.r.toFixed(3)) + '</td>'
+            + '<td class="n"><b>' + x.k.toFixed(3) + '</b></td></tr>';
+        }).join('') + '</tbody></table>'
+      + '<div class="note">校正系数 = 该地区实测之和 ÷ 同格模型值之和；模型值乘以它即为向实测对齐后的取值。'
+      + '相关系数看的是日内与月间的起伏是否同向：均值有偏差但相关系数高，说明形态对、水平需要校正；'
+      + '相关系数低，说明日内出力形态的假设（风电、常规水电、外来受电按均匀）与实际差得多，需要换成实测形态。</div>');
+    h += K.sec('图 7　逐小时对照　<span class="tg n">' + cm[0].city + '，比对格按小时平均</span>',
+      '<div id="chMeas" style="height:280px"></div>');
+    return h;
+  }
+  var ecMs = null;
+  function drawMeas() {
+    var cm = cmpMeas(CUR); if (!cm || !cm.length || !document.getElementById('chMeas')) return;
+    var g = cm[0], base = EXT.echartsBase(), Cc = EXT.C, hs = [], mv = [], ov = [], kv = [];
+    for (var h = 0; h < 24; h++) {
+      var xs = g.cells.filter(function (c) { return c.h === h; });
+      hs.push((h < 10 ? '0' : '') + h);
+      if (!xs.length) { mv.push(null); ov.push(null); kv.push(null); continue; }
+      var a = 0, b = 0; xs.forEach(function (c) { a += c.meas; b += c.model; });
+      mv.push(+(a / xs.length).toFixed(4)); ov.push(+(b / xs.length).toFixed(4)); kv.push(+(b / xs.length * g.k).toFixed(4));
+    }
+    ecMs = ecOn('chMeas', ecMs);
+    if (ecMs) ecMs.setOption(Object.assign({}, base, {
+      legend:{ data:['实测','模型','模型 × 校正系数'], top:0, right:4, textStyle:{ color:base._AT, fontSize:11 } },
+      grid:{ left:52, right:18, top:34, bottom:28 },
+      xAxis:{ type:'category', data:hs, axisLabel:{ color:base._AT, fontSize:10 } },
+      yAxis:{ type:'value', scale:true, name:'kgCO₂/kWh', nameTextStyle:{ color:base._AT, fontSize:10 },
+              axisLabel:{ color:base._AT, fontSize:10 }, splitLine:{ lineStyle:{ color:base._AX } } },
+      series:[
+        { name:'实测', type:'line', connectNulls:true, symbolSize:5, lineStyle:{ width:2, color:Cc.amber }, itemStyle:{ color:Cc.amber }, data:mv },
+        { name:'模型', type:'line', connectNulls:true, symbolSize:4, lineStyle:{ width:1.5, color:Cc.cyan }, itemStyle:{ color:Cc.cyan }, data:ov },
+        { name:'模型 × 校正系数', type:'line', connectNulls:true, symbol:'none', lineStyle:{ width:1.5, type:'dashed', color:Cc.mint }, itemStyle:{ color:Cc.mint }, data:kv }
+      ] }), true);
+  }
+
+  /* 分时分区：四个时段 × 十一个地市 = 44 个因子 */
+  function vBand() {
+    return K.sec('图 4　逐小时 × 地市的电碳因子　<span class="tg n">全年按电量加权</span>',
+               '<div id="chHeat" style="height:380px"></div><div class="lnote" id="heatNote"></div>')
+         + K.sec('图 5　所选地区的逐小时因子　<span class="tg n">四个典型月</span>',
+               '<div id="chHour" style="height:270px"></div>')
+         + K.sec('图 6　按分时电价四个时段汇总　<span class="tg n">行＝地市，列＝时段</span>',
+               '<div id="chBand" style="height:330px"></div><div class="lnote" id="bandNote"></div>')
+         + K.sec('四个时段的全省电源结构与因子', '<div id="bandProv"></div>')
+         + K.sec('44 个分时分区因子', '<div id="bandCity"></div>')
+         + K.sec('加权恒等校验　<span class="tg n">各地市按用电量加权应回到全省值</span>',
+               '<div id="bandChk"></div>');
+  }
+  function vDetail() {
+    return K.sec('分月平均排放因子读数', '<div id="statBox" class="stats"></div>')
+         + K.sec('边际排放因子', '<div id="mefBox"></div>')
+         + K.sec('调节动作的净碳排折算系数', '<div id="actBox"></div>')
+         + K.sec('分地市因子', '<div id="cityBox"></div>');
+  }
+  function vBalance() {
+    return K.sec('电量平衡与公开数据对照　<span class="tg n">燃煤电量与净受入都是输出</span>',
+             '<div id="balBox"></div>')
+         + K.sec('外来受电排放因子的送端合成　<span class="tg n">把最后一个自由参数变成可校验量</span>',
+             '<div id="sndBox"></div>')
+         + K.sec('标定结果与交叉校验　<span class="tg n">两个官方锚点 · 一个自由参数</span>',
+             '<div id="calBox" class="stats"></div><div id="calTbl"></div>');
+  }
+  function vCheck() {
+    return K.sec('标定锚点的敏感性', '<div id="ancBox"></div>')
+         + K.sec('输入参数敏感度', '<div id="sensBox"></div>')
+         + K.sec('官方公布值序列', '<div id="hisBox"></div>');
+  }
+  function vDoc() { return '<div id="docBox" class="doc"></div>'; }
+  function vUse() { return '<div id="useBox" class="doc"></div>'; }
+
+  function afterViews(c, vw) {
+    if (!c.CUR) return;
+    CUR = c.CUR; OPT = c.OPT;
+    if (document.getElementById('balBox')) render();   // render() 末尾会连带调 renderDoc/renderUse
+    ecM = ecOn('chMix', ecM); ecE = ecOn('chEf', ecE); ecF = ecOn('chMef', ecF);
+    ecB = ecOn('chBand', ecB); ecHt = ecOn('chHeat', ecHt); ecHr = ecOn('chHour', ecHr);
+    drawMeas();
+    [ecM, ecE, ecF, ecB, ecHt, ecHr, ecMs].forEach(function (e) { if (e) e.resize(); });
+  }
+
+  /* ══ 读数 / 状态 / 导出 ═══════════════════════════════════ */
+  function readouts(c) {
+    var r = c.CUR; if (!r) return [];
+    var m = r.mef, Cc = EXT.C;
+    var lo = 0, hi = 0;
+    r.ef.forEach(function (v, i) { if (v < r.ef[lo]) lo = i; if (v > r.ef[hi]) hi = i; });
+    return [
+      { sep:'平均排放因子' },
+      { k:'年度平均因子', v:f(r.annualAvg, 4), u:'kgCO₂/kWh', c:Cc.cyan,
+        d:c.OPT.mode === 'cal' ? '标定模式：恒等于官方省级值' : '前推模式：无拟合参数，此值为输出' },
+      { k:'最低月', v:f(r.ef[lo], 4), u:'kgCO₂/kWh', c:Cc.mint, d:r.mix[lo].m },
+      { k:'最高月', v:f(r.ef[hi], 4), u:'kgCO₂/kWh', c:Cc.amber, d:r.mix[hi].m },
+      { sep:'边际排放因子' },
+      { k:'尖峰与高峰', v:f(m.efPeak, 4), u:'kgCO₂/kWh', c:Cc.rose,
+        d:'尖峰边际机组 ' + (c.OPT.peakUnit === 'gas' ? '燃气' : '燃煤') },
+      { k:'平段与低谷', v:f(m.efBase, 4), u:'kgCO₂/kWh', c:Cc.violet },
+      { k:'火电电量加权', v:f(m.om, 4), u:'kgCO₂/kWh', c:Cc.teal,
+        d:'OM 口径，用于跨时段搬运电量的净碳排折算' },
+      { sep:'口径提醒' },
+      { k:'两类因子之比', v:f(m.efPeak / (r.annualAvg || 1), 2), u:'倍', c:Cc.amber,
+        d:'平均因子只用于存量核算；调节动作的碳效益必须用边际因子' }
+    ];
+  }
+  function statusOf(c) {
+    if (!c.CUR) return [];
+    return [{ k:'范围', v:c.CUR.region },
+            { k:'模式', v:c.OPT.mode === 'cal' ? '标定' : '前推' },
+            { k:'年度平均因子', v:f(c.CUR.annualAvg, 4) },
+            { k:'边际·尖峰', v:f(c.CUR.mef.efPeak, 4) }];
+  }
+  function summaryOf(c) {
+    if (!c.CUR) return {};
+    var r = c.CUR, m = r.mef;
+    return { 范围:r.region, 模式:c.OPT.mode === 'cal' ? '标定' : '前推',
+             年度平均因子:+r.annualAvg.toFixed(4),
+             边际尖峰:+m.efPeak.toFixed(4), 边际平谷:+m.efBase.toFixed(4),
+             火电加权:+m.om.toFixed(4) };
+  }
+  function csvOf(c) {
+    var r = c.CUR; if (!r) return null;
+    var rows = [['月份','平均排放因子(kgCO2/kWh)','当月上网电量(亿kWh)','新能源占比(%)',
+                 '火电占比(%)','外来受电占比(%)','核电占比(%)','当月火电电量加权边际因子(kgCO2/kWh)']];
+    r.mix.forEach(function (m, i) {
+      rows.push([m.m, r.ef[i].toFixed(4), m.gen.toFixed(1),
+        (m.share.re * 100).toFixed(2), (m.share.th * 100).toFixed(2),
+        (m.share.dc * 100).toFixed(2), (m.share.nu * 100).toFixed(2),
+        r.mef.byMonth[i].om.toFixed(4)]);
+    });
+    rows.push([]);
+    rows.push(['小时','边际排放因子(kgCO2/kWh)']);
+    r.mef.hourly.forEach(function (v, t) { rows.push([r.hours[t], v.toFixed(4)]); });
+    return rows;
+  }
+
+  /* ══ 预置场景 ══════════════════════════════════════════════════
+     只改计算模式、峰段界定与尖峰边际机组这三项。
+     全社会用电量、省内发电量、线损率、厂用电率、公布因子等都是
+     统计与公告的实测值，不是情景量，场景一律不碰——改了它们，
+     算出来的东西就不是浙江了。空间范围是每次自己选的。          */
+  var SCENES = [
+    { k:'align', nm:'年度因子核对',
+      desc:'月度发布或企业碳披露前选。年度值与已公布的省级因子对齐，输出分月平均因子表，可直接用于存量电量的碳核算。',
+      set:{ mode:'cal', mefBand:'wide', peakUnit:'gas' } },
+    { k:'peak', nm:'尖峰减排测算',
+      desc:'评估削峰、错峰这类动作的碳效益时选。只把尖峰时段计入边际，给出的边际因子是尖峰少用一度电真正少排的量。',
+      set:{ mode:'cal', mefBand:'narrow', peakUnit:'gas' } },
+    { k:'coal', nm:'燃煤顶峰情形',
+      desc:'气源紧张、尖峰改由燃煤机组承担时选。边际排放随之抬高，用于比较不同电源结构下同一动作的减排差异。',
+      set:{ mode:'cal', mefBand:'narrow', peakUnit:'coal' } },
+    { k:'indep', nm:'不依赖公布值复算',
+      desc:'需要检验这套算法自身精度时选。不与公布值对齐，年度值由电量平衡独立推出，与公布值之差就是模型自身的误差。',
+      set:{ mode:'fwd', mefBand:'wide', peakUnit:'gas' } }
+  ];
+
+  /* ══ 装载 ═════════════════════════════════════════════════ */
+  /* 地图右边：所选地区的电源与用电特征。数全部取自本页模型，点哪个地市就换哪个。 */
+  function mapAside(region) {
+    var r = C.compute({ region: region || '全省' }), ci = r.cityInfo, G = r.bands.hourly;
+    var idx = G.names.indexOf(String(region || '').replace(/市$/, ''));
+    var hr = idx < 0 ? G.provHour : G.cityHour[idx];
+    var lo = 0, hi = 0; hr.forEach(function (v, i) { if (v < hr[lo]) lo = i; if (v > hr[hi]) hi = i; });
+    var kv = function (k, v) { return '<div><span>' + k + '</span><b>' + v + '</b></div>'; };
+    var h = '<h5>' + (ci ? ci.n + '市' : '全省') + '　' + (ci ? ci.tag : '十一个地市合计') + '</h5><div class="kv">';
+    if (ci) {
+      var c0 = null; C.CITIES.forEach(function (x) { if (x.n === ci.n) c0 = x; });
+      h += kv('用电量占全省', f(ci.dShare * 100, 1) + '%')
+         + kv('年度平均因子', f(ci.annual, 4))
+         + kv('7 月净受入率', f(ci.jul.netRate * 100, 1) + '%')
+         + kv('新能源禀赋（全省 = 1）', f(c0.rRe, 2))
+         + kv('核电禀赋', f(c0.rNu, 2))
+         + kv('火电禀赋', f(c0.rTh, 2))
+         + kv('外来受电落点', f(c0.rDc, 2));
+    } else {
+      h += kv('全社会用电量', f(r.use, 1) + ' 亿kWh')
+         + kv('年度平均因子', f(r.annualAvg, 4))
+         + kv('外来受电占用电量', f(r.dcShare * 100, 1) + '%');
+    }
+    h += kv('逐小时最低', (lo < 10 ? '0' : '') + lo + ' 时 ' + f(hr[lo], 4))
+       + kv('逐小时最高', (hi < 10 ? '0' : '') + hi + ' 时 ' + f(hr[hi], 4)) + '</div>'
+       + '<div class="nt">' + (ci
+           ? '禀赋为该地市本地电源相对全省平均水平的倍数，决定下沉到地市时本地发电量的分摊；净受入部分按全省因子计排放。'
+             + '点右上角「全省」回到全省。'
+           : '点地图上的地市，看该地市的用电占比、本地电源禀赋与逐小时因子的高低时刻。') + '</div>';
+    return h;
+  }
+
+  LABTOOL.mount({
+    mapAside:mapAside,
+    mxRow: '电源类型',          // 同类对象的参数排成表时，首列的表头
+    algo:'carbon',
+    title:'分区分月电碳因子测算',
+    sub:'用一度电，排多少碳？给出全省与各地市逐月、逐小时的数值，并按尖峰、高峰、平段、低谷四个时段汇总；'
+      + '另给出削峰、填谷这类调节动作对应的数值。',
+    solver:'电量平衡 + 双锚点标定 / 送端合成前推',
+    anchor:'12 月 × 24 小时 × 11 地市 · ' + META.length + ' 类电源',
+    residLabel:'年度平均因子',
+    seed:SEED,
+    sceneLabel:'模式',
+    scenes:['标定','前推'],
+    PARAMS:PARAMS,
+    buildOpt:buildOpt,
+    sceneOf:function (V) { return V.mode === 'cal' ? '标定' : '前推'; },
+    SCENES:SCENES,
+    sceneWord:'测算预设',
+    paramForm:true,
+    planCount:function () { return 12; },
+    STEPS:STEPS,
+    run:run,
+    dims:[{ k:'all', nm:'全部结果' }],
+    views:[
+      { id:'v1', nm:'结果曲线',    render:vCurve },
+      { id:'v2', nm:'结果明细',    render:vDetail },
+      { id:'v3', nm:'分时分区',  render:vBand },
+      { id:'v8', nm:'实测对照',  render:vMeas },
+      { id:'v4', nm:'数据核对',  render:vBalance },
+      { id:'v5', nm:'校验',        render:vCheck },
+      { id:'v6', nm:'算法说明',        render:vDoc },
+      { id:'v7', nm:'应用说明',        render:vUse }
+    ],
+    afterViews:afterViews,
+    onResize:function () { [ecM, ecE, ecF, ecB, ecHt, ecHr, ecMs].forEach(function (e) { if (e) e.resize(); }); },
+    readouts:readouts,
+    statusOf:statusOf,
+    summaryOf:summaryOf,
+    csvOf:csvOf
+  });
+});
+</script>
+</body>
+</html>

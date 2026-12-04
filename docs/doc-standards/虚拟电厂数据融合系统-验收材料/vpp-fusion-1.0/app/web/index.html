@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>平台门户 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<style>
+.hero{padding:26px 30px;display:flex;align-items:center;gap:28px;margin-bottom:18px;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-40px;top:-60px;width:340px;height:340px;border-radius:50%;
+  background:radial-gradient(closest-side,rgba(56,189,248,.16),transparent 70%);pointer-events:none}
+.hero .htext{flex:1;z-index:1}
+.hero h1{font-size:27px;font-weight:700;color:#fff;letter-spacing:.03em;line-height:1.25}
+.hero .sub{margin-top:9px;font-size:13.5px;color:var(--ink-2);max-width:680px;line-height:1.7}
+.hero .tag{margin-top:14px;display:flex;gap:9px;flex-wrap:wrap}
+.hero .tag span{font-size:11.5px;color:var(--cyan);border:1px solid var(--bd);padding:3px 12px;border-radius:999px;background:rgba(56,189,248,.06)}
+.hstats{display:flex;gap:26px;z-index:1}
+.hstats .s{text-align:right}
+.hstats .s .n{font-family:var(--mono);font-size:30px;font-weight:600;color:#fff;line-height:1}
+.hstats .s .n small{font-size:12px;color:var(--ink-2);margin-left:4px}
+.hstats .s .l{font-size:11.5px;color:var(--ink-3);margin-top:5px}
+.modcard .mt{display:flex;align-items:center;gap:12px}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd"><h1>平台门户</h1><span class="desc">浙江省域虚拟电厂仿真推演平台</span></div>
+
+    <div class="glass hero">
+      <div class="htext">
+        <h1>浙江省域<br>虚拟电厂仿真推演平台</h1>
+        <div class="sub">围绕「负荷预测 · 可调能力 · 仿真推演 · 数据大屏 · 平台自治」五条主线,支撑省域调度研判与迎峰保供决策。后端计算与端侧推理相结合,面向省域尺度的调度研判提供量化依据。</div>
+        <div class="tag"><span>覆盖全省 11 地市</span><span>核心宽表 2097 户 × 53 列</span><span>三方案去重</span><span>预测层级 5 级</span></div>
+      </div>
+      <div class="hstats">
+        <div class="s"><div class="n">11<small>个</small></div><div class="l">覆盖地市</div></div>
+        <div class="s"><div class="n">2,097<small>户</small></div><div class="l">可调用户(去重)</div></div>
+        <div class="s"><div class="n">847.3<small>万kW</small></div><div class="l">总可调能力</div></div>
+        <div class="s"><div class="n">45<small>页</small></div><div class="l">功能页面</div></div>
+      </div>
+    </div>
+
+    <div class="grid cols-3" id="mods"></div>
+  </main>
+</div>
+
+<script>window.VPP_PAGE={page:'portal',crumb:['平台门户']};</script>
+<script src="vpp-shell.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script>
+var MODS=[
+  {ic:'∿',c:['#38BDF8','#22D3EE'],t:'负荷预测',d:'省级→地市→区县→用户四级下钻 + 负荷外特性分析。实测/预测/置信带、误差热力、AI 负荷解读、用户六维画像。',pages:['省级总览','地市','区县','用户','外特性'],href:'forecast__forecast-overview.html'},
+  {ic:'◈',c:['#2DD4BF','#34D399'],t:'可调能力',d:'三方案去重后的可调电力/电量、浙江热力地图、地市排行、韦恩重叠、行业维度、历史实绩、潜力挖掘、可调外特性。',pages:['总览','用户明细','潜力挖掘','行业维度','历史实绩','用户详情','外特性'],href:'capacity__capacity-overview.html'},
+  {ic:'⚙',c:['#9B8CFA','#A78BFA'],t:'仿真推演',d:'缺口驱动评估五步向导:调度策略沙盘推演→计算执行→结果总览→策略报告→历史方案库。环形/桑基/柱图 + PDF/Excel 导出。',pages:['调度策略沙盘推演','计算执行','结果总览','策略报告','历史记录'],href:'simulator__sim-config.html'},
+  {ic:'▦',c:['#38BDF8','#9B8CFA'],t:'指挥大屏',d:'1920×1080 全景指挥大屏:7 连 KPI、浙江可调能力分布、9 场景仿真扫描、24h 负荷曲线、实名榜、数据质量。',pages:['指挥中心大屏'],href:'dashboard-screen.html'},
+  {ic:'❖',c:['#F6B83C','#F59E0B'],t:'平台能力全景',d:'13 项平台能力、5 项关键技术、四层技术架构、10 项 KPI 指标看板与数据覆盖情况。',pages:['能力全景'],href:'extra__extra-main.html'},
+  {ic:'♥',c:['#34D399','#2DD4BF'],t:'平台自治',d:'MAPE-K 自治控制环健康概览:五态结论、健康趋势、5 类检查项、修复决策(L1 影子)、三条护栏。',pages:['自治状态'],href:'autonomic__status.html'}
+];
+document.getElementById('mods').innerHTML=MODS.map(function(m){
+  return '<a class="glass modcard" href="'+m.href+'" style="--c1:'+m.c[0]+';--c2:'+m.c[1]+'">'+
+    '<div class="mt"><div class="mi">'+m.ic+'</div><h3>'+m.t+'</h3></div>'+
+    '<p>'+m.d+'</p>'+
+    '<div class="pages">'+m.pages.map(function(p){return '<span>'+p+'</span>';}).join('')+'</div></a>';
+}).join('');
+
+/* ── Hero 快速统计真实回填(可调用户/总可调能力);不可用/失败保留现值,不报错 ── */
+(function(){
+  if(!(window.VPP&&VPP.api&&VPP.ready))return;
+  VPP.ready.then(function(live){
+    if(!live)return;
+    VPP.api('/api/capacity/summary').then(function(D0){var c=(D0&&D0['可调能力'])||{};var d={total:{u:c.dedupUserCount,cap:c.totalCapacityKw}}; /* 统一 canonical 去重口径 745.44/2097,替代 sim/dashboard 的 902/2229 */
+      if(!d||!d.total)return;
+      var ns=document.querySelectorAll('.hstats .s .n'); // 0覆盖地市 1可调用户 2总可调能力 3功能页面
+      if(ns[1]&&d.total.u!=null){
+        var s1=ns[1].querySelector('small');s1=s1?s1.outerHTML:'<small>户</small>';
+        ns[1].innerHTML=Number(d.total.u).toLocaleString('en-US')+s1;
+      }
+      if(ns[2]&&d.total.cap!=null){
+        var s2=ns[2].querySelector('small');s2=s2?s2.outerHTML:'<small>万kW</small>';
+        ns[2].innerHTML=(+d.total.cap)+s2;
+      }
+    }).catch(function(){});
+  }).catch(function(){});
+})();
+</script>
+</body>
+</html>

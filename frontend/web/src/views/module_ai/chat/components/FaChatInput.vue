@@ -48,13 +48,9 @@
                   <ElDropdownItem command="__default__" :class="{ 'is-active': !activeId }">
                     <ElIcon class="dropdown-icon"><MagicStick /></ElIcon>
                     <span class="dropdown-label">系统默认</span>
-                    <FaStatusTag
-                      v-if="!activeId"
-                      type="success"
-                      size="small"
-                      effect="plain"
-                      label="使用中"
-                    />
+                    <ElTag v-if="!activeId" type="success" size="small" effect="plain">
+                      使用中
+                    </ElTag>
                   </ElDropdownItem>
                   <template v-if="items.length > 0">
                     <ElDropdownItem
@@ -69,13 +65,9 @@
                         <div class="dropdown-label">{{ item.name }}</div>
                         <div class="dropdown-meta">{{ item.model_id }}</div>
                       </div>
-                      <FaStatusTag
-                        v-if="item.id === activeId"
-                        type="success"
-                        size="small"
-                        effect="plain"
-                        label="使用中"
-                      />
+                      <ElTag v-if="item.id === activeId" type="success" size="small" effect="plain">
+                        使用中
+                      </ElTag>
                     </ElDropdownItem>
                   </template>
                   <ElDropdownItem v-if="items.length === 0" disabled>
@@ -86,7 +78,8 @@
             </ElDropdown>
           </div>
           <div class="input-actions">
-            <FaUploadBase
+            <ElUpload
+              ref="uploadRef"
               :auto-upload="false"
               :show-file-list="false"
               :on-change="handleFileChange"
@@ -94,7 +87,7 @@
               :multiple="true"
             >
               <ElButton :icon="Paperclip" class="upload-btn" circle aria-label="上传附件" />
-            </FaUploadBase>
+            </ElUpload>
             <ElButton
               v-if="sending"
               class="send-button"

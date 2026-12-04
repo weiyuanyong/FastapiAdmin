@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>区域负荷态势可视化 · 负荷预测 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+/* 右栏与云图卡等高:风险清单按内容展平,建议卡吃掉剩余高度 —— 内容少就一条条排,
+   多到装不下才在卡内滚动,不会出现"两张矮卡片配一张高地图"的错位。 */
+.rcol{display:flex;flex-direction:column;gap:16px}
+#adviceBody{flex:1;display:flex;flex-direction:column;min-height:0}
+#adviceList{flex:1;overflow-y:auto;min-height:0}
+.dfflow{display:flex;align-items:stretch;gap:10px}
+.dfcol{flex:1;padding:12px 14px;border-radius:11px;background:var(--sunken);border:1px solid var(--bd-2);min-width:0}
+.dfh{font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:5px}
+.dfnote{font-size:11px;color:var(--ink-3);line-height:1.6}
+.dfar{display:flex;align-items:center;color:var(--ink-3);font-size:13px;flex-shrink:0}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'fc-situation',crumb:['负荷预测','区域负荷态势可视化']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function(md){
+  var root = document.getElementById('root'), times = md.meta.times, base = EXT.echartsBase();
+  var pv = md.provinceLoad;
+
+  // 地市负荷:由 cityCapacity 实测容量 + 省级日内形态确定性分摊各地市负荷(地市负荷≈地市容量占比×省级形态)
+  var cityCap = md.cityCapacity.map(function(c){return {name:c.name.replace('市',''),cap:c.cap_wan,users:+c.users}});
+  var totCap = cityCap.reduce(function(a,c){return a+c.cap},0);
+  var pmax = Math.max.apply(null,pv), pmaxIdx = pv.indexOf(pmax);
+  /* 时点默认落在当前时刻(96 点 / 15 分钟),不是固定的峰值时点;
+     实时态下随墙钟自动前移,拖滑块转手动,回放停止后回到实时。 */
+  function nowIdx(){
+    var m=VPP_TIME.minuteOfDay();   /* 北京时间,与顶栏时钟同源 */
+    return Math.max(0, Math.min(times.length-1, Math.floor(m/15)));
+  }
+  var nowIdx0 = nowIdx();
+
+  // 分时电价时段/价格(公开分时电价政策:尖峰/高峰/平段/低谷,元/kWh)
+  function touAt(i){
+    var h=i*15/60;
+    if(h>=19&&h<21) return {seg:'尖峰',price:1.28};
+    if((h>=8&&h<11)||(h>=13&&h<19)||(h>=21&&h<22)) return {seg:'高峰',price:1.05};
+    if(h>=23||h<7) return {seg:'低谷',price:0.32};
+    return {seg:'平段',price:0.65};
+  }
+
+  // 各地市在指定时点的负荷 = 省级该点 × 地市容量占比(确定性)
+  var maxCap = Math.max.apply(null, cityCap.map(function(c){return c.cap}));
+  function cityLoadAt(tp){
+    return cityCap.map(function(c){
+      var share=c.cap/totCap;
+      return {name:c.name, value:+(pv[tp]*share).toFixed(1), cap:c.cap, users:c.users,
+              // 相对负荷强度 = 该市可调容量/最大地市容量 × 省级当前负荷率(占峰),差异化地市
+              rate:+((c.cap/maxCap)*(pv[tp]/pmax)*100).toFixed(1)};
+    });
+  }
+
+  var html = EXT.pageHead('区域负荷态势可视化',
+    '预测结果与地理信息结合，滚动生成负荷空间分布并标识风险区域',
+    '<span style="display:inline-flex;gap:8px;align-items:center">'
+    +'<span style="font-size:12px;color:var(--ink-2)">图层</span>'
+    +'<span class="seg" id="segLayer" style="display:inline-flex;gap:2px"><b class="on" data-l="load" style="cursor:pointer;padding:5px 11px;border-radius:7px;font-size:12px;background:rgba(56,189,248,.15);color:var(--cyan)">负荷分布</b><b data-l="rate" style="cursor:pointer;padding:5px 11px;border-radius:7px;font-size:12px;color:var(--ink-2)">负荷率</b><b data-l="carbon" style="cursor:pointer;padding:5px 11px;border-radius:7px;font-size:12px;color:var(--ink-2)">碳排强度</b><b data-l="price" style="cursor:pointer;padding:5px 11px;border-radius:7px;font-size:12px;color:var(--ink-2)">电价</b></span>'
+    +'</span>');
+
+  /* 画布:地图列 1.3fr、高 640px。外框(省界 +0.9°)宽高比≈0.99,画布比≈0.97,
+     两者接近,外框能基本铺满卡片,不会在左右或上下留出大片纯空白。      */
+  html += '<div style="display:grid;grid-template-columns:1.3fr 1fr;gap:16px;margin-bottom:16px">'
+    + EXT.card('浙江省负荷空间分布云图<span id="mapTitle" style="color:var(--ink-2);font-weight:400;margin-left:6px">负荷分布</span>','<div id="chMap" style="height:640px"></div>'
+      +'<div style="display:flex;align-items:center;gap:12px;padding-top:8px">'
+      +'<span style="font-size:11.5px;color:var(--ink-2)">时间点</span>'
+      +'<input type="range" id="tpSlider" min="0" max="95" value="'+nowIdx0+'" style="flex:1;accent-color:#38BDF8">'
+      +'<span id="tpLabel" style="font-family:var(--mono);font-size:13px;color:var(--cyan);width:48px">'+times[nowIdx0]+'</span>'
+      +'<span id="tpMode" style="font-size:10.5px;padding:2px 8px;border-radius:6px;background:rgba(52,211,153,.14);color:var(--mint);white-space:nowrap">实时</span>'
+      +'<button id="btnPlay" class="badge" style="cursor:pointer;padding:5px 12px;border-radius:7px;background:rgba(56,189,248,.14);color:var(--cyan);border:1px solid var(--bd)">▶ 滚动回放</button>'
+      +'</div>')
+    + '<div class="rcol">'
+      // 风险清单展平:11 个地市全列出,不套滚动条
+      + EXT.card('超阈值风险区域','<div id="riskList"></div>',{style:';margin-bottom:0'})
+      + EXT.card('防御性调度建议','<div id="adviceList"></div>',
+          {id:'adviceBody',style:';margin-bottom:0;flex:1;display:flex;flex-direction:column;min-height:0'})
+    + '</div></div>';
+
+  /* ── 防御性调度决策(可研 G3 总纲)──────────────────────────────
+     云图不只是看,它是防御性调度的输入:识别高波动区域 → 主智能体定策 → 资源池执行。 */
+  html += EXT.card('防御性调度决策',
+    '<div class="dfflow">'
+    +'<div class="dfcol"><div class="dfh">① 空间态势识别</div><div class="dfnote">云图按地理坐标连续渲染负荷/负荷率/碳排/电价四层，逐 15 分钟滚动，识别高波动与超阈值区域。</div></div>'
+    +'<div class="dfar">▶</div>'
+    +'<div class="dfcol"><div class="dfh">② 主智能体定策</div><div class="dfnote">主智能体按风险等级排序地市，结合分时电价档位与碳排强度，生成分级防御性调度建议。</div></div>'
+    +'<div class="dfar">▶</div>'
+    +'<div class="dfcol"><div class="dfh">③ 资源池执行</div><div class="dfnote">建议下发可调度资源池：高风险区削峰与储能反向填谷，中风险区预置移峰填谷并加密监视。</div></div>'
+    +'<div class="dfar">▶</div>'
+    +'<div class="dfcol"><div class="dfh">④ 滚动校正</div><div class="dfnote">下一时点云图刷新后重算风险等级，形成"预测—研判—调度—复核"闭环，支撑高波动场景下的防御性调度决策。</div></div>'
+    +'</div>');
+
+  root.innerHTML = html;
+
+  var geoReady = fetch('assets/zhejiang.geo.json').then(function(r){return r.json()});
+  var ecMap;
+  var curLayer='load', curTp=nowIdx0, playTimer=null, mode='live';
+
+  function layerData(tp,layer){
+    var arr=cityLoadAt(tp), tou=touAt(tp);
+    return arr.map(function(c){
+      var v = layer==='load'? c.value
+            : (layer==='rate'? c.rate
+            : (layer==='carbon'? +(c.value*md.meta.gridCarbonFactor).toFixed(1)
+            : +(c.value*tou.price).toFixed(1)));  // price:电费强度 万元/h = 万kW × 元/kWh
+      return {name:c.name, value:v, _load:c.value, _rate:c.rate, _cap:c.cap, _users:c.users, _tseg:tou.seg, _tprice:tou.price};
+    });
+  }
+  // 云图色带:低→高连续渐变(五档插值,深浅主题通用)
+  var LAYER_CFG={load:  {title:'负荷分布',  unit:'万kW',   color:['#1E3A8A','#2b7db5','#38BDF8','#7DD3FC','#FDE68A']},
+                 rate:  {title:'负荷率',    unit:'%',      color:['#0F766E','#2DD4BF','#86EFAC','#FDE68A','#FCA5A5']},
+                 carbon:{title:'碳排强度',  unit:'tCO₂/h', color:['#1E3A8A','#7DD3FC','#FDE68A','#FDBA74','#FCA5A5']},
+                 price: {title:'电价',      unit:'万元/h', color:['#312E81','#6D28D9','#9B8CFA','#C4B5FD','#FDE68A']}};
+
+  /* ── 负荷分布云图 ──────────────────────────────────────────────
+     两件事分开办,互不牵制:
+
+     ① 显示范围(相框)—— 注册进 ECharts 的地图里额外放一个透明矩形 region,
+        在省界外扩 PAD_DEG 度。geo 自动适配时会把它整体装进视口,于是海面
+        与邻省一并进入画面,而 zoom 保持 1、aspectScale 保持等距,不用再跟
+        视口裁剪互相较劲(heatmap 是画进 geo.getViewRect() 再贴上去的,
+        超出视口一律裁掉,这正是之前反复出现"云被截断"的原因)。
+
+     ② 云图数据范围 —— 只在浙江陆地范围内布格点。海面除了海岸线本身,
+        没有任何云图数据;陆地内是一整片连续场。
+
+     插值用带平滑因子的 Shepard 反距离加权:w = (d² + ε²)^-1.5。
+     ε 让权重在地市中心附近有界,不会在中心点出现尖峰"牛眼",
+     整片场因此是平滑过渡的,而不是 11 个亮斑硬拼在一起。            */
+  var PAD_DEG = 0.9;                               // 相框相对省界外扩的度数(≈90km)
+  var EPS     = 0.20;                              // 插值平滑因子(度),越大过渡越柔
+  var NX      = 120;                               // 相框横向格数,格距≈0.055°≈5km
+  var MAPNAME = 'zj-cloud';
+  var GRID=null, BBOX=null;                        // GRID:[{c:[lng,lat], w:[11 个城市权重]}]
+
+  function ptInRing(pt,ring){                      // 射线法
+    var x=pt[0],y=pt[1],inside=false;
+    for(var i=0,j=ring.length-1;i<ring.length;j=i++){
+      var xi=ring[i][0],yi=ring[i][1],xj=ring[j][0],yj=ring[j][1];
+      if(((yi>y)!==(yj>y)) && (x < (xj-xi)*(y-yi)/(yj-yi)+xi)) inside=!inside;
+    }
+    return inside;
+  }
+  function ptInFeature(pt,geom){
+    var polys = geom.type==='Polygon' ? [geom.coordinates] : geom.coordinates;
+    for(var p=0;p<polys.length;p++){
+      var rings=polys[p];
+      if(ptInRing(pt,rings[0])){                   // 落在外环内
+        var hole=false;
+        for(var h=1;h<rings.length;h++) if(ptInRing(pt,rings[h])) {hole=true;break;}
+        if(!hole) return true;
+      }
+    }
+    return false;
+  }
+  function bboxOf(geo){
+    var a=1e9,b=-1e9,c=1e9,d=-1e9;
+    geo.features.forEach(function(f){
+      var polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+      polys.forEach(function(rings){ rings[0].forEach(function(p){
+        if(p[0]<a)a=p[0]; if(p[0]>b)b=p[0]; if(p[1]<c)c=p[1]; if(p[1]>d)d=p[1];
+      });});
+    });
+    return [a,b,c,d];
+  }
+  // 透明外框:只用来把 geo 的自适配范围撑到海面上,本身不显示
+  function frameFeature(bb){
+    var x0=bb[0]-PAD_DEG, x1=bb[1]+PAD_DEG, y0=bb[2]-PAD_DEG, y1=bb[3]+PAD_DEG;
+    return {type:'Feature', properties:{name:'__frame'},
+      geometry:{type:'Polygon', coordinates:[[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]]]}};
+  }
+
+  /* 格点按相框铺网,但只保留落在浙江陆地内的 —— 海面无数据。
+     每个地市先算外接矩形做粗筛,省掉绝大部分逐环射线法;
+     再把每个边界顶点所在的格子补进来,舟山外围小岛这类小于一格的陆块
+     才不会整块漏掉。权重只跟几何位置有关,与时间无关,整页只算一次。   */
+  function buildGrid(geo,bb,centers){
+    var x0=bb[0]-PAD_DEG, x1=bb[1]+PAD_DEG, y0=bb[2]-PAD_DEG, y1=bb[3]+PAD_DEG;
+    var NY=Math.round(NX*(y1-y0)/(x1-x0));
+    var dx=(x1-x0)/NX, dy=(y1-y0)/NY;
+    var fb=geo.features.map(function(f){
+      var a=1e9,b=-1e9,c=1e9,d=-1e9;
+      var polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+      polys.forEach(function(rings){ rings[0].forEach(function(p){
+        if(p[0]<a)a=p[0]; if(p[0]>b)b=p[0]; if(p[1]<c)c=p[1]; if(p[1]>d)d=p[1];
+      });});
+      return [a,b,c,d];
+    });
+    var land=[];                                   // land[i][j] = 是否陆地
+    for(var i=0;i<=NX;i++){
+      land[i]=[];
+      for(var j=0;j<=NY;j++){
+        var pt=[x0+i*dx, y0+j*dy], on=false;
+        for(var k=0;k<geo.features.length;k++){
+          var B=fb[k];
+          if(pt[0]<B[0]||pt[0]>B[1]||pt[1]<B[2]||pt[1]>B[3]) continue;
+          if(ptInFeature(pt,geo.features[k].geometry)){on=true;break;}
+        }
+        land[i][j]=on;
+      }
+    }
+    geo.features.forEach(function(f){              // 小于一格的陆块:按边界顶点补种
+      var polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+      polys.forEach(function(rings){ rings.forEach(function(ring){ ring.forEach(function(p){
+        var gi=Math.round((p[0]-x0)/dx), gj=Math.round((p[1]-y0)/dy);
+        if(gi>=0&&gi<=NX&&gj>=0&&gj<=NY) land[gi][gj]=true;
+      });});});
+    });
+    var e2=EPS*EPS, out=[];
+    for(i=0;i<=NX;i++) for(var j2=0;j2<=NY;j2++){
+      if(!land[i][j2]) continue;
+      var p2=[x0+i*dx, y0+j2*dy], w=[], sum=0;
+      for(var m=0;m<centers.length;m++){
+        var ddx=p2[0]-centers[m].c[0], ddy=p2[1]-centers[m].c[1];
+        var v=Math.pow(ddx*ddx+ddy*ddy+e2, -1.5);  // Shepard 平滑反距离加权
+        w.push(v); sum+=v;
+      }
+      for(var q=0;q<w.length;q++) w[q]/=sum;
+      out.push({c:p2,w:w});
+    }
+    return out;
+  }
+
+  /* 云图标注取色:两个主题都用深字压白边,深色主题下白边更厚以便从深色场里跳出来,
+     浅色主题下字再压深一档。取值刻意避开 theme-persist.js 的 TOKENS 表,
+     免得被就地换成弱化的轴文字色。                                        */
+  function labelStyle(){
+    var isL=!!(document.body&&document.body.classList.contains('light'));
+    return isL ? {color:'#0A1626',border:'rgba(255,255,255,.78)',width:2,  dot:'#334155',edge:'rgba(15,34,56,.55)'}
+               : {color:'#0F2238',border:'rgba(255,255,255,.92)',width:3.2,dot:'#C8D6EA',edge:'rgba(200,214,234,.55)'};
+  }
+
+  function drawMap(){
+    var d=layerData(curTp,curLayer), cfg=LAYER_CFG[curLayer], lbl=labelStyle();
+    var vals=d.map(function(x){return x.value});
+    var byName={}; d.forEach(function(x){byName[x.name]=x;});
+    // 云图格点值 = 各地市值的反距离加权
+    var field=(GRID||[]).map(function(g){
+      var v=0; for(var i=0;i<CENTERS.length;i++) v+=g.w[i]*(byName[CENTERS[i].name]||{value:0}).value;
+      return [g.c[0],g.c[1],+v.toFixed(2)];
+    });
+    var fv=field.map(function(x){return x[2];});
+    var lo=fv.length?Math.min.apply(null,fv):0, hi=fv.length?Math.max.apply(null,fv):1;
+    ecMap.setOption({backgroundColor:'transparent',
+      tooltip:{trigger:'item',backgroundColor:base.tooltip.backgroundColor,borderColor:base.tooltip.borderColor,
+        textStyle:base.tooltip.textStyle,
+        formatter:function(p){
+          var x=p.data&&p.data.rec; if(!x) return p.name||'';
+          var s='<b>'+x.name+'</b><br/>负荷 '+x._load+' 万kW<br/>负荷率 '+x._rate+'%<br/>可调容量 '+x._cap+' 万kW';
+          if(curLayer==='price') s+='<br/>电价档 '+x._tseg+' '+x._tprice+' 元/kWh<br/>电费强度 '+(x._load*x._tprice).toFixed(1)+' 万元/h';
+          return s;
+        }},
+      /* aspectScale 取省域中心纬度 29.16° 的余弦 0.8734 —— 等经纬矩形下
+         1° 经度的地面距离恰为 1° 纬度的 cos(纬度) 倍,取这个值东西向与南北向
+         才是同一个 km/px 比例尺,即"东西距离与南北距离 1:1"展示。
+
+         zoom 不写(取 1,不缩放),视口只留 1% 安全边;视野大小完全交给注册地图
+         里那圈透明外框,想看更远只改 PAD_DEG。
+
+         areaColor 透明 + z:3:geo 默认 z=0 会被 z=2 的 heatmap 盖住,
+         这里抬到云图之上、只留边框 —— 浙江陆地轮廓压在云图上方,
+         海面因为没有云图数据,就只剩这一条海岸线。                    */
+      geo:{map:MAPNAME,roam:false,silent:true,aspectScale:0.8734,z:3,
+        left:'1%',right:'1%',top:'1%',bottom:'1%',
+        itemStyle:{areaColor:'transparent',borderColor:lbl.edge,borderWidth:1.4},
+        regions:[{name:'__frame',itemStyle:{areaColor:'transparent',borderColor:'transparent',borderWidth:0}}],
+        emphasis:{disabled:true}},
+      // 高/低筛选条挪到左下角,右侧整条边让给显示区,相框才能左右对称铺满画布
+      visualMap:{min:lo,max:hi,left:12,bottom:16,text:['高','低'],
+        textStyle:{color:base._AT,fontSize:10},calculable:true,
+        inRange:{color:cfg.color},seriesIndex:0},
+      series:[
+        // 点半径/模糊半径按格点在画布上的实际间距(约 5 px)取:场连续平滑,
+        // 且沿海岸线只向外晕开很窄一圈,海面不会糊出成片的云
+        {type:'heatmap',coordinateSystem:'geo',data:field,pointSize:7,blurSize:8,minOpacity:.15,maxOpacity:.95},
+        {type:'scatter',coordinateSystem:'geo',symbolSize:6,z:6,
+         data:d.map(function(x){
+           var ct=CENTERS.filter(function(c){return c.name===x.name;})[0];
+           return {name:x.name,value:[ct.c[0],ct.c[1],x.value],rec:x};
+         }),
+         itemStyle:{color:lbl.dot,opacity:.8},
+         // 标注压在连续色场上,深字 + 白色描边光晕,深浅主题都读得清
+         label:{show:true,position:'top',color:lbl.color,fontSize:11,fontWeight:600,
+           textBorderColor:lbl.border,textBorderWidth:lbl.width,
+           formatter:function(p){return p.name+' '+p.data.rec.value;}}}
+      ]},true);
+    document.getElementById('mapTitle').textContent = curLayer==='price' ? (cfg.title+'（'+touAt(curTp).seg+' '+touAt(curTp).price+' 元/kWh）') : cfg.title;
+  }
+
+  function updateRisk(){
+    var d=cityLoadAt(curTp).slice().sort(function(a,b){return b.rate-a.rate});
+    var rl='',al='';
+    var high=d.filter(function(x){return x.rate>65}), mid=d.filter(function(x){return x.rate>45&&x.rate<=65});
+    d.forEach(function(x){                       // 11 个地市全列出,不截断不滚动
+      var lv=x.rate>65?['高',EXT.C.rose]:(x.rate>45?['中',EXT.C.amber]:['低',EXT.C.teal]);
+      rl+='<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--bd-2)">'
+        +'<span style="width:36px;color:var(--ink);font-size:12.5px">'+x.name+'</span>'
+        +'<span class="badge" style="font-size:10px;padding:1px 6px;border-radius:5px;background:'+lv[1]+'22;color:'+lv[1]+'">'+lv[0]+'</span>'
+        +'<span style="flex:1;height:7px;border-radius:4px;background:rgba(140,170,225,.08);overflow:hidden"><i style="display:block;height:100%;width:'+Math.min(100,x.rate)+'%;background:'+lv[1]+'"></i></span>'
+        +'<span style="font-family:var(--mono);font-size:11.5px;color:var(--ink)">'+x.rate+'%</span></div>';
+    });
+    document.getElementById('riskList').innerHTML=rl;
+    if(high.length){al+='<div style="padding:9px 11px;border-radius:8px;background:rgba(244,120,155,.08);border-left:3px solid '+EXT.C.rose+';margin-bottom:8px;font-size:11.5px;line-height:1.6;color:var(--ink-2)"><b style="color:'+EXT.C.rose+'">高风险 '+high.map(function(x){return x.name}).join('、')+'</b>:即时启动需求响应削峰,调用储能反向填谷,工业可调让路</div>';}
+    if(mid.length){al+='<div style="padding:9px 11px;border-radius:8px;background:rgba(246,184,60,.07);border-left:3px solid '+EXT.C.amber+';margin-bottom:8px;font-size:11.5px;line-height:1.6;color:var(--ink-2)"><b style="color:'+EXT.C.amber+'">中风险 '+mid.map(function(x){return x.name}).join('、')+'</b>:预置移峰填谷策略,加密监视</div>';}
+    al+='<div style="padding:9px 11px;border-radius:8px;background:rgba(45,212,191,.06);border-left:3px solid '+EXT.C.teal+';font-size:11.5px;line-height:1.6;color:var(--ink-2)">其余地市负荷率正常,常规监视</div>';
+    document.getElementById('adviceList').innerHTML=al;
+  }
+
+  function refresh(){document.getElementById('tpLabel').textContent=times[curTp];drawMap();updateRisk();}
+
+  var CENTERS=[];
+  geoReady.then(function(geo){
+    // 归一去"市"确保与 MD 城市名一致
+    geo.features.forEach(function(f){if(f.properties&&f.properties.name)f.properties.name=f.properties.name.replace('市','')});
+    BBOX=bboxOf(geo);
+    // 注册的地图 = 11 个地市 + 一圈透明外框,geo 自适配时连外框一起装进视口
+    echarts.registerMap(MAPNAME,{type:'FeatureCollection',
+      features:[frameFeature(BBOX)].concat(geo.features)});
+    CENTERS=geo.features.map(function(f){return {name:f.properties.name,c:f.properties.centroid};})
+                        .filter(function(x){return x.c;});
+    GRID=buildGrid(geo,BBOX,CENTERS);
+    ecMap=echarts.init(document.getElementById('chMap'));
+    refresh();
+  });
+  updateRisk();
+
+  var MODE_STYLE={live:['实时','rgba(52,211,153,.14)','var(--mint)'],
+                  play:['回放','rgba(56,189,248,.14)','var(--cyan)'],
+                  hand:['手动','rgba(140,170,225,.12)','var(--ink-3)']};
+  function setMode(m){
+    mode=m; var t=MODE_STYLE[m], el=document.getElementById('tpMode');
+    el.textContent=t[0]; el.style.background=t[1]; el.style.color=t[2];
+  }
+  function gotoTp(i){ curTp=i; document.getElementById('tpSlider').value=i; refresh(); }
+  // 每 30 秒对表:仍在实时态且跨过 15 分钟颗粒度时,时点自动前移
+  setInterval(function(){ if(mode!=='live') return; var i=nowIdx(); if(i!==curTp) gotoTp(i); },30000);
+
+  document.getElementById('tpSlider').addEventListener('input',function(){setMode('hand');curTp=+this.value;refresh();});
+  document.getElementById('segLayer').addEventListener('click',function(e){
+    var b=e.target.closest('b');if(!b)return;
+    [].forEach.call(this.querySelectorAll('b'),function(x){x.classList.remove('on');x.style.background='';x.style.color='var(--ink-2)'});
+    b.classList.add('on');b.style.background='rgba(56,189,248,.15)';b.style.color='var(--cyan)';
+    curLayer=b.getAttribute('data-l');if(ecMap)drawMap();
+  });
+  document.getElementById('btnPlay').addEventListener('click',function(){
+    var btn=this;
+    if(playTimer){                        // 停止回放 → 跳回当前时刻并恢复实时跟随
+      clearInterval(playTimer);playTimer=null;btn.textContent='▶ 滚动回放';
+      setMode('live'); gotoTp(nowIdx()); return;
+    }
+    btn.textContent='⏸ 暂停'; setMode('play');
+    playTimer=setInterval(function(){curTp=(curTp+2)%96;document.getElementById('tpSlider').value=curTp;refresh();},280);
+  });
+
+  window.addEventListener('resize',function(){if(ecMap)ecMap.resize();});
+  // 切主题后重取轴/提示色并重绘,云图标注按新主题换深浅
+  window.addEventListener('vpp:themechange',function(){ base=EXT.echartsBase(); if(ecMap)drawMap(); });
+});
+</script>
+</body>
+</html>

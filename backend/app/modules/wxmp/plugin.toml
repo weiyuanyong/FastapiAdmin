@@ -1,0 +1,9 @@
+# 自媒体管理（微信公众号运营）模块
+# 见 docs/PLUGIN_ARCHITECTURE.md
+
+name = "wxmp"
+title = "自媒体管理"
+version = "1.0.0"
+description = "微信公众号运营：素材库、AI 内容创作、草稿箱同步"
+optional = true
+tags = ["wechat", "mp", "media", "ai"]

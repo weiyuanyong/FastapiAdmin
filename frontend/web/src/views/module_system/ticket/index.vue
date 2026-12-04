@@ -1,59 +1,55 @@
 <template>
   <div class="fa-full-height">
-    <FaTablePage
-      v-model:show-search-bar="showSearchBar"
-      :loading="loading"
-      layout="search,refresh"
-      @refresh="fetchData"
-    >
-      <template #search>
-        <FaSearchBar
-          v-show="showSearchBar"
-          v-model="searchForm"
-          :items="ticketSearchItems"
-          :is-expand="false"
-          :show-expand="true"
-          :show-reset="true"
-          :show-search="true"
-          :disabled-search="false"
-          include-audit
-          :audit-item-options="{ showCreatedBy: false, showUpdatedBy: false }"
-          :default-expanded="false"
-          @search="handleSearchBarSearch"
-          @reset="onResetSearch"
-        />
-      </template>
+    <FaSearchBar
+      v-show="showSearchBar"
+      v-model="searchForm"
+      :items="ticketSearchItems"
+      :is-expand="false"
+      :show-expand="true"
+      :show-reset="true"
+      :show-search="true"
+      :disabled-search="false"
+      :default-expanded="false"
+      include-audit
+      @search="handleSearchBarSearch"
+      @reset="onResetSearch"
+    />
 
-      <template #header-left>
-        <ElButton
-          v-hasPerm="['module_system:ticket:create']"
-          type="primary"
-          @click="handleOpenDialog('create')"
-        >
-          <ElIcon><FaSvgIcon icon="ri:add-line" /></ElIcon>
-          提交工单
-        </ElButton>
-        <ElButton
-          v-hasPerm="['module_system:ticket:delete']"
-          v-if="selectedIds.length"
-          type="danger"
-          :loading="batchDeleting"
-          @click="handleBatchDelete"
-        >
-          <ElIcon><FaSvgIcon icon="ri:delete-bin-4-line" /></ElIcon>
-          批量删除
-        </ElButton>
-      </template>
+    <ElCard class="fa-table-card" :style="{ 'margin-top': showSearchBar ? '12px' : '0' }">
+      <FaTableHeader
+        v-model:columns="columnChecks"
+        v-model:showSearchBar="showSearchBar"
+        :loading="loading"
+        layout="search,refresh"
+        @refresh="fetchData"
+      >
+        <template #left>
+          <ElButton
+            v-hasPerm="['module_system:ticket:create']"
+            type="primary"
+            @click="handleOpenDialog('create')"
+          >
+            <ElIcon><FaSvgIcon icon="ri:add-line" /></ElIcon>
+            提交工单
+          </ElButton>
+          <ElButton
+            v-hasPerm="['module_system:ticket:delete']"
+            v-if="selectedIds.length"
+            type="danger"
+            :loading="batchDeleting"
+            @click="handleBatchDelete"
+          >
+            <ElIcon><FaSvgIcon icon="ri:delete-bin-4-line" /></ElIcon>
+            批量删除
+          </ElButton>
+        </template>
+      </FaTableHeader>
 
       <FaCardGrid
         :items="data"
         :pagination="{ current: pageNo, size: pageSize, total }"
         :loading="loading"
-        :xl="6"
-        :lg="6"
-        :md="8"
-        :sm="12"
-        :xs="24"
+        :lg="4"
         empty-text="暂无工单"
         @pagination:size-change="onPageSizeChange"
         @pagination:current-change="onPageCurrentChange"
@@ -83,25 +79,19 @@
               <FaSvgIcon :icon="typeIcon(item.ticket_type!)" />
             </span>
             <span class="flex-1 truncate text-sm font-semibold">{{ item.title }}</span>
-            <FaStatusTag
+            <ElTag
               size="small"
               :type="statusTagType(String(item.status))"
               effect="dark"
               class="shrink-0"
-              :label="statusLabel(item.status ?? 0)"
-            />
+            >
+              {{ statusLabel(item.status ?? 0) }}
+            </ElTag>
           </div>
         </template>
 
         <template #default="{ item }">
-          <div
-            class="flex flex-col cursor-pointer"
-            role="button"
-            tabindex="0"
-            @click="handleOpenDialog('detail', item.id!)"
-            @keydown.enter.prevent="handleOpenDialog('detail', item.id!)"
-            @keydown.space.prevent="handleOpenDialog('detail', item.id!)"
-          >
+          <div class="flex flex-col cursor-pointer" @click="handleOpenDialog('detail', item.id!)">
             <div
               class="flex items-center gap-1.5 text-xs"
               style="color: var(--el-text-color-secondary)"
@@ -120,58 +110,57 @@
                 <FaSvgIcon icon="ri:user-add-line" class="shrink-0" />
                 <span>{{ item.assigned_by?.name ?? "未分配" }}</span>
               </div>
-              <FaStatusTag
-                size="small"
-                effect="light"
-                :type="typeTag(item.ticket_type!)"
-                :label="typeLabel(item.ticket_type!)"
-              />
+              <ElTag size="small" effect="light" :type="typeTag(item.ticket_type!)">
+                {{ typeLabel(item.ticket_type!) }}
+              </ElTag>
             </div>
           </div>
         </template>
 
         <template #footer="{ item }">
-          <div class="fa-card-actions" @click.stop>
-            <ElTooltip v-if="item.status! < 3" content="处理" placement="top">
+          <ElRow :gutter="6" @click.stop>
+            <ElCol :span="8">
               <ElButton
+                v-if="item.status! < 3"
                 v-hasPerm="['module_system:ticket:update']"
-                link
-                type="primary"
                 size="small"
-                aria-label="处理"
+                plain
+                type="primary"
+                class="w-full"
                 @click="handleOpenDialog('update', item.id!)"
               >
-                <FaSvgIcon icon="ri:edit-2-line" />
+                处理
               </ElButton>
-            </ElTooltip>
-            <ElTooltip v-if="item.status! < 3" content="关闭" placement="top">
+            </ElCol>
+            <ElCol :span="8">
               <ElButton
+                v-if="item.status! < 3"
                 v-hasPerm="['module_system:ticket:update']"
-                link
-                type="warning"
                 size="small"
-                aria-label="关闭"
+                plain
+                type="warning"
+                class="w-full"
                 @click="closeTicket(item.id!)"
               >
-                <FaSvgIcon icon="ri:close-circle-line" />
+                关闭
               </ElButton>
-            </ElTooltip>
-            <ElTooltip content="删除" placement="top">
+            </ElCol>
+            <ElCol :span="8">
               <ElButton
                 v-hasPerm="['module_system:ticket:delete']"
-                link
-                type="danger"
                 size="small"
-                aria-label="删除"
+                plain
+                type="danger"
+                class="w-full"
                 @click="deleteTicketRow(item.id!, item.title ?? '')"
               >
-                <FaSvgIcon icon="ri:delete-bin-4-line" />
+                删除
               </ElButton>
-            </ElTooltip>
-          </div>
+            </ElCol>
+          </ElRow>
         </template>
       </FaCardGrid>
-    </FaTablePage>
+    </ElCard>
 
     <FaDialog
       v-model="dialogVisible.visible"
@@ -186,7 +175,7 @@
       size="xl"
     >
       <template v-if="dialogVisible.type === 'detail'">
-        <div>
+        <ElScrollbar max-height="65vh">
           <FaDescriptions
             :column="4"
             :data="detailFormData"
@@ -207,8 +196,7 @@
             </template>
             <template #ticket_content>
               <ElScrollbar
-                max-height="min(140px, 20vh)"
-                class="box-border min-h-30 bg-(--el-bg-color) border border-(--el-border-color-lighter) rounded-[calc(var(--custom-radius)/3+2px)]"
+                class="box-border min-h-30 max-h-[min(360px,45vh)] bg-(--el-bg-color) border border-(--el-border-color-lighter) rounded-[calc(var(--custom-radius)/3+2px)]"
                 view-class="p-3"
               >
                 <template v-if="detailHasRenderableContent">
@@ -220,8 +208,7 @@
             <template #reply_content>
               <ElScrollbar
                 v-if="detailFormData.reply"
-                max-height="min(140px, 20vh)"
-                class="box-border min-h-30 bg-(--el-bg-color) border border-(--el-border-color-lighter) rounded-[calc(var(--custom-radius)/3+2px)]"
+                class="box-border min-h-30h-[min(360px,45vh)] bg-(--el-bg-color) border border-(--el-border-color-lighter) rounded-[calc(var(--custom-radius)/3+2px)]"
                 view-class="p-3"
               >
                 <div v-html="sanitizedReply" />
@@ -240,9 +227,9 @@
             </span>
           </ElDivider>
           <div class="flex flex-col gap-3">
-            <ElScrollbar max-height="min(180px, 24vh)" class="px-1">
+            <ElScrollbar class="px-1">
               <div v-if="commentsLoading" class="py-3">
-                <FaSkeleton :rows="2" animated />
+                <ElSkeleton :rows="2" animated />
               </div>
               <template v-else-if="comments.length">
                 <div
@@ -297,7 +284,7 @@
               </ElButton>
             </div>
           </div>
-        </div>
+        </ElScrollbar>
       </template>
       <template v-else>
         <FaForm
@@ -354,16 +341,13 @@
         </FaForm>
 
         <!-- 处理工单：展示工单信息 + 回复处理 -->
-        <div v-else class="flex flex-col">
+        <ElScrollbar v-else max-height="75vh" class="flex flex-col">
           <!-- 工单信息区 -->
           <div class="flex flex-col gap-3 py-1">
             <div class="flex gap-2.5 items-center">
-              <FaStatusTag
-                :type="typeTag(formData.ticket_type!)"
-                size="small"
-                effect="plain"
-                :label="typeLabel(formData.ticket_type!)"
-              />
+              <ElTag :type="typeTag(formData.ticket_type!)" size="small" effect="plain">
+                {{ typeLabel(formData.ticket_type!) }}
+              </ElTag>
               <span class="text-base font-semibold text-(--el-text-color-primary)">{{
                 formData.title
               }}</span>
@@ -398,7 +382,7 @@
               />
             </div>
           </div>
-        </div>
+        </ElScrollbar>
       </template>
     </FaDialog>
   </div>
@@ -419,6 +403,7 @@ import type { ColumnOption } from "@/types/component";
 import type { SearchFormItem } from "@/components/forms/fa-search-bar/index.vue";
 import type { FormItem } from "@/components/forms/fa-form/index.vue";
 import {
+  ElTag,
   ElButton,
   ElCard,
   ElRow,
@@ -427,10 +412,10 @@ import {
   ElOption,
   ElRadioGroup,
   ElRadio,
+  ElScrollbar,
   ElDivider,
   ElInput,
   ElMessageBox,
-  ElScrollbar,
 } from "element-plus";
 import DOMPurify from "dompurify";
 import FaForm from "@/components/forms/fa-form/index.vue";
@@ -452,8 +437,6 @@ type TicketSearchForm = {
   created_id?: number;
   updated_id?: number;
   assigned_id?: number;
-  created_time?: string[];
-  updated_time?: string[];
 };
 
 const searchForm = ref<TicketSearchForm>({
@@ -515,8 +498,6 @@ const ticketSearchItems = computed<SearchFormItem[]>(() => [
     label: "处理人",
     key: "assigned_id",
     type: "input",
-    placeholder: "请输入处理人",
-    clearable: true,
     span: 6,
   },
 ]);
@@ -590,8 +571,6 @@ async function onResetSearch() {
     created_id: undefined,
     updated_id: undefined,
     assigned_id: undefined,
-    created_time: undefined,
-    updated_time: undefined,
   };
   pageNo.value = 1;
   await fetchData();
@@ -673,8 +652,8 @@ const ticketDetailItems: import("@/components/display/fa-descriptions/index.vue"
     { label: "状态", prop: "status", slot: "status" },
     { label: "处理人", prop: "assigned_by.name" },
     { label: "描述", prop: "description", span: 4 },
-    { label: "详细内容", prop: "ticket_content", slot: "ticket_content", span: 2 },
-    { label: "回复内容", prop: "reply", slot: "reply_content", span: 2 },
+    { label: "详细内容", prop: "ticket_content", slot: "ticket_content", span: 4 },
+    { label: "回复内容", prop: "reply", slot: "reply_content", span: 4 },
     { label: "创建人", prop: "created_by.name" },
     { label: "更新人", prop: "updated_by.name" },
     { label: "创建时间", prop: "created_time" },
@@ -796,7 +775,7 @@ const ticketDialogFormItems = computed<FormItem[]>(() => [
     label: "工单标题",
     key: "title",
     type: "input",
-    span: 12,
+    span: 24,
     props: { placeholder: "请输入工单标题", maxlength: 200 },
   },
   {
@@ -813,7 +792,7 @@ const ticketDialogFormItems = computed<FormItem[]>(() => [
     span: 12,
     placeholder: "",
   },
-  { key: "status", label: "状态", type: "radiogroup", span: 12 },
+  { key: "status", label: "状态", type: "radiogroup", span: 24 },
   {
     label: "详细描述",
     key: "ticket_content",

@@ -210,12 +210,14 @@
     },
     "menuTitle": {
       "home": "Home",
-      "dashboard": "Monitoring",
+      "dashboard": "Dashboard",
       "system": "System",
+      "monitor": "Monitor",
       "api": "API",
       "generator": "Generator",
       "ai": "AI",
       "task": "Task",
+      "ops": "Ops",
       "menu": "Menu",
       "dict": "Dictionary",
       "params": "Parameters",
@@ -236,6 +238,8 @@
       "node": "Nodes",
       "transfer": "Transfers",
       "workflow": "Workflows",
+      "ssh": "SSH",
+      "sql": "SQL Console",
       "profile": "Profile"
     },
     "success": "Success",
@@ -246,10 +250,6 @@
     "female": "Female",
     "draft": "Draft",
     "published": "Published",
-    "archived": "Archived",
-    "loadFailed": "Failed to load",
-    "retry": "Retry",
-    "noData": "No data",
     "rolledBack": "Rolled back",
     "unknown": "Unknown",
     "dataScopeAll": "All data",
@@ -301,6 +301,31 @@
     "noOutputHint": "(Double-click a host, or select one and click Open terminal)",
     "cmdPlaceholder": "Type a command and press Enter (↑/↓ history)",
     "commonCommands": "Common commands",
+    "db": {
+      "databaseConnections": "Database connections",
+      "noConnection": "No connections",
+      "noConnectionDesc": "Add a database connection",
+      "dbTables": "Databases / Tables",
+      "selectConnectionFirst": "Select a connection first",
+      "schemaLabel": "Database / schema",
+      "tablesLabel": "Tables",
+      "selectDbHint": "Select a database to load tables (click a table to fill the query)",
+      "sqlConsole": "SQL console",
+      "noConnectionSelected": "No connection selected",
+      "allowWrite": "Allow writes",
+      "history": "History",
+      "execute": "Run",
+      "clear": "Clear",
+      "sqlPlaceholder": "select * from ... (read-only is validated; enable Allow writes for writes)",
+      "ctrlEnter": "Ctrl + Enter to run",
+      "readOnlyQuery": "Read-only query",
+      "writeOperation": "Write operation",
+      "masked": "Masked",
+      "truncatedRows": "Truncated to 200 rows",
+      "exportCsv": "Export CSV",
+      "noResult": "Run SQL to see results",
+      "lastRun": "Last run"
+    },
     "params": {
       "groupTitle": "Parameter groups",
       "brand": "Branding",
@@ -378,9 +403,7 @@
       "presetZhipu": "Zhipu GLM",
       "presetOllama": "Ollama (local)"
     },
-    "switchLanguage": "Switch language",
-    "enable": "Enable",
-    "disable": "Disable"
+    "switchLanguage": "Switch language"
   },
   "search": {
     "placeholder": "Search page",
@@ -585,6 +608,11 @@
     "scrollLeft": "Scroll tabs left",
     "scrollRight": "Scroll tabs right",
     "menuMore": "Tab menu",
+    "bookmarkAdd": "Add to workplace favorites",
+    "bookmarkRemove": "Remove from favorites",
+    "bookmarkAdded": "Added to favorites",
+    "bookmarkRemoved": "Removed from favorites",
+    "bookmarkFail": "Favorite action failed",
     "refreshCacheDone": "Cache refreshed and page reloaded",
     "refreshCacheFail": "Failed to refresh cache",
     "btn": {
@@ -817,7 +845,7 @@
       "title": "Home"
     },
     "workplace": {
-      "title": "Server Monitor"
+      "title": "Workbench"
     },
     "fachat": {
       "title": "Fachat"
@@ -826,13 +854,12 @@
       "title": "Release notes"
     },
     "dashboard": {
-      "title": "Monitoring",
-      "workplace": "Server Monitor",
-      "analysis": "Online Users",
+      "title": "Dashboard",
+      "workplace": "Workplace",
+      "analysis": "Analysis",
       "visualization": "3D Visualization",
       "pricing": "Pricing",
-      "tutorial": "User manual",
-      "cache": "Cache Monitor"
+      "tutorial": "User manual"
     },
     "article": {
       "title": "Article",

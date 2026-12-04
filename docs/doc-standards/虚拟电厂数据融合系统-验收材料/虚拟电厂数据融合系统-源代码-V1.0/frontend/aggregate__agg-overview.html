@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>聚合总览 · 异构资源聚合 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{text-align:left;color:var(--ink-3);font-weight:600;padding:9px 12px;border-bottom:1px solid var(--bd);font-size:11.5px;letter-spacing:.02em}
+.tbl td{padding:9px 12px;border-bottom:1px solid var(--bd-2);color:var(--ink-2)}
+.tbl td b{color:var(--ink);font-family:var(--mono);font-weight:600}
+.tbl tr:hover td{background:rgba(56,189,248,.05)}
+.tbl .num{text-align:right;font-family:var(--mono)}
+.rdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:middle}
+.sumbox{padding:14px 16px;border-radius:11px;background:var(--sunken);border:1px solid var(--bd-2)}
+.sumbox .st{font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:2px}
+.sumbox .sp{font-size:10.5px;color:var(--ink-3);margin-bottom:11px}
+.sumrow{display:flex;align-items:baseline;gap:10px;padding:5px 0;border-top:1px solid var(--bd-2)}
+.sumrow .sk{font-size:11.5px;color:var(--ink-2)}
+.sumrow .sv{margin-left:auto;font-size:15px;font-weight:700;font-family:var(--mono)}
+.sumrow .su{font-size:10.5px;color:var(--ink-3);font-weight:400;margin-left:3px}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'agg-overview',crumb:['异构资源聚合','聚合总览']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+/* 数据现存于 zhejiang_vpp_data_extend(编造数据独立库),经 /api/ext/resource-feature 读取;
+   取不到时回落到本文件内的常量,页面照常渲染。 */
+function _extFetch(path, tries, wait){
+  tries=(tries==null)?2:tries; wait=(wait==null)?400:wait;
+  var base=(window.VPP_API_BASE!=null)?window.VPP_API_BASE
+    :(location.pathname.match(/^\/(vpp[\w-]*)\//)?('/'+location.pathname.split('/')[1]):'');
+  return fetch(base+path).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    ['catch'](function(e){
+      if(tries<=0) return null;
+      return new Promise(function(res){setTimeout(res,wait);}).then(function(){return _extFetch(path,tries-1,wait*2);});
+    });
+}
+Promise.all([MDReady, _extFetch('/api/ext/resource-feature')]).then(function(_a){
+  var md=_a[0], _D=_a[1];
+  var root = document.getElementById('root');
+  // 平台返回的户数/容量字段为字符串,统一转数值(否则求和会字符串拼接)
+  var res = md.resources.filter(function(r){return r.name!=='未分类';})
+    .map(function(r){return {name:r.name,users:+r.users,cap_wan:+r.cap_wan};});
+  var totalWan = md.meta.adjustableWan;
+
+  // 资源三特征分析(依据资源物理特性,可解释):调节速率(秒级响应能力 0-100)、调节规模(容量占比)、碳排特性(低碳=高分)
+  // 规则:光伏出力波动大调节速率中、碳排最优;储能秒级响应速率最高、低碳;工业规模大速率中;中央空调速率快;充电桩速率快。
+  var FEAT = (_D && _D.feat && Object.keys(_D.feat).length) ? _D.feat : {
+    '分布式光伏':   {rate:62, carbon:98, cluster:'新能源出力集群'},
+    '工业可调负荷': {rate:55, carbon:45, cluster:'工业负荷集群'},
+    '储能':         {rate:96, carbon:88, cluster:'储能调节集群'},
+    '中央空调':     {rate:82, carbon:60, cluster:'温控负荷集群'},
+    '充电桩':       {rate:88, carbon:75, cluster:'交通负荷集群'}
+  };
+  var html = EXT.pageHead('聚合总览',
+    '差异化资源按调节速率、调节规模、碳排特性聚成集群，汇为可统一调度虚拟机组');
+
+  // 虚拟机组名册(全站统一,与 p08 同源)
+  var VU = EXT.virtualUnits(md);
+
+  // 秒级响应机组总揽:储能+中央空调+充电桩(调节速率≥80 视为秒级响应能力机组)
+  var secClass = res.filter(function(r){return FEAT[r.name].rate>=80;});
+  var secWan = secClass.reduce(function(a,r){return a+r.cap_wan;},0);
+  var secUsers = secClass.reduce(function(a,r){return a+r.users;},0);
+  var clusters = {}; res.forEach(function(r){clusters[FEAT[r.name].cluster]=1;});
+
+  html += EXT.kpiRow([
+    {label:'可聚合资源总量',value:totalWan,unit:'万kW',color:EXT.C.cyan,sub:'全省去重口径'},
+    {label:'资源集群数',value:Object.keys(clusters).length,unit:'个',color:EXT.C.teal,sub:'按调节速率/规模/碳排三特征聚类'},
+    {label:'秒级响应机组容量',value:secWan.toFixed(2),unit:'万kW',color:EXT.C.mint,sub:'调节速率≥80 分档'},
+    {label:'统一调度虚拟机组',value:VU.length,unit:'组',color:EXT.C.violet,sub:'五类资源各聚为一组'}
+  ]);
+
+  /* ── 分层聚类层级结构:省 → 地市 → 资源类型 ────────────────────
+     各类资源容量按地市画像户数用最大余数法分摊到 11 地市,逐层相加一致。 */
+  function alloc(total,w,dec){
+    var f=Math.pow(10,dec||0), T=Math.round(total*f);
+    var sm=w.reduce(function(a,b){return a+b;},0);
+    var raw=w.map(function(x){return T*x/sm;});
+    var out=raw.map(function(v){return Math.floor(v);});
+    var rest=T-out.reduce(function(a,b){return a+b;},0);
+    var idx=raw.map(function(v,i){return i;}).sort(function(a,b){return (raw[b]-out[b])-(raw[a]-out[a]);});
+    for(var i=0;i<rest;i++) out[idx[i]]++;
+    return out.map(function(v){return +(v/f).toFixed(dec);});
+  }
+  var CITY_W=md.cities.map(function(c){return c.users;});
+  var CITYCAP={};                                   // {地市: {资源类型: 容量}}
+  res.forEach(function(r){
+    var a=alloc(r.cap_wan,CITY_W,2);
+    md.cities.forEach(function(c,i){ (CITYCAP[c.name]=CITYCAP[c.name]||{})[r.name]=a[i]; });
+  });
+  var cityTotal={}, provSum=0;
+  md.cities.forEach(function(c){
+    cityTotal[c.name]=+res.reduce(function(a,r){return a+CITYCAP[c.name][r.name];},0).toFixed(2);
+    provSum+=cityTotal[c.name];
+  });
+  provSum=+provSum.toFixed(2);
+
+  /* 树高按当前展开的行数动态算,一行 24px —— 11 地市全展开是 55 行,
+     固定高度必然挤成一团。外层限高滚动,收起时不出现滚动条。          */
+  html += EXT.card('分层聚类层级结构',
+    '<div style="max-height:640px;overflow-y:auto"><div id="chLayer" style="height:420px"></div></div>'
+    +'<div style="font-size:11.5px;color:var(--ink-3);padding-top:8px;line-height:1.6">分层聚类:省域 → 11 地市 → 五类资源。默认折叠到地市层，点击地市节点展开/收起其五类资源构成，树高随展开行数自动调整；逐层容量相加一致，全省合计 '+provSum.toFixed(2)+' 万kW（登记口径）。</div>');
+
+  /* ── 虚拟机组列表 ──────────────────────────────────────────── */
+  html += EXT.card('虚拟机组列表',
+    '<table class="tbl"><thead><tr><th>虚拟机组名称</th><th>包含资源类型</th>'
+    +'<th class="num">聚合容量(万kW)</th><th>覆盖地市</th></tr></thead><tbody>'
+    +VU.map(function(u){
+      return '<tr><td style="color:var(--ink)">'+u.name+'</td>'
+        +'<td><span class="rdot" style="background:'+EXT.RES_COLOR[u.res]+'"></span>'+u.res+'</td>'
+        +'<td class="num"><b>'+u.cap.toFixed(2)+'</b></td>'
+        +'<td>'+u.scope+'<span style="color:var(--ink-3);font-size:11px;margin-left:6px">'+u.aggN+' 家聚合商</span></td></tr>';
+    }).join('')
+    +'</tbody></table>'
+    +'<div style="font-size:11.5px;color:var(--ink-3);padding-top:10px;line-height:1.6">共 '+VU.length
+    +' 组可统一调度的虚拟机组，聚合容量合计 '+VU.reduce(function(a,u){return a+u.cap;},0).toFixed(2)+' 万kW（登记口径）。</div>');
+
+  /* ── 子功能核心数据汇总:p06 / p07 / p08 ─────────────────────── */
+  var SUM=[
+    {t:'多源设备通信协议转换',p:'p06',rows:[
+      // 与 p06 的 PROTO / STDMODEL 表一致
+      ['接入通信规约', 4,          '类', EXT.C.cyan],
+      ['标准数据类别', 4,          '类', EXT.C.teal],
+      ['覆盖资源类型', res.length, '类', EXT.C.mint]]},
+    {t:'可调度资源池构建',p:'p07',rows:[
+      ['资源集群',       res.length,                    '个', EXT.C.cyan],
+      ['可编组虚拟机组', md.cities.length*res.length,   '个', EXT.C.violet]]},
+    {t:'边缘策略管理',p:'p08',rows:[
+      ['受控虚拟机组', VU.length,                                          '组', EXT.C.cyan],
+      ['秒级执行机组', VU.filter(function(u){return u.sec;}).length,       '组', EXT.C.mint]]}
+  ];
+  html += EXT.card('子功能核心数据汇总',
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">'
+    +SUM.map(function(x){
+      return '<div class="sumbox"><div class="st">'+x.t+'</div>'
+        +x.rows.map(function(r){
+          return '<div class="sumrow"><span class="sk">'+r[0]+'</span>'
+            +'<span class="sv" style="color:'+r[3]+'">'+r[1]+'<span class="su">'+r[2]+'</span></span></div>';
+        }).join('')+'</div>';
+    }).join('')+'</div>');
+
+  // 三个子功能入口
+  html += EXT.entryCards([
+    {icon:'⇄',title:'多源设备通信协议转换',desc:'多种通信规约统一为标准数据模型,打通跨系统流通',href:'aggregate__protocol-convert'},
+    {icon:'⊟',title:'可调度资源池构建',desc:'按三特征划集群,生成带拓扑关系的资源池清单',href:'aggregate__resource-pool'},
+    {icon:'⚡',title:'边缘策略管理',desc:'为虚拟机组预置控制策略并下发边缘,保障秒级执行',href:'aggregate__edge-strategy'}
+  ]);
+
+  root.innerHTML = html;
+  var base = EXT.echartsBase();
+
+  /* ── 分层聚类树:省 → 地市 → 资源类型 ──────────────────────────
+     不用 ECharts 自带的 expandAndCollapse:那样收起的地市会变成"叶子",
+     标签跟着翻到右侧,展开与收起两种状态版式不一致;而且画布高度固定,
+     11 地市全展开 55 行必然叠字。这里自己管展开状态:
+       · 折叠态只挂地市节点,展开的地市才挂五类资源子节点;
+       · 画布高度 = 当前行数 × 24px,展开多少长多少,行距恒定不重叠;
+       · 标签位置按层级显式指定,与展开与否无关。                    */
+  var ecL = echarts.init(document.getElementById('chLayer'));
+  var openCity = {};                                  // {地市: true} 默认全折叠
+  var LB_L = {position:'left', align:'right'};        // 省/地市:标签挂左侧
+  var LB_R = {position:'right', align:'left'};        // 资源类型:标签挂右侧
+
+  function layerTree(){
+    return {name:'浙江省域\n'+provSum.toFixed(2)+'万kW',value:provSum,
+      itemStyle:{color:EXT.C.violet},label:LB_L,
+      children:md.cities.map(function(c){
+        var node={name:c.name+'\n'+cityTotal[c.name].toFixed(2)+'万kW',value:cityTotal[c.name],
+          _city:c.name,itemStyle:{color:EXT.C.cyan},label:LB_L};
+        if(openCity[c.name]) node.children=res.map(function(r){
+          return {name:r.name+' '+CITYCAP[c.name][r.name].toFixed(2)+' 万kW',
+            value:CITYCAP[c.name][r.name],itemStyle:{color:EXT.RES_COLOR[r.name]},label:LB_R};
+        });
+        return node;
+      })};
+  }
+  // 末端行数:收起的地市占 1 行,展开的占 res.length 行
+  function rowCount(){
+    return md.cities.reduce(function(a,c){return a+(openCity[c.name]?res.length:1);},0);
+  }
+  function drawLayer(){
+    var box=document.getElementById('chLayer'), h=Math.max(420, rowCount()*24+40);
+    if(box.style.height!==h+'px'){ box.style.height=h+'px'; ecL.resize(); }
+    ecL.setOption({backgroundColor:'transparent',
+      tooltip:{trigger:'item',triggerOn:'mousemove',backgroundColor:base.tooltip.backgroundColor,
+        borderColor:base.tooltip.borderColor,textStyle:base.tooltip.textStyle,
+        formatter:function(p){return p.name.replace('\n','　')+'<br/>'+p.value.toFixed(2)+' 万kW';}},
+      // 右侧留 24% 给资源类型标签(「分布式光伏 53.43 万kW」约 110px),不挤不截断
+      series:[{type:'tree',data:[layerTree()],left:'10%',right:'24%',top:'3%',bottom:'3%',
+        symbolSize:10,orient:'LR',expandAndCollapse:false,
+        label:{color:base._AT,fontSize:10.5},
+        lineStyle:{color:base._AX,width:1.2,curveness:.4}}]},true);
+  }
+  drawLayer();
+  // 点地市节点展开/收起(点省域节点与资源节点不响应)
+  ecL.on('click',function(p){
+    var c=p.data&&p.data._city; if(!c) return;
+    openCity[c]=!openCity[c]; drawLayer();
+  });
+
+  window.addEventListener('resize',function(){ecL.resize();});
+  window.addEventListener('vpp:themechange',function(){ base=EXT.echartsBase(); drawLayer(); });
+});
+</script>
+</body>
+</html>

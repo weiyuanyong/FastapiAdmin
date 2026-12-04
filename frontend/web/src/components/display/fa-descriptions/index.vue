@@ -32,8 +32,6 @@ export interface DescriptionsItem {
   slot?: string;
   labelClassName?: string;
   className?: string;
-  /** 普通字段的展示格式化；优先于默认的 String(value) */
-  formatter?: (value: unknown, data: Record<string, unknown> | null) => string | number;
 }
 
 const TAG_TYPES: Set<string> = new Set(["primary", "success", "warning", "danger", "info"]);
@@ -126,8 +124,6 @@ const FaDescriptionsContent = defineComponent({
                 { default: () => resolveTagText(value, tag) }
               )
             );
-          } else if (item.formatter) {
-            itemChildren.push(String(item.formatter(value, props.data)));
           } else {
             const propSlot = slots[item.prop];
             if (propSlot) {
@@ -197,8 +193,7 @@ const props = withDefaults(defineProps<Props>(), {
   items: () => [],
   data: null,
   span: 2,
-  // 统一由弹窗/页面外层滚动，详情组件内不再套第二层滚动条
-  scrollbar: false,
+  scrollbar: true,
   maxHeight: "70vh",
 });
 
@@ -225,17 +220,5 @@ const contentProps = computed(() => ({
 <style scoped>
 :deep(.fa-descriptions) {
   width: 100%;
-}
-
-/* 详情值允许长路径/URL/JSON 在单元格内换行，避免撑破表格或横向溢出 */
-:deep(.el-descriptions__cell) {
-  vertical-align: top;
-}
-
-:deep(.el-descriptions__content) {
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: break-word;
 }
 </style>

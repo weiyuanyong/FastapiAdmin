@@ -45,11 +45,14 @@ export default ({ mode }: { mode: string }) => {
       host: true,
       port: Number(env.VITE_PORT),
       open: true,
+      // 放行经 frp 域名访问（Vite 默认只允许 localhost，否则返回 403 Blocked request）
+      allowedHosts: ["localhost", "127.0.0.1", "mingjia.youzhi.tech", ".youzhi.tech"],
       proxy: {
         [env.VITE_APP_BASE_API]: {
           target: env.VITE_API_BASE_URL,
           secure: false,
           changeOrigin: true,
+          ws: true, // 支持 WebSocket（AI 对话）
           // rewrite: (path: string) => path.replace(new RegExp("^" + env.VITE_APP_BASE_API), ""),
         },
       },

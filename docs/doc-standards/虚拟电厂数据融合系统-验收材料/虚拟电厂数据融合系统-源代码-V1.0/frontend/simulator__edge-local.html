@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>边缘策略本地推演 · 仿真推演 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.g5flow{display:flex;align-items:stretch;gap:10px}
+.g5col{flex:1;padding:12px 14px;border-radius:11px;background:var(--sunken);border:1px solid var(--bd-2);min-width:0}
+.g5h{font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:5px}
+.g5note{font-size:11px;color:var(--ink-3);line-height:1.6}
+.g5ar{display:flex;align-items:center;color:var(--ink-3);font-size:13px;flex-shrink:0}
+.g5stack{display:flex;flex-direction:column;gap:8px}
+.g5tier{display:flex;align-items:flex-start;gap:12px;padding:11px 14px;border-radius:11px;background:var(--sunken);border:1px solid var(--bd-2)}
+.g5tier .tn{font-size:12.5px;font-weight:600;color:var(--ink);width:112px;flex-shrink:0}
+.g5tier .td{font-size:11px;color:var(--ink-3);line-height:1.65;flex:1;min-width:0}
+.g5down{text-align:center;color:var(--ink-3);font-size:12px;line-height:1}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'sim-edge-local',crumb:['仿真推演','边缘策略本地推演']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function(md){
+  var root = document.getElementById('root');
+  var times = md.meta.times, pv = md.provinceLoad;
+  var cityCap = {}; md.cityCapacity.forEach(function(c){cityCap[c.name]=c;});
+
+  var html = EXT.pageHead('边缘策略本地推演',
+    '选定边缘节点与策略,就地模拟负荷优化,输出本地化调度方案与预期效果',
+    '<span style="display:flex;gap:8px;align-items:center">'
+    +'<span style="font-size:12px;color:var(--ink-2)">边缘节点</span>'
+    +'<select id="selNode" style="background:var(--sunken-2);border:1px solid var(--bd);border-radius:8px;color:var(--ink);padding:5px 10px;font-size:12.5px">'
+    + md.cities.map(function(c){return '<option value="'+c.name+'">'+c.name+'</option>'}).join('')
+    +'</select>'
+    +'<span style="font-size:12px;color:var(--ink-2);margin-left:6px">策略</span>'
+    +'<select id="selStrat" style="background:var(--sunken-2);border:1px solid var(--bd);border-radius:8px;color:var(--ink);padding:5px 10px;font-size:12.5px">'
+    +'<option value="peak">经济削峰(移峰填谷)</option><option value="lowcarbon">低碳优先(绿电消纳)</option><option value="safe">安全兜底(需求响应)</option>'
+    +'</select></span>');
+
+  html += '<div id="kpiWrap"></div>';
+
+  html += '<div style="display:grid;grid-template-columns:1.4fr 1fr;gap:16px;margin-bottom:16px">'
+    + EXT.card('本地节点优化前 / 后负荷曲线',
+        '<div id="chOpt" style="height:320px"></div>'
+        +'<div style="font-size:11px;color:var(--ink-3);padding-top:6px;line-height:1.6">优化后=基线负荷经边缘专业智能体本地推演(峰段削峰、谷段回填、储能协同)后的调度曲线,依据地市负荷形态与可调容量分析得出。</div>',
+        )
+    + EXT.card('本地资源画像',
+        '<div id="chRes" style="height:320px"></div>')
+    + '</div>';
+
+  html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">'
+    + EXT.card('本地化调度方案','<div id="planTbl"></div>',{export:{id:'dlPlan',label:'导出CSV'}})
+    + EXT.card('多策略对比与推荐','<div id="chCmp" style="height:280px"></div><div id="recBox" style="margin-top:8px"></div>')
+    + '</div>';
+
+  // 通信负载对比
+  html += EXT.card('主控端策略摘要',
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">'
+    +'<div style="padding:14px;background:var(--sunken);border-radius:10px;border-left:3px solid var(--rose)"><div style="font-size:11.5px;color:var(--ink-2)">全量数据回传(传统)</div><div style="font-size:22px;font-weight:700;font-family:var(--mono);color:var(--rose);margin-top:6px">≈ 2,304 <span style="font-size:12px;color:var(--ink-3)">KB/min</span></div><div style="font-size:11px;color:var(--ink-3);margin-top:4px">96点×多设备数据全量上传</div></div>'
+    +'<div style="padding:14px;background:var(--sunken);border-radius:10px;border-left:3px solid var(--mint)"><div style="font-size:11.5px;color:var(--ink-2)">仅回传策略摘要(本方案)</div><div style="font-size:22px;font-weight:700;font-family:var(--mono);color:var(--mint);margin-top:6px">≈ 290 <span style="font-size:12px;color:var(--ink-3)">KB/min</span></div><div style="font-size:11px;color:var(--ink-3);margin-top:4px">边缘就地计算,仅上报摘要</div></div>'
+    +'<div style="padding:14px;background:var(--sunken);border-radius:10px;border-left:3px solid var(--cyan)"><div style="font-size:11.5px;color:var(--ink-2)">通信负载降低</div><div style="font-size:22px;font-weight:700;font-family:var(--mono);color:var(--cyan);margin-top:6px">87.4 <span style="font-size:12px;color:var(--ink-3)">%</span></div><div style="font-size:11px;color:var(--ink-3);margin-top:4px">边缘-云协同架构收益</div></div>'
+    +'</div>');
+
+  /* ── 分钟级更新的调度策略沙盘(可研 G5 总纲)────────────────── */
+  html += EXT.card('分钟级调度策略沙盘',
+    '<div class="g5flow">'
+    +'<div class="g5col"><div class="g5h">① 沙盘装载</div><div class="g5note">以本地节点的实时负荷曲线、可调资源画像与当前工况装载沙盘初始态，不依赖云端下发即可独立起算。</div></div>'
+    +'<div class="g5ar">▶</div>'
+    +'<div class="g5col"><div class="g5h">② 分钟级推演</div><div class="g5note">边缘智能体在沙盘内就地推演削峰、填谷、储能协同等多套候选策略，推演周期 1 分钟，每轮输出各策略的负荷曲线与代价。</div></div>'
+    +'<div class="g5ar">▶</div>'
+    +'<div class="g5col"><div class="g5h">③ 择优与回写</div><div class="g5note">按经济性、削峰量与执行代价对候选策略打分排序，择优策略回写沙盘作为下一分钟的推演起点。</div></div>'
+    +'<div class="g5ar">▶</div>'
+    +'<div class="g5col"><div class="g5h">④ 摘要上送</div><div class="g5note">沙盘全过程留在边缘侧，仅将择优后的策略摘要上送主控端，通信负载相对全量回传降低 87.4%。</div></div>'
+    +'</div>');
+
+  root.innerHTML = html;
+  var base = EXT.echartsBase();
+  /* ── 浅色主题:图表里的"图形"再降一档 ────────────────────────────────
+     EXT.C / EXT.RES_COLOR 在浅色下给的是 -700 阶(白底 5~7:1),它是按「当小字用」定的;
+     经站内图表色板通道再降到 -600(实测本页 3.74~4.23:1)。可这页的主体是一个 26% 厚的
+     实心环 + 两组实心柱,这一档压上去整页发闷。这里对"喂给图表的颜色"再降到 2.8:1,
+     与结果总览/行业维度等页同一口径(VPP_TONE 保留色相饱和度、只反解 HSL 的 L,
+     输出 hsl() 也顺带避开重着色表)。
+     只作用于图形:调度方案表里那列资源类型文字仍用 EXT.RES_COLOR 的 -700 阶,不动。
+     基线那条虚线给 3.6 而不是 2.8 —— 它是参照线,原来 7.58:1 比数据线(3.74)还重,
+     主次是反的;降到比数据线略淡一点才对。 */
+  function _L18(){try{return !!(document.body&&document.body.classList.contains('light'))||localStorage.getItem('vpp_theme')==='light';}catch(e){return !!(document.body&&document.body.classList.contains('light'));}}
+  function G(c,t){ return _L18() ? VPP_TONE(c, t||2.8) : c; }
+  /* 切主题重画:G() 产出的 hsl() 不在重着色表内,通道够不着;EXT.C 也要按新主题重取 */
+  window.addEventListener('vpp:themechange',function(){setTimeout(function(){try{render();}catch(e){}},0);});
+
+  // 分时电价(简化峰平谷,元/kWh)
+  function priceAt(h){ if((h>=10&&h<12)||(h>=18&&h<21))return 1.28; if((h>=8&&h<10)||(h>=12&&h<18)||(h>=21&&h<22))return 0.82; return 0.35; }
+
+  function render(){
+    var node = document.getElementById('selNode').value;
+    var strat = document.getElementById('selStrat').value;
+    var cc = cityCap[node] || {users:0,cap_wan:0};
+    // 节点负荷:省负荷 × 节点户数占比
+    var totalUsers = md.cities.reduce(function(a,c){return a+c.users;},0);
+    var share = cc.users/totalUsers;
+    var nodeLoad = pv.map(function(v){return +(v*share).toFixed(1);});
+    var cap = cc.cap_wan; // 万kW 可调
+    // 策略系数
+    var stratCfg = {peak:{peakCut:0.85,label:'经济削峰'},lowcarbon:{peakCut:0.72,label:'低碳优先'},safe:{peakCut:0.55,label:'安全兜底'}}[strat];
+    var opt = nodeLoad.map(function(v,i){ var h=i/4; var peak=(h>=10&&h<12)||(h>=18&&h<21); var valley=h<6;
+      var cut = peak? Math.min(cap*stratCfg.peakCut, v*0.18) : 0;
+      var fill = valley? Math.min(cap*0.4, v*0.10) : 0;
+      return +(v - cut + fill).toFixed(1); });
+    // KPI
+    var peakCutWan=0, revenue=0, co2=0;
+    nodeLoad.forEach(function(v,i){ var h=i/4; var diff=v-opt[i]; if(diff>0)peakCutWan=Math.max(peakCutWan,diff);
+      revenue += diff*10000*0.25*priceAt(h); // 万kW->kW, 15min->0.25h, 价
+      co2 += Math.abs(diff)*10000*0.25*md.meta.gridCarbonFactor/1000; }); // tCO2
+    var kpi = EXT.kpiRow([
+      {label:'节点可调容量',value:cap.toFixed(2),unit:'万kW',color:EXT.C.cyan,sub:cc.users+' 户 · '+node},
+      {label:'最大削峰能力',value:peakCutWan.toFixed(1),unit:'万kW',color:EXT.C.teal,sub:stratCfg.label+'策略'},
+      {label:'预期日收益',value:(revenue/10000).toFixed(1),unit:'万元',color:EXT.C.amber,sub:'峰谷价差折算'},
+      {label:'预期日碳减排',value:co2.toFixed(1),unit:'tCO₂',color:EXT.C.mint,sub:'碳因子 '+md.meta.gridCarbonFactor}
+    ]);
+    document.getElementById('kpiWrap').innerHTML = kpi;
+
+    var ecOpt = echarts.init(document.getElementById('chOpt'));
+    ecOpt.setOption({backgroundColor:'transparent',
+      grid:{left:8,right:14,top:30,bottom:24,containLabel:true},
+      legend:{top:2,right:6,itemWidth:11,itemHeight:11,textStyle:{color:base._AT,fontSize:11},data:['优化前(基线)','优化后调度']},
+      tooltip:base.tooltip,
+      xAxis:{type:'category',data:times,boundaryGap:false,axisLabel:{color:base._AT,fontSize:9,interval:11},axisLine:{lineStyle:{color:base._AX}}},
+      yAxis:{type:'value',name:'万kW',nameTextStyle:{color:base._AT,fontSize:9},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      series:[
+        {name:'优化前(基线)',type:'line',data:nodeLoad,symbol:'none',lineStyle:{width:1.4,color:G(EXT.C.ink2,3.6),type:'dashed'},itemStyle:{color:G(EXT.C.ink2,3.6)}},
+        {name:'优化后调度',type:'line',data:opt,symbol:'none',lineStyle:{width:2.4,color:G(EXT.C.teal)},itemStyle:{color:G(EXT.C.teal)},areaStyle:{opacity:.14}}
+      ]},true);
+
+    // 本地资源画像(节点内五类占比,按全省结构缩放)
+    var ecRes = echarts.init(document.getElementById('chRes'));
+    ecRes.setOption({backgroundColor:'transparent',
+      tooltip:{trigger:'item',formatter:'{b}: {c} 万kW ({d}%)'},
+      legend:{orient:'vertical',right:8,top:'center',textStyle:{color:base._AT,fontSize:10.5}},
+      series:[{type:'pie',radius:['40%','66%'],center:['36%','50%'],
+        data:md.resources.filter(function(r){return r.name!=='未分类'}).map(function(r){return {name:r.name,value:+(r.cap_wan*share).toFixed(2),itemStyle:{color:G(EXT.RES_COLOR[r.name])}};}),
+        label:{color:base._AT,fontSize:10}}]},true);
+
+    // 调度方案表(分设备)
+    var devs = md.resources.filter(function(r){return r.name!=='未分类'});
+    var tbl = '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="color:var(--ink-2);text-align:left">'
+      +'<th style="padding:8px 6px;border-bottom:1px solid var(--bd)">资源类型</th><th style="padding:8px 6px;border-bottom:1px solid var(--bd)">节点容量(万kW)</th><th style="padding:8px 6px;border-bottom:1px solid var(--bd)">调用量(万kW)</th><th style="padding:8px 6px;border-bottom:1px solid var(--bd)">动作</th></tr></thead><tbody>';
+    devs.forEach(function(r){
+      var nc = +(r.cap_wan*share).toFixed(2);
+      var call = +(nc*(strat==='lowcarbon'&&r.name==='分布式光伏'?0.9:strat==='peak'?0.65:0.5)).toFixed(2);
+      var act = r.name==='储能'?'充放协同':r.name==='分布式光伏'?'绿电优先消纳':'负荷调节(削峰)';
+      tbl += '<tr><td style="padding:7px 6px;border-bottom:1px solid var(--bd-2);color:'+EXT.RES_COLOR[r.name]+'">'+r.name+'</td>'
+        +'<td style="padding:7px 6px;border-bottom:1px solid var(--bd-2);font-family:var(--mono);color:var(--ink)">'+nc+'</td>'
+        +'<td style="padding:7px 6px;border-bottom:1px solid var(--bd-2);font-family:var(--mono);color:var(--teal)">'+call+'</td>'
+        +'<td style="padding:7px 6px;border-bottom:1px solid var(--bd-2);color:var(--ink-2)">'+act+'</td></tr>';
+    });
+    tbl += '</tbody></table>';
+    document.getElementById('planTbl').innerHTML = tbl;
+
+    // 多策略对比
+    var strats=[{k:'peak',n:'经济削峰',c:0.85},{k:'lowcarbon',n:'低碳优先',c:0.72},{k:'safe',n:'安全兜底',c:0.55}];
+    var econ=[], carb=[], rel=[];
+    strats.forEach(function(s){ var cut=cap*s.c;
+      econ.push(+(cut*priceAt(11)*10000*2*0.25/10000).toFixed(1));
+      carb.push(+(cut*10000*2*0.25*md.meta.gridCarbonFactor/1000).toFixed(1));
+      rel.push(s.k==='safe'?98:s.k==='peak'?88:92);
+    });
+    var ecCmp = echarts.init(document.getElementById('chCmp'));
+    ecCmp.setOption({backgroundColor:'transparent',
+      grid:{left:8,right:14,top:30,bottom:22,containLabel:true},
+      legend:{top:2,right:6,itemWidth:11,itemHeight:11,textStyle:{color:base._AT,fontSize:10.5},data:['日收益(万元)','碳减排(tCO₂)','可靠性(%)']},
+      tooltip:base.tooltip,
+      xAxis:{type:'category',data:strats.map(function(s){return s.n}),axisLabel:{color:base._AT,fontSize:10.5},axisLine:{lineStyle:{color:base._AX}}},
+      yAxis:{type:'value',axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      series:[
+        {name:'日收益(万元)',type:'bar',data:econ,itemStyle:{color:G(EXT.C.amber)},barWidth:14},
+        {name:'碳减排(tCO₂)',type:'bar',data:carb,itemStyle:{color:G(EXT.C.mint)},barWidth:14},
+        {name:'可靠性(%)',type:'line',data:rel,lineStyle:{color:G(EXT.C.cyan),width:2},itemStyle:{color:G(EXT.C.cyan)}}
+      ]},true);
+    var recName = strat==='peak'?'经济削峰':strat==='lowcarbon'?'低碳优先':'安全兜底';
+    document.getElementById('recBox').innerHTML = '<div style="padding:10px 12px;background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.3);border-radius:8px;font-size:12px;color:var(--ink)">✓ 当前节点 <b style="color:var(--mint)">'+node+'</b> 推荐策略:<b style="color:var(--mint)">'+recName+'</b>,兼顾收益与可靠性;快速决策建议:峰段优先调用工业可调与储能,光伏就地绿电消纳。</div>';
+
+    window.addEventListener('resize',function(){ [ecOpt,ecRes,ecCmp].forEach(function(e){e.resize();}); });
+  }
+  document.getElementById('selNode').onchange=render;
+  document.getElementById('selStrat').onchange=render;
+  render();
+  document.getElementById('dlPlan').onclick=function(){var n=document.getElementById('selNode').value;EXT.exportTableCSV('planTbl','本地化调度方案_'+n+'.csv');};
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>行业维度 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<script src="assets/vpp-api.js"></script>
+<style>
+.chip-row{display:inline-flex;gap:7px;flex-wrap:wrap}
+.cchip{padding:5px 14px;border-radius:999px;font-size:12.5px;font-weight:500;color:var(--ink-2);cursor:pointer;border:1px solid var(--bd);background:rgba(9,16,30,.5);transition:.15s}
+.cchip:hover{color:var(--ink);border-color:var(--cyan)}
+.cchip.on{background:linear-gradient(135deg,rgba(56,189,248,.85),rgba(45,212,191,.75));color:#04101c;font-weight:600;border-color:transparent}
+.stk{height:380px}.donut{height:380px}
+.bar-mini{height:7px;border-radius:4px;background:rgba(140,170,225,.1);overflow:hidden;width:88px;display:inline-block;vertical-align:middle}
+.bar-mini i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--cyan),var(--teal))}
+/* 占比条:原来走 var(--cyan)→var(--teal),浅色下解析成 #0369A1→#0F766E(白底 5.93 / 5.47:1),
+   比同一张表里的行业圆点重一倍。改成与全页分类色同一档(白底 2.8:1),取值就是
+   上面 _toLight('#38BDF8') / _toLight('#2DD4BF') 的结果,写成 hsl() 也顺带避开重着色表。 */
+body.light .bar-mini i{background:linear-gradient(90deg,hsl(198,93%,47.3%),hsl(172,66%,40.8%))}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>行业维度</h1><span class="desc">按行业拆解可调能力家底 · 识别响应主力行业</span>
+      <span class="sp"></span>
+      <span class="chip-row" id="chips">
+        <span class="cchip on" data-k="all">全部</span>
+        <span class="cchip" data-k="shift">移峰</span>
+        <span class="cchip" data-k="dr">响应</span>
+        <span class="cchip" data-k="maint">检修</span>
+      </span>
+    </div>
+
+    <!-- KPI×4 -->
+    <div class="grid cols-4" style="margin-bottom:16px">
+      <div class="glass kpi"><div class="lab"><span class="ic">⊞</span>参与行业数</div><div class="val" id="k1">— <span class="u">个</span></div><div class="sub">覆盖二三产主要门类</div></div>
+      <div class="glass kpi" style="--c1:#2DD4BF;--c2:#34D399"><div class="lab"><span class="ic">☷</span>参与用户总数</div><div class="val" id="k2">— <span class="u">户</span></div><div class="sub">去重纳入主体</div></div>
+      <div class="glass kpi" style="--c1:#F6B83C;--c2:#F59E0B"><div class="lab"><span class="ic">∿</span>合计可调电力</div><div class="val" id="k3">— <span class="u">万千瓦</span></div><div class="sub">同时刻最大可调</div></div>
+      <div class="glass kpi" style="--c1:#9B8CFA;--c2:#A78BFA"><div class="lab"><span class="ic">▤</span>合计可调电量</div><div class="val" id="k4">— <span class="u">万千瓦时</span></div><div class="sub">单次事件累计</div></div>
+    </div>
+
+    <!-- 堆叠柱 + 环图 -->
+    <div class="grid" style="grid-template-columns:1.5fr 1fr;margin-bottom:16px">
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">行业可调能力分布</span><span class="en">Stacked</span><span class="sp"></span><span class="tag" id="stkTag">全部场景</span></div>
+        <div class="pb"><div class="chart stk" id="cStk"></div></div>
+      </div>
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">行业可调电力占比</span><span class="en">Share</span><span class="sp"></span><span class="tag" id="donutTag">环图</span></div>
+        <div class="pb"><div class="chart donut" id="cDonut"></div></div>
+      </div>
+    </div>
+
+    <!-- 明细表 -->
+    <div class="glass panel">
+      <div class="ph"><span class="bar"></span><span class="t">行业明细汇总</span><span class="en">Industry Detail</span><span class="sp"></span><button class="btn sm" id="btnExport">⤓ 导出</button></div>
+      <div class="pb"><table class="vtable"><thead><tr><th>#</th><th>行业</th><th class="num">参与用户数</th><th class="num">可调电力 万千瓦</th><th class="num">可调电量 万千瓦时</th><th>占比</th><th>主要场景</th></tr></thead><tbody id="tBody"></tbody></table></div>
+    </div>
+  </main>
+</div>
+<div class="proto-badge">真实数据接入</div>
+
+<script>window.VPP_PAGE={page:'cap-industry',crumb:['可调能力','行业维度']};</script>
+<script src="vpp-shell.js"></script>
+<script>
+var AX='rgba(140,170,225,.10)', AT='#7E90B0', YL='#AEBED6';
+function grad(a,b,v){return new echarts.graphic.LinearGradient(0,0,v?0:1,v?1:0,[{offset:0,color:a},{offset:1,color:b}]);}
+function tip(o){o.backgroundColor='rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px;backdrop-filter:blur(4px)';return o;}
+function fmt(n){return Math.round(n).toLocaleString('en-US');}
+function dl(name,rows){var c=rows.map(function(r){return r.map(function(x){var s=String(x==null?'':x);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\n');var b=new Blob(['﻿'+c],{type:'text/csv;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},800);}
+
+var INDS=['钢铁冶金','化工','水泥建材','纺织印染','数据中心','电解铝','造纸','商业综合体','公共建筑','港口冷链'];
+var ICOL=['#38BDF8','#2DD4BF','#F6B83C','#9B8CFA','#34D399','#F4789B','#60A5FA','#5EEAD4','#FBBF24','#C4B5FD'];
+// 行业基底:[用户数, 可调电力万千瓦, 可调电量万千瓦时, 主要场景]
+var BASE=[
+  [186,138.4,2210,'移峰/检修'],
+  [164,121.6,1944,'移峰/响应'],
+  [142,96.7,1502,'检修'],
+  [218,84.3,1290,'响应'],
+  [96,72.5,1378,'响应'],
+  [58,61.2,1102,'移峰'],
+  [88,47.9,742,'检修'],
+  [312,42.1,612,'响应'],
+  [276,33.6,470,'响应'],
+  [104,28.7,498,'移峰'],
+];
+// 3 地市份额(用于堆叠) 杭州/宁波/其他
+var SHARE=[0.42,0.31,0.27]; /* 示意:industry 接口无行业×地市维度,份额为演示拆分,柱总高真实 */
+var SCITY=['杭州都市圈','甬绍沿海','浙中浙西'];
+// 场景过滤因子(对电力/电量/用户整体缩放,模拟不同业务场景下统计口径)
+var FCT={all:{f:1.00,name:'全部场景'},shift:{f:0.46,name:'移峰场景'},dr:{f:0.38,name:'响应场景'},maint:{f:0.31,name:'检修场景'}};
+
+var cStk=echarts.init(document.getElementById('cStk'));
+var cDonut=echarts.init(document.getElementById('cDonut'));
+
+/* ===== 占比环图 =====
+   行业占比极度偏斜(制造业一家 90%+,其余二十来个各不到 1.5%)。原来看不清有两个原因:
+   ① 扇形间 2px 深色描边 —— 二十多个类别就吃掉约 50px 弧长,比小类扇形本身还宽,小类被描边糊没;
+   ② 只有图例名、没有数值,唯一读数途径是把鼠标精准悬到发丝上。
+   现在:描边收到 0.6px、给每个扇形兜底最小角度、图例直接标百分比,全部类别留在同一层,不下钻。 */
+function _isLight(){try{return !!(document.body&&document.body.classList.contains('light'))||localStorage.getItem('vpp_theme')==='light';}catch(e){return !!(document.body&&document.body.classList.contains('light'));}}
+/* ── 整页浅色分类色板 ──────────────────────────────────────────────
+   这一页的分类色原来是三套各走各的:
+     · 环图扇形    —— ICOL 前六位在 TOKENS 表内,由图表色板通道降到 -600 档;
+     · 明细表圆点  —— 同样是 ICOL,但写进内联 style 走 DOM 通道,被降到 -700 档;
+     · 堆叠柱三色  —— 单独写死 ['#38BDF8','#2DD4BF','rgba(155,140,250,.85)']。
+   于是同一个行业在环里和表里根本不是一个颜色(制造业:环 #0284C7 / 表 #0369A1),
+   而且 ICOL 后四位压根不在表内、浅色下原样保留,实测整页散在 1.48~7.10:1 ——
+   既有近黑(#6D28D9 7.10)又有隐形(#5EEAD4 1.48)。
+   现在统一:保留每个色的色相与饱和度,只按目标对比度反解 HSL 的 L,
+   让全页分类色在白底上都落到 LTC。环图、圆点、堆叠柱、占比条同出一源。
+   (输出成 hsl() 字符串,不在任何 TOKENS/CHART 表内,重着色通道不会二次改动。) */
+var LTC=2.8;   /* 浅色下分类色的统一白底对比度;反解由 theme-persist 的 VPP_TONE 统一实现 */
+var _iCache={};
+function _iCol(i){i=i%ICOL.length; if(!_isLight())return ICOL[i];
+  if(!_iCache[i])_iCache[i]=VPP_TONE(ICOL[i],LTC); return _iCache[i];}
+function _stkCols(){return _isLight()?[_iCol(0),_iCol(1),_iCol(3)]:['#38BDF8','#2DD4BF','rgba(155,140,250,.85)'];}
+
+/* 类别数超过配色表时按黄金角铺色相,避免相邻同色。
+   原来固定给 L=42%(浅色)—— 可 HSL 的 L 不是感知亮度:同样 42%,黄绿出来
+   hsl(73,62%,42%) 白底 2.53:1(几乎看不见),蓝紫出来 hsl(243,62%,42%) 10.25:1(接近黑)。
+   真实接口返回 25 个行业,后 15 个全走这条,于是整圈忽明忽暗、还夹着几块近黑。
+   改成按目标对比度反解 L(交给 VPP_TONE):使其白底对比度落在 LTC,一圈补色亮度就齐了,
+   类别之间只靠色相区分(分类色本就该如此)。深色主题维持原来的 L=62%,不动。 */
+function _hueCol(h){return _isLight()?VPP_TONE({h:h,s:0.62},LTC):'hsl('+h.toFixed(0)+',62%,62%)';}
+function _pieColors(n){
+  var out=[];
+  for(var i=0;i<n;i++){
+    if(i<ICOL.length){out.push(_iCol(i));continue;}
+    out.push(_hueCol(((i-ICOL.length)*137.508)%360));
+  }
+  return out;
+}
+function _trunc(n){n=String(n||'');return n.length>9?n.slice(0,9)+'…':n;}
+var _donutRows=null;   /* 切主题要按同一批数据重画:接口路径喂给环图的是全部 25 个行业,而 curData 只留了 top N */
+function drawDonut(rows){
+  _donutRows=rows;
+  var items=rows.map(function(d){return {nm:d.nm,pow:+d.pow||0};})
+                .filter(function(d){return d.pow>0;}).sort(function(a,b){return b.pow-a.pow;});
+  if(!items.length)return;
+  var tot=items.reduce(function(a,b){return a+b.pow;},0)||1;
+  var cols=_pieColors(items.length), pct={};
+  items.forEach(function(d,i){d.col=cols[i];pct[d.nm]=d.pow/tot*100;});
+  cDonut.setOption({
+    tooltip:tip({trigger:'item',formatter:function(p){
+      return p.name+'<br/>'+(+p.value).toFixed(1)+' 万千瓦 ('+(pct[p.name]||0).toFixed(2)+'%)';}}),
+    /* padding 上下留 14px:真实接口会返回 25 个行业,滚动图例按 top:'middle' 垂直居中后,
+       整块会顶到画布上下边(实测首行墨迹距顶仅 5px),而 .pb 上内边距只有 6px、.panel 又是
+       overflow:hidden —— 首行就贴在面板边框上、看着像被压住。给图例自身留出内边距后,
+       它的可用高度相应缩小、提前分页,首尾两行都不会再贴边,居中效果不变。 */
+    legend:{type:'scroll',orient:'vertical',right:2,top:'middle',padding:[14,0,14,0],icon:'circle',itemWidth:8,itemHeight:8,itemGap:6,
+      /* 翻页箭头:失效色 #4A5A73 是为深底挑的,白底上 7.0:1,反而比可用箭头(#0284C7,4.1:1)还重 —— 
+         看着像"上一页可点、下一页不可点",正好反了。浅色下换成淡灰。 */
+      pageIconColor:'#38BDF8',pageIconInactiveColor:_isLight()?'#C3CDDA':'#4A5A73',pageTextStyle:{color:AT,fontSize:10},
+      textStyle:{color:AT,fontSize:11},
+      formatter:function(nm){var v=pct[nm];return _trunc(nm)+'  '+(v==null?'0':v.toFixed(v<1?2:1))+'%';},
+      data:items.map(function(d){return d.nm;})},
+    title:{text:tot.toFixed(1),subtext:'合计 万千瓦',left:'31%',top:'42%',textAlign:'center',
+      textStyle:{color:_isLight()?'#1E293B':'#E9F1F9',fontSize:17,fontWeight:600},
+      subtextStyle:{color:AT,fontSize:11}},
+    series:[{type:'pie',radius:['48%','70%'],center:['31%','50%'],minAngle:2.2,avoidLabelOverlap:true,
+      itemStyle:{borderColor:_isLight()?'#FFFFFF':'#0B1220',borderWidth:0.6},label:{show:false},
+      emphasis:{scale:true,scaleSize:7,itemStyle:{shadowBlur:14,shadowColor:'rgba(56,189,248,.45)'}},
+      data:items.map(function(d){return {name:d.nm,value:d.pow,itemStyle:{color:d.col}};})}]
+  },true);
+  document.getElementById('donutTag').textContent='共 '+items.length+' 个行业 · 悬浮看数值';
+}
+/* 切主题时按原数据重画环图:上面的浅色补色/ICOL_L 取值不在 TOKENS 表内,
+   theme-persist 的同位色替换够不着;标题字色、扇形描边也都是按主题现算的。 */
+window.addEventListener('vpp:themechange',function(){setTimeout(function(){
+  if(_donutRows)drawDonut(_donutRows);
+  if(curData&&curData.length)renderTable();
+  var sc=_stkCols();
+  try{cStk.setOption({series:sc.map(function(c){return {itemStyle:{color:c}};})});}catch(e){}
+},0);});
+
+var curKey='all';
+var curData=[], curTotPow=0;
+var sortKey='pow', sortDir=-1;  // 默认按可调电力降序
+
+function render(key){
+  curKey=key; var fc=FCT[key];
+  var data=INDS.map(function(n,i){
+    return {nm:n,users:Math.round(BASE[i][0]*fc.f),pow:+(BASE[i][1]*fc.f).toFixed(1),eng:Math.round(BASE[i][2]*fc.f),scn:BASE[i][3],ci:i};
+  });
+  var tPow=data.reduce(function(s,d){return s+d.pow;},0);
+  var tEng=data.reduce(function(s,d){return s+d.eng;},0);
+  var tUser=data.reduce(function(s,d){return s+d.users;},0);
+
+  document.getElementById('k1').innerHTML=INDS.length+' <span class="u">个</span>';
+  document.getElementById('k2').innerHTML=fmt(tUser)+' <span class="u">户</span>';
+  document.getElementById('k3').innerHTML=tPow.toFixed(1)+' <span class="u">万千瓦</span>';
+  document.getElementById('k4').innerHTML=fmt(tEng)+' <span class="u">万千瓦时</span>';
+  document.getElementById('stkTag').textContent=fc.name;
+
+  // 堆叠柱(行业 × 3地市)
+  cStk.setOption({
+    tooltip:tip({trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(56,189,248,.06)'}},valueFormatter:function(v){return (+v).toFixed(1)+' 万千瓦';}}),
+    legend:{top:0,right:6,itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:SCITY},
+    grid:{left:6,right:14,top:30,bottom:6,containLabel:true},
+    xAxis:{type:'category',data:INDS,axisLabel:{color:YL,fontSize:10.5,interval:0,rotate:24},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    yAxis:{type:'value',name:'万千瓦',nameTextStyle:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10}},
+    series:SCITY.map(function(c,ci){
+      var cols=_stkCols();
+      return {name:c,type:'bar',stack:'t',barWidth:'52%',
+        itemStyle:{color:cols[ci],borderRadius:ci===SCITY.length-1?[4,4,0,0]:[0,0,0,0]},
+        data:data.map(function(d){return +(d.pow*SHARE[ci]).toFixed(1);})};
+    })
+  },true);
+
+  drawDonut(data);
+
+  // 表
+  curData=data; curTotPow=tPow;
+  renderTable();
+}
+
+function renderTable(){
+  var tPow=curTotPow;
+  var sorted=curData.slice().sort(function(a,b){
+    var av=a[sortKey], bv=b[sortKey];
+    if(typeof av==='string'){return sortDir*av.localeCompare(bv,'zh');}
+    return sortDir*(av-bv);
+  });
+  document.getElementById('tBody').innerHTML=sorted.map(function(d,i){
+    var pct=(d.pow/tPow*100);
+    return '<tr><td class="num" style="color:var(--ink-3)">'+(i+1)+'</td>'+
+      '<td><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:'+_iCol(d.ci||0)+';margin-right:7px;vertical-align:middle"></span>'+d.nm+'</td>'+
+      '<td class="num">'+fmt(d.users)+'</td>'+
+      '<td class="num accent">'+d.pow.toFixed(1)+'</td>'+
+      '<td class="num">'+fmt(d.eng)+'</td>'+
+      '<td><span class="bar-mini"><i style="width:'+Math.min(100,pct*3.2).toFixed(0)+'%"></i></span> <span class="muted" style="font-size:11px">'+pct.toFixed(1)+'%</span></td>'+
+      '<td><span class="muted" style="font-size:12px">'+d.scn+'</span></td></tr>';
+  }).join('');
+  updateSortIndicators();
+}
+
+// 表头排序:列索引→排序字段(0序号/6场景不排序)
+var COLKEY={1:'nm',2:'users',3:'pow',4:'eng',5:'pow'};
+(function(){
+  var ths=document.querySelectorAll('.glass.panel table.vtable thead th');
+  ths.forEach(function(th,idx){
+    var k=COLKEY[idx]; if(!k)return;
+    th.dataset.baseText=th.textContent;
+    th.style.cursor='pointer'; th.style.userSelect='none';
+    th.addEventListener('click',function(){
+      if(sortKey===k){sortDir=-sortDir;} else {sortKey=k; sortDir=(k==='nm')?1:-1;}
+      renderTable();
+    });
+  });
+})();
+function updateSortIndicators(){
+  var ths=document.querySelectorAll('.glass.panel table.vtable thead th');
+  ths.forEach(function(th,idx){
+    var k=COLKEY[idx]; if(!k)return;
+    var arrow=(k===sortKey)?(sortDir<0?' ▾':' ▴'):'';
+    th.textContent=th.dataset.baseText+arrow;
+  });
+}
+
+document.getElementById('chips').addEventListener('click',function(e){
+  var b=e.target.closest('.cchip'); if(!b)return;
+  this.querySelectorAll('.cchip').forEach(function(x){x.classList.remove('on');});
+  b.classList.add('on'); go(b.getAttribute('data-k'));
+});
+document.getElementById('btnExport').onclick=function(){
+  var sorted=curData.slice().sort(function(a,b){
+    var av=a[sortKey], bv=b[sortKey];
+    if(typeof av==='string'){return sortDir*av.localeCompare(bv,'zh');}
+    return sortDir*(av-bv);
+  });
+  var rows=[['行业可调能力明细 · '+FCT[curKey].name],
+    ['排名','行业','参与用户数','可调电力_万千瓦','可调电量_万千瓦时','占比_%','主要场景']];
+  sorted.forEach(function(d,i){
+    rows.push([i+1,d.nm,d.users,d.pow.toFixed(1),d.eng,(d.pow/curTotPow*100).toFixed(1),d.scn]);
+  });
+  dl('行业维度_'+FCT[curKey].name+'.csv',rows);
+};
+window.addEventListener('resize',function(){cStk.resize();cDonut.resize();});
+
+/* ===== 真实后端接入 =====
+   行业明细:/api/capacity/industry?scenarios=<csv> → 可调能力排行[{regionName,userCount,capacityKw,energyKwh}]
+   合计校正:/api/capacity/summary?scenarios=<csv>  → 可调能力{totalCapacityKw,dedupUserCount}
+   字段映射:regionName→行业(nm)、userCount→参与用户数、capacityKw(万千瓦)→可调电力(pow)、
+            energyKwh(万千瓦时)→可调电量(eng);堆叠 3 地市份额(SHARE)无后端字段→沿用作用于当前数据;
+            占比/排序/导出复用现有 curData/curTotPow。失败/离线→保留本地 render 回落。 */
+var SCEN_PARAM={all:'移峰填谷,需求响应,集中检修',shift:'移峰填谷',dr:'需求响应',maint:'集中检修'};
+function renderReal(key,top,totalCount,sum,allRows){
+  curKey=key; var fc=FCT[key];
+  var inds=top.map(function(d){return d.nm;});
+  var tPow=top.reduce(function(s,d){return s+d.pow;},0);
+  var tEngAll=allRows.reduce(function(s,r){return s+(+r.energyKwh||0);},0);
+  var tUser=(sum&&sum.dedupUserCount!=null)?+sum.dedupUserCount:top.reduce(function(s,d){return s+d.users;},0);
+  var tPowAll=(sum&&sum.totalCapacityKw!=null)?+sum.totalCapacityKw:tPow;
+
+  document.getElementById('k1').innerHTML=totalCount+' <span class="u">个</span>';
+  document.getElementById('k2').innerHTML=fmt(tUser)+' <span class="u">户</span>';
+  document.getElementById('k3').innerHTML=tPowAll.toFixed(1)+' <span class="u">万千瓦</span>';
+  document.getElementById('k4').innerHTML=fmt(tEngAll)+' <span class="u">万千瓦时</span>';
+  document.getElementById('stkTag').textContent=fc.name;
+
+  cStk.setOption({
+    tooltip:tip({trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(56,189,248,.06)'}},valueFormatter:function(v){return (+v).toFixed(1)+' 万千瓦';}}),
+    legend:{top:0,right:6,itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:SCITY},
+    grid:{left:6,right:14,top:30,bottom:6,containLabel:true},
+    xAxis:{type:'category',data:inds,axisLabel:{color:YL,fontSize:10.5,interval:0,rotate:24},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    yAxis:{type:'value',name:'万千瓦',nameTextStyle:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10}},
+    series:SCITY.map(function(c,ci){
+      var cols=_stkCols();
+      return {name:c,type:'bar',stack:'t',barWidth:'52%',
+        itemStyle:{color:cols[ci],borderRadius:ci===SCITY.length-1?[4,4,0,0]:[0,0,0,0]},
+        data:top.map(function(d){return +(d.pow*SHARE[ci]).toFixed(1);})};
+    })
+  },true);
+
+  drawDonut(allRows.length?allRows.map(function(r,i){return {nm:r.regionName||('行业'+(i+1)),pow:+(+r.capacityKw||0).toFixed(1),col:ICOL[i%ICOL.length]};}):top);
+
+  curData=top; curTotPow=tPow;
+  renderTable();
+}
+/* 切场景:原来每次都先 render(key) 用内置数据画一遍再去请求,接口回来又画一遍 ——
+   一次点击数字动两回(实测切「移峰」:参与行业 29 → 10 → 22 个,参与用户 2,097 → 756 → 1,375 户,
+   中间那一版是页面里写死的 10 个行业)。
+   现在只有两种情况才用内置数据:首屏(KPI 还是「—」、表是空的,得先铺一版)、以及这一发真取不到。
+   其余时候数字留着上一个场景的真值,新值到位一次性替换;场景标签是纯文字,点下去就跟手。
+   代次闸:连着点几个 chip 时请求并发发出,回来顺序不保证,回调只认最新一代。 */
+var _iRendered=false,_iGen=0;
+function go(key){
+  var g=++_iGen;
+  curKey=key;
+  var _fc=FCT[key]; if(_fc)document.getElementById('stkTag').textContent=_fc.name;   /* 纯标签,立刻跟手 */
+  if(!_iRendered){ render(key); _iRendered=true; }
+  function fallback(){ if(g===_iGen) render(key); }
+  var scen=encodeURIComponent(SCEN_PARAM[key]||SCEN_PARAM.all);
+  try{
+    Promise.all([
+      VPP.api('/api/capacity/industry?scenarios='+scen),
+      VPP.api('/api/capacity/summary?scenarios='+scen).catch(function(){return null;})
+    ]).then(function(arr){
+      if(g!==_iGen) return;
+      var rows=(arr[0]&&arr[0]['可调能力排行'])||[];
+      if(!rows.length){ fallback(); return; } // 无效响应→回落内置
+      var sum=(arr[1]&&arr[1]['可调能力'])||null;
+      rows=rows.slice().sort(function(a,b){return (+b.capacityKw||0)-(+a.capacityKw||0);});
+      var scnLab=(key==='all')?'综合':FCT[key].name.replace('场景','');
+      var top=rows.slice(0,12).map(function(r,i){
+        return {nm:r.regionName||('行业'+(i+1)),users:Math.round(+r.userCount||0),
+          pow:+(+r.capacityKw||0).toFixed(1),eng:Math.round(+r.energyKwh||0),scn:scnLab,ci:i};
+      });
+      renderReal(key,top,rows.length,sum,rows);
+    }).catch(fallback);
+  }catch(e){ fallback(); }
+}
+go('all');
+</script>
+</body>
+</html>

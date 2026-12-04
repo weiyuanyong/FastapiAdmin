@@ -4,12 +4,14 @@ on:
   push:
     paths:
       - "frontend/**"
-      - "skills/fastapiadmin-dev/**"
+      - "design/**"
+      - "scripts/**"
       - ".github/workflows/frontend-ci.yml"
   pull_request:
     paths:
       - "frontend/**"
-      - "skills/fastapiadmin-dev/**"
+      - "design/**"
+      - "scripts/**"
       - ".github/workflows/frontend-ci.yml"
   workflow_dispatch:
 
@@ -23,7 +25,7 @@ jobs:
         with:
           node-version: 20
       - name: Logo / 颜色 / 间距检查
-        run: node skills/fastapiadmin-dev/scripts/check-brand-consistency.mjs
+        run: node scripts/check-brand-consistency.mjs
 
   web:
     name: web（类型检查 + 单元测试）

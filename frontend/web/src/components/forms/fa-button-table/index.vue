@@ -39,10 +39,10 @@ const emit = defineEmits<Emits>();
 // 默认按钮配置
 const defaultButtons = {
   add: { icon: "ri:add-fill", class: "text-theme" },
-  edit: { icon: "ri:pencil-line", class: "text-primary" },
+  edit: { icon: "ri:pencil-line", class: "text-secondary" },
   delete: { icon: "ri:delete-bin-5-line", class: "text-error" },
   view: { icon: "ri:eye-line", class: "text-info" },
-  more: { icon: "ri:more-2-fill", class: "text-secondary" },
+  more: { icon: "ri:more-2-fill", class: "text-primary" },
 } as const;
 
 // 获取图标内容

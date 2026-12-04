@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>研判工作台 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.seg3{display:flex;align-items:center;justify-content:space-between;height:100%}
+.trust{display:flex;gap:4px;height:8px;border-radius:5px;overflow:hidden;margin-top:4px}
+.trust i{display:block}
+.insight{height:230px}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>研判工作台</h1><span class="desc">今天要研判什么 · 家底够不够 · 一键带场景进仿真</span>
+      <span class="sp"></span>
+      <span class="seg" id="periodSeg"><b class="on">今日</b><b>本周</b><b>本月</b></span>
+    </div>
+
+    <!-- 今日态势 4 KPI -->
+    <div class="grid cols-4" style="margin-bottom:16px">
+      <div class="glass kpi"><div class="lab"><span class="ic">∿</span><span id="kLoadLab">实时负荷</span></div><div class="val"><span id="kLoad">3,241.00</span><span class="u">万千瓦</span></div><div class="sub"><span class="chip up" id="kLoadCmp">▲ 1.20%</span><span id="kLoadCmpLab">同比去年同日同时刻</span></div></div>
+      <div class="glass kpi" style="--c1:#2DD4BF;--c2:#34D399"><div class="lab"><span class="ic">◈</span>当前可调能力</div><div class="val"><span id="kAdj">847.30</span><span class="u">万千瓦</span></div><div class="sub">去重纳入 <b id="kAdjHu" style="color:var(--ink-2)">2,097</b> 户</div></div>
+      <div class="glass kpi" style="--c1:#F6B83C;--c2:#F59E0B"><div class="lab"><span class="ic">◔</span>数据可信</div><div class="val" id="kTrustTxt" style="font-size:22px">优 38% · 普 49% · 警 13%</div><div class="trust"><i id="kT1" style="flex:38;background:#34D399"></i><i id="kT2" style="flex:49;background:#38BDF8"></i><i id="kT3" style="flex:13;background:#F6B83C"></i></div></div>
+      <div class="glass kpi" style="--c1:#9B8CFA;--c2:#A78BFA"><div class="lab"><span class="ic">☀</span>场景实绩覆盖</div><div class="val"><span id="kScene">5</span><span class="u">/ 6 特殊场景</span></div><div class="sub" id="kSceneSub">高温 / 低温 / 冻雨等 5 类场景已有历史实绩</div></div>
+    </div>
+
+    <!-- 研判任务 -->
+    <div class="ph" style="padding-left:2px"><span class="bar"></span><span class="t">研判任务</span><span class="en">Decision Tasks</span><span class="sp"></span><span class="muted" style="font-size:12px">点击任务卡带场景与建议缺口进入仿真配置</span></div>
+    <div class="grid cols-4" id="tasks" style="margin-bottom:18px"></div>
+
+    <!-- 快速洞察 -->
+    <div class="grid cols-3">
+      <div class="glass panel"><div class="ph"><span class="bar"></span><span class="t">各地市可调能力排行</span><span class="en">Ranking</span><span class="sp"></span></div><div class="pb"><div class="chart insight" id="c_rank"></div></div></div>
+      <div class="glass panel"><div class="ph"><span class="bar"></span><span class="t">近 30 天调节实绩趋势</span><span class="en">History</span><span class="sp"></span></div><div class="pb"><div class="chart insight" id="c_hist"></div></div></div>
+      <div class="glass panel"><div class="ph"><span class="bar"></span><span class="t">数据可信三档构成</span><span class="en">Quality</span><span class="sp"></span></div><div class="pb"><div class="chart insight" id="c_trust"></div></div></div>
+    </div>
+  </main>
+</div>
+
+<script>window.VPP_PAGE={page:'workbench',crumb:['研判工作台']};</script>
+<script src="vpp-shell.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script>
+var AX='rgba(140,170,225,.10)', AT='#7E90B0', YL='#AEBED6';
+function grad(a,b,v){return new echarts.graphic.LinearGradient(0,0,v?0:1,v?1:0,[{offset:0,color:a},{offset:1,color:b}]);}
+function tip(o){o.backgroundColor='rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px;backdrop-filter:blur(4px)';return o;}
+
+/* 研判任务(带参深链 sim-config) */
+var TASKS=[
+  {t:'迎峰度夏缺口推演',c:'#38BDF8',meta:'夏季高温尖峰 · 建议缺口 <b>311</b> 万千瓦',href:'simulator__sim-config.html?scenario=summer&gap=311'},
+  {t:'需求响应组织',c:'#F6B83C',meta:'1,544 户 · <b>475.19</b> 万千瓦可响应 · 缺口 <b>200</b>',href:'simulator__sim-config.html?plans=需求响应&gap=200'},
+  {t:'极端天气预案',c:'#F4789B',meta:'高温 / 低温双预案 · 建议缺口 <b>260</b> 万千瓦',href:'simulator__sim-config.html?scenario=heat&gap=260'},
+  {t:'专项检修排布',c:'#9B8CFA',meta:'561 户 · <b>382.97</b> 万千瓦 · 缺口 <b>150</b>',href:'simulator__sim-config.html?plans=集中检修&gap=150'}
+];
+document.getElementById('tasks').innerHTML=TASKS.map(function(t){
+  return '<a class="glass taskcard" href="'+t.href+'" style="--c1:'+t.c+'"><div class="tt">'+t.t+'</div><div class="meta">'+t.meta+'</div><div class="foot"><span class="hint">建议值,进入后可改</span><span class="btn sm primary">进入仿真 →</span></div></a>';
+}).join('');
+
+/* ───── 三套时间维数据集(今日/本周/本月,切换真重算) ───── */
+var DATA={
+  '今日':{
+    loadLab:'实时负荷', load:3241.00, cmp:1.20, cmpLab:'同比去年同日同时刻',
+    adj:745.44, hu:2097, trust:[38,49,13],
+    scene:5, sceneTot:6, sceneSub:'高温 / 低温 / 冻雨等 5 类场景已有历史实绩',
+    histTitle:'日调节电量', histN:30, base:120, amp:60, slope:0.8,
+    cities:[['杭州',128.4],['宁波',106.2],['温州',78.6],['绍兴',64.5],['嘉兴',59.3],['金华',56.9],['台州',49.1],['湖州',45.7],['衢州',31.2],['丽水',26.8],['舟山',18.6]]
+  },
+  '本周':{
+    loadLab:'本周峰值负荷', load:3358.60, cmp:2.45, cmpLab:'同比去年同周峰值',
+    adj:902.10, hu:2140, trust:[41,47,12],
+    scene:5, sceneTot:6, sceneSub:'高温/低温/冻雨/节假日有实绩 · 暴雨回退',
+    histTitle:'周调节电量', histN:30, base:142, amp:74, slope:1.4,
+    cities:[['杭州',141.2],['宁波',118.7],['温州',86.4],['绍兴',70.9],['嘉兴',64.1],['金华',61.5],['台州',53.8],['湖州',49.2],['衢州',34.6],['丽水',29.1],['舟山',20.4]]
+  },
+  '本月':{
+    loadLab:'本月峰值负荷', load:3402.80, cmp:3.10, cmpLab:'同比去年同月峰值',
+    adj:935.40, hu:2188, trust:[44,46,10],
+    scene:6, sceneTot:6, sceneSub:'6 类场景均有实绩样本 · 强风样本仍偏少',
+    histTitle:'月内日均调节电量', histN:30, base:158, amp:82, slope:2.0,
+    cities:[['杭州',152.6],['宁波',127.3],['温州',93.8],['绍兴',77.2],['嘉兴',69.4],['金华',66.0],['台州',58.1],['湖州',52.7],['衢州',37.9],['丽水',31.6],['舟山',22.7]]
+  }
+};
+
+var cRank=echarts.init(document.getElementById('c_rank'));
+var cHist=echarts.init(document.getElementById('c_hist'));
+var cTrust=echarts.init(document.getElementById('c_trust'));
+
+function fmt2(n){return n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
+
+/* 真实近30天调节实绩(/api/capacity/history),为空时为 null,图回落合成曲线 */
+var REAL_HIST=null;
+
+function render(period){
+  var d=DATA[period];
+  /* 4 KPI 真重算 */
+  document.getElementById('kLoadLab').textContent=d.loadLab;
+  document.getElementById('kLoad').textContent=fmt2(d.load);
+  var cmpEl=document.getElementById('kLoadCmp');
+  cmpEl.textContent=(d.cmp>=0?'▲ ':'▼ ')+Math.abs(d.cmp).toFixed(2)+'%';
+  cmpEl.className='chip '+(d.cmp>=0?'up':'down');
+  /* 原来这里只写死两个字「同比」,没说和什么比 —— 三个维度的口径其实各不相同
+     (今日比的是去年同日同时刻的瞬时负荷,本周/本月比的是去年同周/同月的峰值),
+     所以随维度一起换文案。 */
+  document.getElementById('kLoadCmpLab').textContent=d.cmpLab;
+  document.getElementById('kAdj').textContent=fmt2(d.adj);
+  document.getElementById('kAdjHu').textContent=d.hu.toLocaleString('en-US');
+  document.getElementById('kTrustTxt').textContent='优 '+d.trust[0]+'% · 普 '+d.trust[1]+'% · 警 '+d.trust[2]+'%';
+  document.getElementById('kT1').style.flex=d.trust[0];
+  document.getElementById('kT2').style.flex=d.trust[1];
+  document.getElementById('kT3').style.flex=d.trust[2];
+  document.getElementById('kScene').textContent=d.scene;
+  document.getElementById('kSceneSub').textContent=d.sceneSub;
+
+  /* 地市排行 */
+  var cities=d.cities.slice().sort(function(a,b){return a[1]-b[1];});
+  cRank.setOption({
+    tooltip:tip({trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(56,189,248,.06)'}},valueFormatter:function(v){return v+' 万千瓦';}}),
+    grid:{left:6,right:46,top:8,bottom:6,containLabel:true},
+    xAxis:{type:'value',splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10},axisLine:{show:false},axisTick:{show:false}},
+    yAxis:{type:'category',data:cities.map(function(c){return c[0];}),axisLabel:{color:YL,fontSize:11},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    series:[{type:'bar',barWidth:'58%',data:cities.map(function(c,i){return {value:c[1],itemStyle:{borderRadius:[0,5,5,0],color:grad(i>=cities.length-3?'rgba(246,184,60,.2)':'rgba(56,189,248,.14)',i>=cities.length-3?'#F6B83C':'#38BDF8')}};}),label:{show:true,position:'right',color:'#CFE0EE',fontSize:11,fontFamily:'Space Grotesk'}}]
+  },true);
+
+  /* 近30天调节实绩 柱+7日均线;今日维度若有真值(/api/capacity/history)则接真,否则合成 */
+  var days=[],bars=[],ma=[],histTitle=d.histTitle;
+  if(REAL_HIST&&period==='今日'){
+    days=REAL_HIST.labels.slice();
+    bars=REAL_HIST.values.slice();
+    histTitle='日调节实绩';
+  }else{
+    for(var i=0;i<d.histN;i++){days.push(i+1);bars.push(+(d.base+d.amp*Math.sin(i/4)+Math.sin(i*1.7)*25+i*d.slope).toFixed(1));}
+  }
+  for(var i=0;i<bars.length;i++){var s=0,n=0;for(var k=Math.max(0,i-6);k<=i;k++){s+=bars[k];n++;}ma.push(+(s/n).toFixed(1));}
+  cHist.setOption({
+    tooltip:tip({trigger:'axis'}),legend:{top:0,right:6,itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:[histTitle,'7日均线']},
+    grid:{left:6,right:10,top:28,bottom:6,containLabel:true},
+    xAxis:{type:'category',data:days,axisLabel:{color:AT,fontSize:10,interval:4},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    yAxis:{type:'value',splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10}},
+    series:[
+      {name:histTitle,type:'bar',data:bars,barWidth:'52%',itemStyle:{borderRadius:[4,4,0,0],color:grad('#38BDF8','rgba(56,189,248,.12)',1)}},
+      {name:'7日均线',type:'line',data:ma,smooth:true,symbol:'none',lineStyle:{width:2.4,color:'#F6B83C',shadowBlur:8,shadowColor:'rgba(246,184,60,.4)'}}
+    ]
+  },true);
+
+  /* 数据可信三档 环图 */
+  cTrust.setOption({
+    tooltip:tip({trigger:'item',formatter:'{b}<br/>{c} ({d}%)'}),
+    legend:{bottom:2,left:'center',icon:'circle',itemWidth:8,itemHeight:8,textStyle:{color:AT,fontSize:11.5}},
+    series:[{type:'pie',radius:['52%','74%'],center:['50%','44%'],itemStyle:{borderColor:'#070D18',borderWidth:3},label:{show:false},
+      data:[{name:'优(实测)',value:d.trust[0],itemStyle:{color:'#34D399'}},{name:'普(经验值)',value:d.trust[1],itemStyle:{color:'#38BDF8'}},{name:'警(数据不足)',value:d.trust[2],itemStyle:{color:'#F6B83C'}}]}]
+  },true);
+}
+
+/* 段控真切换 */
+document.querySelectorAll('#periodSeg b').forEach(function(b){
+  b.onclick=function(){
+    document.querySelectorAll('#periodSeg b').forEach(function(x){x.classList.remove('on');});
+    b.classList.add('on');
+    render(b.textContent.trim());
+  };
+});
+render('今日');
+window.addEventListener('resize',function(){cRank.resize();cHist.resize();cTrust.resize();});
+
+/* ── 真实后端接入(VPP.api 优先;不可用/失败保留临时维度数据,不报错) ──
+   首屏已渲染临时,在线时用 /api/sim/dashboard 真值覆盖「今日」维度:
+   当前可调能力 total.cap、去重户数 total.u、地市排行 by_city、场景实绩覆盖 scen_cov。
+   本周/本月仍用页面内置临时维度数据(段控真切换不变)。*/
+(function(){
+  if(!(window.VPP&&VPP.api&&VPP.ready))return;
+  var SPECIAL=['高温','低温','暴雨','冻雨','强风','节假日']; // 场景实绩覆盖分母 6
+  function patchToday(d){
+    if(!d)return;
+    var t=DATA['今日'];
+    if(d.total){
+      if(d.total.cap!=null)t.adj=+d.total.cap;
+      if(d.total.u!=null)t.hu=+d.total.u;
+    }
+    if(Array.isArray(d.by_city)&&d.by_city.length){
+      t.cities=d.by_city.slice().sort(function(a,b){return (b.wan||0)-(a.wan||0);})
+        .map(function(c){return [c.city,+Number(c.wan||0).toFixed(2)];});
+    }
+    if(Array.isArray(d.scen_cov)){
+      var hit=d.scen_cov.filter(function(s){return s&&s.users>0&&SPECIAL.some(function(k){return s.key===k||(s.name&&s.name.indexOf(k)>=0);});});
+      t.scene=hit.length;
+      var names=hit.map(function(s){return s.name||s.key;});
+      t.sceneSub=(names.length?names.join('/')+' 有实绩':'暂无特殊场景实绩')+(hit.length<6?' · 其余 '+(6-hit.length)+' 项需回退':'');
+    }
+    var cur=document.querySelector('#periodSeg b.on');
+    if(!cur||cur.textContent.trim()==='今日')render('今日');
+  }
+  function reRenderToday(){
+    var cur=document.querySelector('#periodSeg b.on');
+    if(!cur||cur.textContent.trim()==='今日')render('今日');
+  }
+  /* 实时负荷 KPI:省级真实负荷与同比(/api/forecast/core?level=province 的 实时负荷.kw/.yoy)。
+     仅覆盖「今日」维度;本周/本月仍为页面内置峰值负荷口径。 */
+  function patchLoad(j){
+    if(!j||!j['实时负荷'])return;
+    var rt=j['实时负荷'], t=DATA['今日'];
+    if(rt.kw!=null&&isFinite(Number(rt.kw)))t.load=+Number(rt.kw);
+    if(rt.yoy!=null&&isFinite(Number(rt.yoy)))t.cmp=+Number(rt.yoy);
+    reRenderToday();
+  }
+  /* 近30天调节实绩:真值(/api/capacity/history?limit=30 的 capacityKw,单位万千瓦)。
+     取到则接真;取不到则保留合成图。 */
+  function patchHist(j){
+    var recs=(j&&j.records)||[];
+    if(!recs.length)return;
+    var asc=recs.slice().reverse(); // 接口为倒序,转为时间正序
+    REAL_HIST={
+      labels:asc.map(function(r){var dt=String(r.date||'');var m=/(\d{2})-(\d{2})$/.exec(dt);return m?m[1]+'-'+m[2]:dt;}),
+      values:asc.map(function(r){return +Number(r.capacityKw||0).toFixed(2);})
+    };
+    reRenderToday();
+  }
+  VPP.ready.then(function(live){
+    if(!live)return;
+    VPP.api('/api/sim/dashboard').then(patchToday).catch(function(){})
+      .then(function(){return VPP.api('/api/capacity/summary');}).then(function(D0){var c=(D0&&D0['可调能力'])||{};var t=DATA['今日'];if(c.totalCapacityKw!=null)t.adj=+c.totalCapacityKw;if(c.dedupUserCount!=null)t.hu=+c.dedupUserCount;reRenderToday();}).catch(function(){})
+      .then(function(){return VPP.api('/api/capacity/region?level=province');}).then(function(D1){var rk=(D1&&D1['可调能力排行'])||[];if(rk.length){DATA['今日'].cities=rk.map(function(r){return [r.regionName,+Number(r.capacityKw||0).toFixed(2)];}).sort(function(a,b){return b[1]-a[1];});reRenderToday();}}).catch(function(){}); /* 今日维度统一 canonical 745.44/2097,与大屏一致 */
+    VPP.api('/api/forecast/core?level=province').then(patchLoad).catch(function(){});
+    VPP.api('/api/capacity/history?limit=30').then(patchHist).catch(function(){});
+  }).catch(function(){});
+})();
+</script>
+</body>
+</html>

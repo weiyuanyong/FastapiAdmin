@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>可调度资源池构建 · 异构资源聚合 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.seg2{display:inline-flex;background:var(--sunken-2);border:1px solid var(--bd);border-radius:9px;overflow:hidden}
+.seg2 b{padding:6px 13px;font-size:12px;color:var(--ink-2);cursor:pointer;font-weight:500;transition:.15s}
+.seg2 b.on{background:rgba(56,189,248,.16);color:var(--cyan)}
+.clrow{display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px solid var(--bd-2);font-size:12px;line-height:1.55}
+.clrow .cn{color:var(--ink);font-weight:600;width:86px;flex-shrink:0}
+.clrow .cm{flex:1;color:var(--ink-3);min-width:0}
+.clrow .cv{width:92px;flex-shrink:0;text-align:right;font-family:var(--mono);color:var(--ink)}
+.builder{display:grid;grid-template-columns:1fr 300px;gap:16px}
+.reslist{display:flex;flex-direction:column;gap:8px;max-height:320px;overflow-y:auto}
+.resrow{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;background:var(--sunken);border:1px solid var(--bd-2);cursor:pointer;transition:.16s}
+.resrow:hover{border-color:var(--cyan)}
+.resrow.sel{background:rgba(56,189,248,.12);border-color:var(--cyan)}
+.resrow .cb{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--ink-3);display:grid;place-items:center;font-size:11px;font-weight:700;color:#04101c;flex-shrink:0}
+/* 浅色主题下 --cyan 是深蓝,勾号必须转白;深色下 --cyan 是亮蓝,勾号保持深色 */
+.resrow.sel .cb,.aggrow.sel .cb{background:var(--cyan);border-color:var(--cyan)}
+body.light .resrow.sel .cb,body.light .aggrow.sel .cb{color:#fff}
+.resrow .caret{width:12px;color:var(--cyan);font-size:10px;transition:transform .16s;flex-shrink:0}
+.resrow.open .caret{transform:rotate(90deg)}
+.agglist{margin:4px 0 8px 26px;display:flex;flex-direction:column;gap:4px}
+.aggrow{display:flex;align-items:center;gap:9px;padding:5px 10px;border-radius:7px;background:var(--sunken-2);border:1px solid var(--bd-2);cursor:pointer;font-size:12px;transition:.14s}
+.aggrow:hover{border-color:var(--cyan)}
+.aggrow.sel{background:rgba(56,189,248,.10);border-color:var(--cyan)}
+.aggrow .cb{width:14px;height:14px;border-radius:4px;border:1.5px solid var(--ink-3);display:grid;place-items:center;font-size:10px;font-weight:700;color:#04101c;flex-shrink:0}
+.mgpanel{background:var(--sunken);border:1px solid var(--bd);border-radius:12px;padding:16px}
+.mgstat{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--bd-2);font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'agg-pool',crumb:['异构资源聚合','可调度资源池构建']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function(md){
+  var root = document.getElementById('root');
+  // 平台返回的户数/容量字段为字符串,统一转数值(否则求和会字符串拼接)
+  var res = md.resources.filter(function(r){return r.name!=='未分类';})
+    .map(function(r){return {name:r.name,users:+r.users,cap_wan:+r.cap_wan};});
+  var totalWan = md.meta.adjustableWan;
+  // 资源池口径:登记容量合计(879.50)与去重后资源池总量(745.44)不同,
+  // 按同一比例把各类资源折算到资源池口径,使拓扑树逐层相加恰好等于 745.44。
+  var regSum = res.reduce(function(a,r){return a+r.cap_wan;},0);
+  var K = totalWan/regSum;
+  res.forEach(function(r){ r.pool = +(r.cap_wan*K).toFixed(2); });
+  // 尾差补到最大的一类,保证严格相加等于 totalWan
+  var poolSum = +res.reduce(function(a,r){return a+r.pool;},0).toFixed(2);
+  if(poolSum!==totalWan){
+    var big=res.reduce(function(a,r){return r.pool>a.pool?r:a;},res[0]);
+    big.pool=+(big.pool+(totalWan-poolSum)).toFixed(2);
+  }
+  // 各类资源的聚合商家数(与 p01/p02 同源)
+  var AGGN={}; EXT.aggregators(md).forEach(function(a){ AGGN[a.res]=(AGGN[a.res]||0)+1; });
+
+  // 三特征分析(与聚合总览一致口径)
+  var FEAT = {
+    '分布式光伏':   {rate:'慢速(分钟级)',scale:'大规模',carbon:'零碳',family:'新能源出力集群'},
+    '工业可调负荷': {rate:'中速(分钟级)',scale:'大规模',carbon:'高碳',family:'工业负荷集群'},
+    '储能':         {rate:'秒级',scale:'中规模',carbon:'低碳',family:'储能调节集群'},
+    '中央空调':     {rate:'快速(秒级)',scale:'中规模',carbon:'中碳',family:'温控负荷集群'},
+    '充电桩':       {rate:'快速(秒级)',scale:'小规模',carbon:'低碳',family:'交通负荷集群'}
+  };
+
+  var html = EXT.pageHead('可调度资源池构建',
+    '按调节特性动态划分聚类集群，生成带拓扑关系的资源池清单');
+
+  html += EXT.kpiRow([
+    {label:'资源池总容量',value:totalWan,unit:'万kW',color:EXT.C.cyan,sub:'全省去重口径'},
+    {label:'资源集群',value:res.length,unit:'个',color:EXT.C.teal,sub:'按三特征划分'},
+    {label:'覆盖地市',value:md.cities.length,unit:'市',color:EXT.C.mint,sub:'省域资源池'},
+    {label:'可编组虚拟机组',value:md.cities.length*res.length,unit:'个',color:EXT.C.violet,
+     sub:md.cities.length+' 地市 × '+res.length+' 类资源'}
+  ]);
+
+  /* 集群划分:tab 放卡片标题行右端,图与说明左右分栏(图不铺满整宽) */
+  var DIMS=[{k:'rate',n:'按调节速率'},{k:'scale',n:'按调节规模'},{k:'carbon',n:'按碳排特性'}];
+  var seg='<span class="seg2" id="segDim">'+DIMS.map(function(d,i){
+    return '<b class="'+(i===0?'on':'')+'" data-d="'+d.k+'">'+d.n+'</b>';}).join('')+'</span>';
+  html += '<div class="glass" style="padding:16px 18px;margin-bottom:16px">'
+    +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">'
+    +'<span style="font-size:14px;font-weight:600;color:var(--ink)">资源集群划分</span>'
+    +'<span style="flex:1"></span>'+seg+'</div>'
+    +'<div style="display:grid;grid-template-columns:1.25fr 1fr;gap:20px;align-items:start">'
+      +'<div id="chCluster" style="height:280px"></div>'
+      +'<div><div id="clTitle" style="font-size:13px;font-weight:600;color:var(--ink);margin-bottom:4px"></div>'
+      +'<div id="clDesc" style="font-size:11.5px;color:var(--ink-3);line-height:1.7;margin-bottom:10px"></div>'
+      +'<div id="clRows"></div></div>'
+    +'</div></div>';
+
+  // 拓扑树:省域池 → 资源集群 → 末端资源(逐层容量按资源池口径,相加等于 745.44)
+  html += EXT.card('资源池拓扑树',
+    '<div id="chTree" style="height:420px"></div>'
+    +'<div style="font-size:11.5px;color:var(--ink-3);padding-top:8px;line-height:1.6">逐层容量按资源池口径分摊，末端相加等于省域池 '+totalWan+' 万kW；聚合商登记容量合计 '+regSum.toFixed(2)+' 万kW 为未去重口径。</div>');
+
+  // 动态聚合
+  html += EXT.card('虚拟机组动态聚合',
+    '<div class="builder"><div><div style="font-size:12px;color:var(--ink-2);margin-bottom:10px">勾选纳入虚拟机组的资源类型:</div><div class="reslist" id="resList"></div></div>'
+    +'<div class="mgpanel"><div style="font-size:13px;font-weight:600;color:var(--ink);margin-bottom:12px">新虚拟机组预览</div>'
+    +'<div class="mgstat"><span style="color:var(--ink-2)">纳入资源类型</span><span id="mgTypes" style="color:var(--ink);font-family:var(--mono)">0</span></div>'
+    +'<div class="mgstat"><span style="color:var(--ink-2)">聚合容量</span><span id="mgCap" style="color:var(--cyan);font-family:var(--mono)">0 万kW</span></div>'
+    +'<div class="mgstat"><span style="color:var(--ink-2)">覆盖聚合商</span><span id="mgAgg" style="color:var(--ink);font-family:var(--mono)">0 家</span></div>'
+    +'<div class="mgstat" style="border:0"><span style="color:var(--ink-2)">占省域池</span><span id="mgPct" style="color:var(--mint);font-family:var(--mono)">0%</span></div>'
+    +'<div style="margin-top:14px;padding:9px;border-radius:8px;background:rgba(56,189,248,.1);text-align:center;color:var(--cyan);font-size:12.5px;cursor:pointer" id="mgGen">⊕ 生成虚拟机组</div>'
+    +'<div id="mgResult" style="margin-top:10px;font-size:11.5px;color:var(--mint);text-align:center"></div></div></div>');
+
+  root.innerHTML = html;
+  var base = EXT.echartsBase();  // 主题切换时重新赋值
+
+  /* 集群划分:横向堆叠条(类别少、标签长,横向比竖向紧凑好读),右侧同步集群明细 */
+  var DIMTXT={
+    rate:  {t:'按调节速率划分',d:'依据资源从收到指令到出力到位所需时间分档。秒级资源可承接实时调节,分钟级资源承担日内平移。'},
+    scale: {t:'按调节规模划分',d:'依据单类资源可调容量量级分档。大规模资源决定资源池基数,小规模资源用于精细调节。'},
+    carbon:{t:'按碳排特性划分',d:'依据资源用电或出力对应的碳排强度分档。零碳与低碳资源优先调用可降低整体碳排。'}
+  };
+  /* 条形填充色:浅色主题下 EXT.RES_COLOR 走的是为细线/小字优化的深色板,大块填充会发闷。
+     这里改用高亮度色板(与深色主题同一组亮色),白底上依然清晰且不沉闷。
+     取值刻意与 theme-persist.js TOKENS 表里的深色板值错开 1~2 个色阶:该表会把
+     图表 option 与内联 style 里的同值就地换成当前主题同位色 —— 若沿用表内原值,
+     浅色主题下左侧条形图会被换成深色板,而右侧方框(innerHTML 写入,初次加载不经
+     recolorDom)仍是亮色,两边对不上。错开后左右两侧一律保持这一组亮色。      */
+  var VIVID={'分布式光伏':'#3BB9F5','工业可调负荷':'#F5B23A','储能':'#2BD0BC','中央空调':'#9A8AF8','充电桩':'#F37799'};
+  function barColor(n){ return VIVID[n]||EXT.RES_COLOR[n]; }
+  var curDim='rate';
+  var ecC = echarts.init(document.getElementById('chCluster'));
+  function drawCluster(dim){
+    curDim=dim;
+    var groups={};
+    res.forEach(function(r){var k=FEAT[r.name][dim];(groups[k]=groups[k]||[]).push(r);});
+    var cats=Object.keys(groups);
+    var series=res.map(function(r){
+      return {name:r.name,type:'bar',stack:'x',barWidth:'52%',
+        data:cats.map(function(c){return (groups[c].indexOf(r)>=0)?r.pool:0;}),
+        itemStyle:{color:barColor(r.name),borderRadius:2,borderColor:'rgba(255,255,255,.35)',borderWidth:1}};
+    });
+    ecC.setOption({backgroundColor:'transparent',
+      grid:{left:6,right:16,top:8,bottom:26,containLabel:true},
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow'},backgroundColor:base.tooltip.backgroundColor,
+        borderColor:base.tooltip.borderColor,textStyle:base.tooltip.textStyle,
+        formatter:function(a){
+          var out='<b>'+a[0].axisValue+'</b>';
+          a.forEach(function(x){ if(x.value>0) out+='<br/>'+x.marker+x.seriesName+' '+x.value.toFixed(2)+' 万kW'; });
+          return out;
+        }},
+      xAxis:{type:'value',name:'万kW',nameTextStyle:{color:base._AT,fontSize:9},
+        axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      yAxis:{type:'category',data:cats,axisLabel:{color:base._AT,fontSize:11},
+        axisLine:{lineStyle:{color:base._AX}},axisTick:{show:false}},
+      series:series},true);
+
+    // 右侧说明与集群明细
+    var info=DIMTXT[dim];
+    document.getElementById('clTitle').textContent=info.t;
+    document.getElementById('clDesc').textContent=info.d;
+    document.getElementById('clRows').innerHTML=cats.map(function(c){
+      var sum=groups[c].reduce(function(a,r){return a+r.pool;},0);
+      return '<div class="clrow"><span class="cn">'+c+'</span>'+
+        '<span class="cm">'+groups[c].map(function(r){
+           return '<span style="color:'+barColor(r.name)+'">\u25a0</span> '+r.name;
+         }).join('　')+'</span>'+
+        '<span class="cv">'+sum.toFixed(2)+'<span style="font-size:10px;color:var(--ink-3);margin-left:3px">万kW</span></span></div>';
+    }).join('')+
+    '<div style="font-size:11px;color:var(--ink-3);padding-top:9px">'+cats.length+' 个集群，合计 '+totalWan+' 万kW</div>';
+  }
+  drawCluster('rate');
+  document.getElementById('segDim').addEventListener('click',function(e){
+    if(e.target.tagName!=='B') return;
+    [].forEach.call(this.children,function(b){b.classList.remove('on');});
+    e.target.classList.add('on'); drawCluster(e.target.dataset.d);
+  });
+
+  // 拓扑树
+  var famMap={};
+  res.forEach(function(r){var f=FEAT[r.name].family;(famMap[f]=famMap[f]||[]).push(r);});
+  var treeChildren=Object.keys(famMap).map(function(f){
+    var kids=famMap[f].map(function(r){return {name:r.name+'\n'+r.pool.toFixed(2)+'万kW',value:r.pool,itemStyle:{color:EXT.RES_COLOR[r.name]}};});
+    var sum=famMap[f].reduce(function(a,r){return a+r.pool;},0);
+    return {name:f+'\n'+sum.toFixed(2)+'万kW',value:sum,children:kids,itemStyle:{color:EXT.C.cyan}};
+  });
+  var treeSum=res.reduce(function(a,r){return a+r.pool;},0);
+  var ecT = echarts.init(document.getElementById('chTree'));
+  ecT.setOption({backgroundColor:'transparent',
+    tooltip:{trigger:'item',triggerOn:'mousemove',backgroundColor:base.tooltip.backgroundColor,borderColor:base.tooltip.borderColor,textStyle:base.tooltip.textStyle},
+    series:[{type:'tree',data:[{name:'省域资源池\n'+treeSum.toFixed(2)+'万kW',value:treeSum,children:treeChildren,itemStyle:{color:EXT.C.violet}}],
+      left:'12%',right:'20%',top:'3%',bottom:'3%',symbolSize:11,orient:'LR',
+      label:{color:base._AT,fontSize:10.5,position:'top',align:'center'},
+      leaves:{label:{position:'right',align:'left'}},
+      lineStyle:{color:base._AX,width:1.2,curveness:.4},expandAndCollapse:true,initialTreeDepth:3}]},true);
+
+  /* 动态聚合:资源类型行可展开,逐个勾选该类型下的聚合商。
+     点标题=展开/收起;点勾选框=该类型全选/全不选;子行=单选某家聚合商。
+     三态:全选(✓) / 部分选(–) / 未选(空)。                              */
+  var AGGLIST={}; EXT.aggregators(md).forEach(function(a){ (AGGLIST[a.res]=AGGLIST[a.res]||[]).push(a); });
+  var pick={};                       // {资源类型: {聚合商名: true}}
+  res.forEach(function(r){ pick[r.name]={}; });
+  function nPick(n){ return Object.keys(pick[n]).filter(function(k){return pick[n][k];}).length; }
+
+  document.getElementById('resList').innerHTML = res.map(function(r){
+    var list=AGGLIST[r.name]||[];
+    return '<div><div class="resrow" data-n="'+r.name+'">'
+      +'<span class="caret">▶</span><span class="cb"></span>'
+      +'<span style="width:10px;height:10px;border-radius:3px;background:'+barColor(r.name)+';flex-shrink:0"></span>'
+      +'<span style="flex:1;color:var(--ink);font-size:13px">'+r.name+'</span>'
+      +'<span class="pk" style="font-family:var(--mono);color:var(--ink-2);font-size:12px">0/'+list.length+' 家</span></div>'
+      +'<div class="agglist" data-n="'+r.name+'" style="display:none">'
+      +list.map(function(a){
+        return '<div class="aggrow" data-n="'+r.name+'" data-a="'+a.name+'"><span class="cb"></span>'
+          +'<span style="flex:1;color:var(--ink-2)">'+a.name+'</span>'
+          +'<span style="font-family:var(--mono);color:var(--ink-3);font-size:11px">'+(a.cap*K).toFixed(2)+' 万kW</span></div>';
+      }).join('')+'</div></div>';
+  }).join('');
+
+  function syncRow(n){
+    var list=AGGLIST[n]||[], k=nPick(n);
+    var row=document.querySelector('.resrow[data-n="'+n+'"]');
+    row.classList.toggle('sel',k>0);
+    row.querySelector('.cb').textContent = k===0?'':(k===list.length?'✓':'–');
+    row.querySelector('.pk').textContent = k+'/'+list.length+' 家';
+    document.querySelectorAll('.aggrow[data-n="'+n+'"]').forEach(function(ar){
+      var on=!!pick[n][ar.dataset.a];
+      ar.classList.toggle('sel',on);
+      ar.querySelector('.cb').textContent=on?'✓':'';
+    });
+  }
+  function updateMg(){
+    var cap=0,agg=0,types=0;
+    res.forEach(function(r){
+      var k=nPick(r.name); if(!k) return;
+      types++; agg+=k;
+      (AGGLIST[r.name]||[]).forEach(function(a){ if(pick[r.name][a.name]) cap+=a.cap*K; });
+    });
+    document.getElementById('mgTypes').textContent=types;
+    document.getElementById('mgCap').textContent=cap.toFixed(2)+' 万kW';
+    document.getElementById('mgAgg').textContent=agg+' 家';
+    document.getElementById('mgPct').textContent=(cap/totalWan*100).toFixed(1)+'%';
+  }
+  document.getElementById('resList').addEventListener('click',function(e){
+    var ar=e.target.closest('.aggrow');
+    if(ar){ var n=ar.dataset.n; pick[n][ar.dataset.a]=!pick[n][ar.dataset.a]; syncRow(n); updateMg(); return; }
+    var rr=e.target.closest('.resrow');
+    if(!rr) return;
+    var n=rr.dataset.n, list=AGGLIST[n]||[];
+    if(e.target.classList.contains('cb')){          // 勾选框:全选 / 全不选
+      var all=nPick(n)===list.length;
+      list.forEach(function(a){ pick[n][a.name]=!all; });
+      syncRow(n); updateMg(); return;
+    }
+    var box=document.querySelector('.agglist[data-n="'+n+'"]');  // 其余位置:展开/收起
+    var open=box.style.display!=='none';
+    box.style.display=open?'none':'flex';
+    rr.classList.toggle('open',!open);
+  });
+  res.forEach(function(r){ syncRow(r.name); });
+  updateMg();
+
+  document.getElementById('mgGen').onclick=function(){
+    var types=res.filter(function(r){return nPick(r.name)>0;});
+    if(!types.length){document.getElementById('mgResult').textContent='请先勾选聚合商';return;}
+    var agg=types.reduce(function(a,r){return a+nPick(r.name);},0);
+    document.getElementById('mgResult').innerHTML='✓ 已生成虚拟机组<br/>含 '+types.length+' 类资源 / '+agg+' 家聚合商,可统一调度';
+  };
+
+  window.addEventListener('resize',function(){ecC.resize();ecT.resize();});
+  // 切主题后重新取轴/提示色并重绘,避免沿用切换前烤死的配色
+  window.addEventListener('vpp:themechange',function(){ base=EXT.echartsBase(); drawCluster(curDim); });
+});
+</script>
+</body>
+</html>

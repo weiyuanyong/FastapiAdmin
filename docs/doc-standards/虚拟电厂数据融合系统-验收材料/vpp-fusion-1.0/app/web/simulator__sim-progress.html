@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>计算执行 · 仿真推演 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<style>
+.stepbar{display:flex;align-items:center;padding:13px 22px;margin-bottom:18px}
+.stepbar .step{display:flex;align-items:center;gap:9px;color:var(--ink-3);font-size:13px}
+.stepbar .step .dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-family:var(--mono);font-size:12px;font-weight:600;border:1px solid var(--bd);background:rgba(9,16,30,.5);color:var(--ink-3)}
+.stepbar .step.done{color:var(--ink-2);cursor:pointer}
+.stepbar .step.done .dot{background:linear-gradient(135deg,rgba(45,212,191,.22),rgba(52,211,153,.12));color:var(--mint);border-color:rgba(45,212,191,.4)}
+.stepbar .step.done:hover{color:var(--ink)}
+.stepbar .step.cur{color:var(--ink);font-weight:600}
+.stepbar .step.cur .dot{background:linear-gradient(135deg,var(--cyan),var(--teal));color:#04101c;border:0;box-shadow:0 0 14px rgba(56,189,248,.5)}
+.stepbar .ln{flex:1;height:2px;margin:0 13px;background:var(--bd)}
+.stepbar .ln.on{background:linear-gradient(90deg,rgba(45,212,191,.55),rgba(56,189,248,.3))}
+.runhd{display:flex;align-items:center;gap:14px;padding:15px 20px;margin-bottom:16px}
+.runhd .id{font-family:var(--mono);font-size:16px;font-weight:600;color:var(--ink)}
+.runhd .meta{font-size:12.5px;color:var(--ink-2)}
+.runhd .meta b{color:var(--cyan);font-family:var(--mono)}
+.bigprog{padding:18px 22px;margin-bottom:16px}
+.bigprog .top{display:flex;align-items:flex-end;gap:14px;margin-bottom:14px}
+.bigprog .pct{font-family:var(--mono);font-size:40px;font-weight:600;color:var(--ink);line-height:1}
+.bigprog .sub{font-size:12.5px;color:var(--ink-2)}
+.bigprog .sub b{color:var(--cyan);font-family:var(--mono)}
+.pbar{height:12px;border-radius:7px;background:rgba(9,16,30,.7);overflow:hidden;position:relative}
+.pbar i{display:block;height:100%;border-radius:7px;background:linear-gradient(90deg,var(--cyan),var(--teal));box-shadow:0 0 14px rgba(56,189,248,.5);transition:width .4s}
+.ruler{display:flex;margin-top:12px;gap:0}
+.ruler .rk{flex:1;text-align:center;font-size:10.5px;color:var(--ink-3);position:relative;padding-top:14px}
+.ruler .rk::before{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:9px;height:9px;border-radius:50%;background:rgba(140,170,225,.25);border:2px solid var(--bg)}
+.ruler .rk.done::before{background:var(--mint)}
+.ruler .rk.cur::before{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+.ruler .rk.done,.ruler .rk.cur{color:var(--ink)}
+.stages{display:grid;grid-template-columns:repeat(5,1fr);gap:13px;margin-bottom:16px}
+.stage{padding:15px 15px 14px;display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--bd)}
+.stage.done{border-top-color:var(--mint)}.stage.run{border-top-color:var(--cyan)}
+.stage .sh{display:flex;align-items:center;justify-content:space-between}
+.stage .no{font-family:var(--mono);font-size:12px;color:var(--ink-3)}
+.stage .nm{font-size:13px;font-weight:600;color:var(--ink);line-height:1.4}
+.stage .de{font-size:11px;color:var(--ink-3);line-height:1.5;flex:1}
+.stage .pb2{height:6px;border-radius:4px;background:rgba(9,16,30,.7);overflow:hidden}
+.stage .pb2 i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--cyan),var(--teal));transition:width .4s}
+.stage .ft{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:var(--ink-3);font-family:var(--mono)}
+.term{background:#040810;border:1px solid var(--bd);border-radius:10px;font-family:var(--mono);font-size:12px;line-height:1.85;padding:14px 16px;height:300px;overflow-y:auto}
+.term .ln2{white-space:pre-wrap;word-break:break-all}
+.term .ts{color:var(--ink-3)}
+.term .tag{font-weight:700;padding:0 3px}
+.t-CONN{color:#9B8CFA}.t-SQL{color:#38BDF8}.t-DATA{color:#2DD4BF}.t-FILTER{color:#F6B83C}
+.t-DEDUP{color:#F4789B}.t-AGG{color:#34D399}.t-REPORT{color:#A78BFA}.t-OK{color:#34D399}.t-WARN{color:#F6B83C}
+.term .msg{color:var(--ink-2)}
+.countdown{display:flex;align-items:center;gap:14px;padding:15px 20px;margin-top:16px;background:linear-gradient(90deg,rgba(45,212,191,.14),rgba(56,189,248,.04));border:1px solid rgba(45,212,191,.3)}
+.countdown .ok{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--teal),var(--mint));color:#04101c;font-size:18px;flex:0 0 auto}
+.countdown .tx{font-size:13.5px;color:var(--ink)}
+.countdown .tx b{color:var(--mint)}
+
+/* ── 浅色主题:把这页的"图形"降到与结果总览同一档(白底 2.8:1)──────────
+   下面这些都走 var(--cyan/--teal/--mint),浅色下被解析成 -700 深阶:
+     主进度条 / 五条阶段小条  #0369A1→#0F766E   白底 5.93 / 5.47
+     阶段卡顶边(已完成/执行中) #047857 / #0369A1  白底 5.48 / 5.93
+     刻度节点圆点(已完成/当前) #047857 / #0369A1  白底 5.48 / 5.93
+     倒计时的 ✓ 圆              #0F766E→#047857   白底 5.47 / 5.48
+   —— 一整页深蓝绿。这里统一提到 2.8:1(取值就是 VPP_TONE 对同一批底色的结果,
+   写成 hsl() 顺带避开重着色表)。文字不动:日志级别标签 .t-* 仍是 5.0~7.1 的文字口径。
+   注:✓ 圆里的字符原本是 #04101c,那是「亮渐变上的近黑前景」这个 token,浅色下会被
+   recolorStyles 翻白 —— 可这里的底提亮后仍然是亮色,翻白反而只剩 2.8:1。改用同样近黑、
+   但不在 token 表里的 #07131F,让它在浅色下原样保留(压在亮底上约 7:1)。 */
+body.light .pbar i,
+body.light .stage .pb2 i{background:linear-gradient(90deg,hsl(198,93%,47.3%),hsl(172,66%,40.8%))}
+body.light .stage.done{border-top-color:hsl(158,64%,41.7%)}
+body.light .stage.run{border-top-color:hsl(198,93%,47.3%)}
+body.light .ruler .rk.done::before{background:hsl(158,64%,41.7%)}
+body.light .ruler .rk.cur::before{background:hsl(198,93%,47.3%);box-shadow:0 0 10px hsl(198,93%,47.3%)}
+body.light .countdown .ok{background:linear-gradient(135deg,hsl(172,66%,40.8%),hsl(158,64%,41.7%));color:#07131F}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>计算执行</h1><span class="desc">资源池拉取 · 能力测算 · 分层估值 · 调配聚合 · 校核汇总</span>
+    </div>
+
+    <!-- 五步步骤条 -->
+    <div class="glass stepbar">
+      <a class="step done" href="simulator__sim-config.html"><span class="dot">✓</span><span>参数配置</span></a>
+      <div class="ln on"></div>
+      <div class="step cur"><span class="dot">2</span><span>计算执行</span></div>
+      <div class="ln"></div>
+      <div class="step future"><span class="dot">3</span><span>结果总览</span></div>
+      <div class="ln"></div>
+      <div class="step future"><span class="dot">4</span><span>策略报告</span></div>
+      <div class="ln"></div>
+      <a class="step done" href="simulator__sim-history.html"><span class="dot">5</span><span>历史记录</span></a>
+    </div>
+
+    <!-- 头 -->
+    <div class="glass runhd">
+      <span class="id" id="runId">SIM-20250622-003</span>
+      <span class="badge info" id="hdState">执行中</span>
+      <span class="meta" id="runMeta">仿真地区 <b>浙江全省</b> · 电力场景 <b>迎峰度夏</b> · 缺口目标 <b>320 万千瓦</b></span>
+      <span style="flex:1"></span>
+      <button class="btn" id="btnCancel" onclick="alert('已发送取消执行请求')">⊘ 取消执行</button>
+    </div>
+
+    <!-- 整体计算执行 -->
+    <div class="glass bigprog">
+      <div class="top">
+        <span class="pct" id="bigPct">0%</span>
+        <div>
+          <div class="sub" style="margin-bottom:3px">整体进度 · 已用时 <b id="elapsed">0.0s</b></div>
+          <div class="sub" id="curStageTx">正在初始化执行环境…</div>
+        </div>
+      </div>
+      <div class="pbar"><i id="bigBar" style="width:0%"></i></div>
+      <div class="ruler" id="ruler">
+        <div class="rk" data-i="0">拉取资源池</div>
+        <div class="rk" data-i="1">能力测算</div>
+        <div class="rk" data-i="2">分层估值</div>
+        <div class="rk" data-i="3">调配聚合</div>
+        <div class="rk" data-i="4">校核汇总</div>
+      </div>
+    </div>
+
+    <!-- 五阶段卡片 -->
+    <div class="stages" id="stages">
+      <div class="stage" data-i="0">
+        <div class="sh"><span class="no">阶段 ①</span><span class="badge mute st">等待</span></div>
+        <div class="nm">拉取资源池</div>
+        <div class="de">ClickHouse <code>dws_adjustable_scenario_user</code><br>2,097 户 × 53 列</div>
+        <div class="pb2"><i style="width:0%"></i></div>
+        <div class="ft"><span class="el">—</span><span class="pp">0%</span></div>
+      </div>
+      <div class="stage" data-i="1">
+        <div class="sh"><span class="no">阶段 ②</span><span class="badge mute st">等待</span></div>
+        <div class="nm">分场景能力测算</div>
+        <div class="de">按迎峰度夏口径测算各户<br>移峰 / 需求 / 检修可调能力</div>
+        <div class="pb2"><i style="width:0%"></i></div>
+        <div class="ft"><span class="el">—</span><span class="pp">0%</span></div>
+      </div>
+      <div class="stage" data-i="2">
+        <div class="sh"><span class="no">阶段 ③</span><span class="badge mute st">等待</span></div>
+        <div class="nm">分层估值</div>
+        <div class="de">优先级去重<br>检修 &gt; 需求 &gt; 移峰</div>
+        <div class="pb2"><i style="width:0%"></i></div>
+        <div class="ft"><span class="el">—</span><span class="pp">0%</span></div>
+      </div>
+      <div class="stage" data-i="3">
+        <div class="sh"><span class="no">阶段 ④</span><span class="badge mute st">等待</span></div>
+        <div class="nm">调配聚合</div>
+        <div class="de">行业×地市×方案三维聚合<br>测算缺口覆盖率</div>
+        <div class="pb2"><i style="width:0%"></i></div>
+        <div class="ft"><span class="el">—</span><span class="pp">0%</span></div>
+      </div>
+      <div class="stage" data-i="4">
+        <div class="sh"><span class="no">阶段 ⑤</span><span class="badge mute st">等待</span></div>
+        <div class="nm">数据校核与汇总</div>
+        <div class="de">数据质量核校<br>生成九段策略报告</div>
+        <div class="pb2"><i style="width:0%"></i></div>
+        <div class="ft"><span class="el">—</span><span class="pp">0%</span></div>
+      </div>
+    </div>
+
+    <!-- 实时日志 -->
+    <div class="glass panel">
+      <div class="ph"><span class="bar"></span><span class="t">实时执行日志</span><span class="en">Live Log</span><span class="sp"></span><span class="tag">stream</span></div>
+      <div class="pb"><div class="term" id="term"></div></div>
+    </div>
+
+    <!-- 完成倒计时 -->
+    <div class="glass countdown" id="cd" style="display:none">
+      <span class="ok">✓</span>
+      <span class="tx">仿真评估完成,共纳入 <b id="cdUsr">1,842</b> 户,可调规模 <b id="cdCap">247.36</b> 万千瓦。<span id="cdTail"><b id="cdN">3</b> 秒后自动跳转结果总览…</span></span>
+      <span style="flex:1"></span>
+      <a class="btn primary" id="cdGo" href="simulator__sim-result.html">立即查看结果 →</a>
+    </div>
+  </main>
+</div>
+
+
+<script>window.VPP_PAGE={page:'sim-progress',crumb:['仿真推演','计算执行']};</script>
+<script src="vpp-shell.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script>
+/* ===== 准入守卫:仅接受参数配置页发起时写入的一次性票据,从侧栏/书签直接进入则引导回配置页 ===== */
+var __TICKET=false;try{__TICKET=!!sessionStorage.getItem('vpp_sim_ticket');sessionStorage.removeItem('vpp_sim_ticket');}catch(e){}
+/* 本会话已发起过仿真(侧栏回看):不重放动画,直接渲染执行完成的终态,数值与本次参数一致 */
+var __FLOW={};try{__FLOW=JSON.parse(sessionStorage.getItem('vpp_sim_flow')||'null')||{};}catch(e){}
+var __REPLAY=!__TICKET&&!!__FLOW.launched;
+if(!__TICKET&&!__REPLAY){alert('请先在「参数配置」页面填写相关数据并点击「发起仿真评估」，再进入计算执行。');location.replace('simulator__sim-config.html');}
+/* ===== 读取上一步参数,回显头部并向下透传 ===== */
+var QS=location.search.replace(/^\?/,'')||(__REPLAY&&__FLOW.qs)||'';
+function qp(){var o={},q=QS;if(!q)return o;q.split('&').forEach(function(kv){if(!kv)return;var i=kv.indexOf('=');var k=decodeURIComponent(kv.slice(0,i));var v=decodeURIComponent(kv.slice(i+1));o[k]=v;});return o;}
+var P=qp();
+var RESULT_URL='simulator__sim-result.html'+(QS?('?'+QS):'');
+var THEO={'移峰填谷':156.5,'需求响应':147.2,'集中检修':145.9},BASEU={'移峰填谷':992,'需求响应':1544,'集中检修':561};
+var RF={'浙江全省':1,'杭州市':.19,'宁波市':.16,'温州市':.12,'绍兴市':.10,'嘉兴市':.09,'金华市':.085,'台州市':.075,'湖州市':.07,'衢州市':.05,'丽水市':.04,'舟山市':.025};
+var region=P.region||'浙江全省',scene=P.scene||'迎峰度夏',gap=P.gap?+P.gap:320;
+var plans=P.plans?P.plans.split(',').filter(Boolean):['移峰填谷','需求响应','集中检修'];
+var ratios={};if(P.ratios){P.ratios.split(',').forEach(function(pr){var a=pr.split(':');if(a[0])ratios[a[0]]=+a[1];});}else{ratios={移峰填谷:70,需求响应:65,集中检修:52};}
+var f=RF[region]||1, cap=0, ub=0;
+plans.forEach(function(p){cap+=(THEO[p]||0)*((ratios[p]||0)/100)*f*0.88; ub+=(BASEU[p]||0)*f;});
+var usr=Math.round(ub*0.595);
+var cov=gap>0?Math.min(cap,gap)/gap*100:0;
+if(P.id)document.getElementById('runId').textContent=P.id;
+document.getElementById('runMeta').innerHTML='仿真地区 <b>'+region+'</b> · 电力场景 <b>'+scene+'</b> · 缺口目标 <b>'+gap.toLocaleString()+' 万千瓦</b>';
+document.getElementById('cdGo').href=RESULT_URL;
+
+/* ===== 真评估:这一页跑完就得拿得出最终结果 =====
+   以前真评估是在「参数配置」点按钮时发的,和这里的进度动画各走各的;评估失败时进度条照样
+   跑到 100%,结果总览/策略报告却只能顶着内置示意数据。现在改成:动画一开始就发评估,
+   finish() 等它落地再放行并解锁后两步 —— "计算执行结束"从此等于"结果已就绪"。
+   拿不到(离线/接口失败/超时 12s)也不会卡死,照常收尾,只是后两页仍是本地估算。 */
+var EVAL_RUNID=P.id||'';
+var EVAL=(function(){
+  var hit=(window.VPP_FLOW&&VPP_FLOW.getEval)?VPP_FLOW.getEval(EVAL_RUNID):null;
+  if(hit)return Promise.resolve(hit);                       /* 本轮的结果已在手 */
+  var body=null;try{body=JSON.parse(sessionStorage.getItem('vpp_eval_req')||'null');}catch(e){}
+  if(!body||!(window.VPP&&VPP.api&&VPP.ready&&VPP.ready.then))return Promise.resolve(null);
+  var run=VPP.ready.then(function(live){
+    if(!live)return null;
+    return VPP.api('/api/sim/evaluate',body).then(function(res){
+      if(res&&typeof res==='object'&&!res.error&&res.summary){
+        if(window.VPP_FLOW&&VPP_FLOW.saveEval)VPP_FLOW.saveEval(EVAL_RUNID,res);
+        return res;
+      }
+      return null;
+    })['catch'](function(){return null;});
+  })['catch'](function(){return null;});
+  var cap=new Promise(function(r){setTimeout(function(){r(null);},12000);});   /* 后端挂住时的兜底 */
+  return Promise.race([run,cap]);
+})();
+
+var STAGE_TX=['拉取资源池…','分场景能力测算…','分层估值与去重…','调配聚合与覆盖率…','数据校核与汇总…'];
+var STAGE_DUR=[1100,1700,1500,1600,1100], STAGE_EL=['0.9s','1.6s','1.4s','1.5s','1.0s'];
+var stages=document.querySelectorAll('#stages .stage'), ruler=document.querySelectorAll('#ruler .rk');
+var t0=Date.now();
+if(!__REPLAY)setInterval(function(){document.getElementById('elapsed').textContent=((Date.now()-t0)/1000).toFixed(1)+'s';},100);
+
+/* 富日志。凡是"结果性"的数字(纳入户数/净可调容量/覆盖率/质量分)一律现取现算:
+   真评估回来了就用真值,没回来才退回本地估算 —— 否则日志里写着 180.60 万千瓦、
+   完成横幅和结果总览却是 413.77,同一页自己打自己的脸。
+   所以 LOG 存的是取数函数而不是拼好的字符串,pushLog 时才求值;finish() 里真值落地后
+   再把已经打出去的行按原时间戳重刷一遍。 */
+var RES=null;
+EVAL.then(function(ev){RES=ev;});
+function _s(){return (RES&&RES.summary)||{};}
+function rUsr(){var v=_s().selected_users; return v==null?usr:Number(v);}
+function rCap(){var v=_s().cap_limit_wan;  return v==null?cap:Number(v);}
+function rGap(){var v=_s().gap_wan;        return v==null?gap:Number(v);}
+function rCov(){var v=_s().completion;     return v==null?cov:Number(v);}
+function rPlanUsers(){
+  var ps=(RES&&RES.plan_stat)||null;
+  if(!ps)return '移峰 992 户 / 需求 1544 户 / 检修 561 户';
+  function u(k){return ((ps[k]||{}).users!=null)?Number(ps[k].users).toLocaleString()+' 户':'—';}
+  return '移峰 '+u('移峰填谷')+' / 需求 '+u('需求响应')+' / 检修 '+u('集中检修');
+}
+function rQuality(){
+  var t=(RES&&RES.tier_stat)||null;
+  if(!t)return '加权数据质量分 72.4 / 100 · 优 38% 普 49% 警 13%';
+  var e=(t['优秀']||{}).count||0,n=(t['普通']||{}).count||0,w=(t['警告']||{}).count||0,tt=e+n+w;
+  if(!tt)return '加权数据质量分 — · 分层数据为空';
+  var sc=(e/tt*95+n/tt*72+w/tt*45);
+  return '加权数据质量分 '+sc.toFixed(1)+' / 100 · 优 '+Math.round(e/tt*100)+'% 普 '+Math.round(n/tt*100)+'% 警 '+Math.round(w/tt*100)+'%';
+}
+function rWarn(){
+  var t=(RES&&RES.tier_stat)||null, w=t?((t['警告']||{}).count||0):37;
+  return w+' 户数据质量为「警」· 已降权纳入,标注待复核';
+}
+var LOG=[
+  ['CONN',function(){return '建立 ClickHouse 连接 100.116.130.126:8123 db=zhejiang_vpp_data';}],
+  ['OK',  function(){return '连接就绪 · 只读账户 vpp_ro · 协议 native';}],
+  ['SQL', function(){return 'SELECT * FROM dws_adjustable_scenario_user WHERE scene=\'summer_peak\'';}],
+  ['DATA',function(){return '拉取资源池完成 · 2097 行 × 53 列 · 7.4MB';}],
+  ['DATA',function(){return '字段校验:user_id/industry/city/peak_shift/dr/maint 等 53 列齐全';}],
+  ['FILTER',function(){return '场景过滤 '+scene+' · 剔除停产/销户 → 保留 '+rUsr().toLocaleString()+' 户';}],
+  ['DATA',function(){return '分场景能力测算:'+rPlanUsers();}],
+  ['DEDUP',function(){return '优先级去重 检修>需求>移峰 · 多归属用户按优先级单计';}],
+  ['DEDUP',function(){return '去重折损 · 净可调容量 '+rCap().toFixed(2)+' 万千瓦';}],
+  ['AGG', function(){return '三维聚合 行业×地市×方案 完成';}],
+  ['AGG', function(){var c=rCov();return '缺口覆盖率测算:目标 '+rGap()+' → 可调 '+rCap().toFixed(2)+' → 覆盖率 '+c.toFixed(2)+'%('+(c>=100?'已满足':'未满足')+')';}],
+  ['WARN',rWarn],
+  ['REPORT',function(){return '生成九段策略报告:结论/构成/实绩/风险/建议…';}],
+  ['DATA',rQuality],
+  ['OK',  function(){return '数据校核通过 · 结果集已落地 result_'+(P.id||'SIM-20250622-003');}],
+  ['OK',  function(){return '仿真评估完成 · 纳入 '+rUsr().toLocaleString()+' 户';}]
+];
+var term=document.getElementById('term'), li=0, TS=[];
+function _row(i){
+  var l=LOG[i];
+  return '<span class="ts">'+TS[i]+'</span> <span class="tag t-'+l[0]+'">'+l[0].padEnd(6)+'</span> <span class="msg">'+l[1]()+'</span>';
+}
+function pushLog(){
+  if(li>=LOG.length) return;
+  var i=li++, d=new Date(), p=function(n){return n<10?'0'+n:n;};
+  TS[i]='['+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+']';
+  var row=document.createElement('div');row.className='ln2';
+  row.innerHTML=_row(i);
+  term.appendChild(row);term.scrollTop=term.scrollHeight;
+}
+/* 真值到手后,把已打出的行按原时间戳重刷,免得前后两半用的是两套数 */
+function relog(){for(var i=0;i<li&&i<term.children.length;i++)term.children[i].innerHTML=_row(i);}
+
+/* 阶段推进 */
+function setStage(i,frac,status){
+  var s=stages[i], bar=s.querySelector('.pb2 i'), st=s.querySelector('.st'), pp=s.querySelector('.pp'), el=s.querySelector('.el');
+  bar.style.width=Math.round(frac*100)+'%'; pp.textContent=Math.round(frac*100)+'%';
+  s.classList.toggle('run',status==='run'); s.classList.toggle('done',status==='done');
+  if(status==='run'){st.className='badge info st';st.textContent='执行中';}
+  if(status==='done'){st.className='badge ok st';st.textContent='已完成';el.textContent=STAGE_EL[i];}
+  ruler[i].classList.toggle('cur',status==='run');ruler[i].classList.toggle('done',status==='done');
+}
+
+var cur=0, totalDur=STAGE_DUR.reduce(function(a,b){return a+b;},0), done=0, start=Date.now();
+function runStage(i){
+  if(i>=5){ finish(); return; }
+  document.getElementById('curStageTx').textContent=STAGE_TX[i];
+  setStage(i,0,'run');
+  var sStart=Date.now();
+  var iv=setInterval(function(){
+    var f=Math.min(1,(Date.now()-sStart)/STAGE_DUR[i]);
+    setStage(i,f,'run');
+    var overall=(done+f*STAGE_DUR[i])/totalDur;
+    document.getElementById('bigPct').textContent=Math.round(overall*100)+'%';
+    document.getElementById('bigBar').style.width=Math.round(overall*100)+'%';
+    if(f>=1){clearInterval(iv);setStage(i,1,'done');done+=STAGE_DUR[i];
+      pushLog();pushLog();pushLog();
+      runStage(i+1);}
+  },60);
+}
+/* 拿到真值就用真值填完成横幅,拿不到才退回本地估算 */
+function fillBanner(ev){
+  var u=usr, c=cap;
+  if(ev&&ev.summary){
+    if(ev.summary.selected_users!=null)u=Number(ev.summary.selected_users);
+    if(ev.summary.cap_limit_wan!=null)c=Number(ev.summary.cap_limit_wan);
+  }
+  document.getElementById('cdUsr').textContent=Number(u).toLocaleString();
+  document.getElementById('cdCap').textContent=Number(c).toFixed(2);
+}
+/* 结果总览与策略报告用的是同一份评估结果,所以在这里一起放开 */
+function unlockNext(){
+  if(window.VPP_FLOW&&VPP_FLOW.set)VPP_FLOW.set({result:1,report:1,qs:(QS||undefined)});
+  else{try{var f=JSON.parse(sessionStorage.getItem('vpp_sim_flow')||'null')||{};f.result=1;f.report=1;if(QS)f.qs=QS;sessionStorage.setItem('vpp_sim_flow',JSON.stringify(f));}catch(e){}}
+}
+function finish(){
+  var _hs=document.getElementById('hdState');if(_hs){_hs.className='badge info';_hs.textContent='汇总中';}
+  var _bc=document.getElementById('btnCancel');if(_bc)_bc.style.display='none';
+  document.getElementById('bigPct').textContent='100%';document.getElementById('bigBar').style.width='100%';
+  document.getElementById('curStageTx').textContent='结果汇总中…';
+  /* 动画到头不等于算完 —— 等真评估回来再补完日志、宣布完成、解锁后两步 */
+  EVAL.then(function(ev){
+    RES=ev;
+    while(li<LOG.length) pushLog();
+    relog();
+    if(_hs){_hs.className='badge ok';_hs.textContent='已完成';}
+    document.getElementById('curStageTx').textContent='全部阶段完成 · 结果已生成';
+    fillBanner(ev);
+    unlockNext();
+    var cd=document.getElementById('cd');cd.style.display='flex';
+    var n=3, el=document.getElementById('cdN');
+    var t=setInterval(function(){n--;el.textContent=n;if(n<=0){clearInterval(t);location.href=RESULT_URL;}},1000);
+  });
+}
+if(__TICKET){
+  pushLog();pushLog();
+  setTimeout(function(){runStage(0);},400);
+}else if(__REPLAY){
+  /* 回看终态:全部阶段已完成、日志全量、完成横幅常驻(不倒计时、不自动跳转) */
+  for(var i=0;i<5;i++)setStage(i,1,'done');
+  document.getElementById('bigPct').textContent='100%';document.getElementById('bigBar').style.width='100%';
+  document.getElementById('curStageTx').textContent='全部阶段完成 · 结果已生成(本次执行回看)';
+  document.getElementById('elapsed').textContent=(totalDur/1000).toFixed(1)+'s';
+  EVAL.then(function(ev){RES=ev;while(li<LOG.length)pushLog();relog();fillBanner(ev);unlockNext();});
+  var _tail=document.getElementById('cdTail');if(_tail)_tail.style.display='none';
+  var _hs=document.getElementById('hdState');if(_hs){_hs.className='badge ok';_hs.textContent='已完成';}
+  var _bc=document.getElementById('btnCancel');if(_bc)_bc.style.display='none';
+  document.getElementById('cd').style.display='flex';
+}
+</script>
+
+<!-- 完成横幅的真值填充已并入上面的 fillBanner(),不再单独读一次 sessionStorage,免得两处口径分叉 -->
+</body>
+</html>

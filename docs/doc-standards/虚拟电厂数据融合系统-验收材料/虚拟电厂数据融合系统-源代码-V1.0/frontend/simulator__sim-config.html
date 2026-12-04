@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>调度策略沙盘推演 · 仿真推演 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<link rel="stylesheet" href="io-lab.css">
+<link rel="stylesheet" href="_style/lab-base.css">
+<link rel="stylesheet" href="_style/lab-tool.css">
+<link rel="stylesheet" href="_style/lab-work.css">
+<link rel="stylesheet" href="_style/lab-console.css">
+<script src="assets/vendor/echarts.min.js"></script>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main"><div id="root"></div></main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'sim-config',crumb:['仿真推演','调度策略沙盘推演']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="io-lab.js"></script>
+<script src="flex-model.js"></script>
+<script src="sim-model.js"></script>
+<script src="lab-tool.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function (md) {
+  var root = document.getElementById('root');
+  root.innerHTML = EXT.pageHead('调度策略沙盘推演', '正在装载资源池与场景台账…');
+  Promise.all([VPP.api('/api/sim/pool_compact'), VPP.api('/api/sim/scene_table')])
+    .then(function (r) { SIM.load(r[0], r[1]); boot(); })
+    .catch(function (e) {
+      root.innerHTML = EXT.pageHead('调度策略沙盘推演',
+        '资源池装载失败：' + String(e.message || e) + '　请确认已登录且后端可达。');
+    });
+
+function boot() {
+  var L = window.IOLAB, fml = L.fml;
+  var K = window.LABTOOL, f = K.f, esc = K.esc, note = K.note;
+  var D = SIM.data(), TBL = SIM.table();
+  var CITIES = ['全省'].concat(D.cities.slice().sort());
+  var SKEYS = ['base'].concat(D.scenes);
+  var SNAME = { base: '平时' }; D.scenes.forEach(function (k, i) { SNAME[k] = D.scene_names[i]; });
+  var ETL = 'zhejiang_vpp_data.dws_adjustable_scenario_user（' + (TBL.version || 'v4') + '）';
+  function ruleOf(k) { return (TBL.rule && TBL.rule[k]) || {}; }
+  function CP() { var c = EXT.C; return { exc:c.mint, nor:c.cyan, thin:c.amber, base:c.violet, cross:c.rose }; }
+
+  /* ══ 参数登记表 ═══════════════════════════════════════════
+     每项带符号、单位、允许区间与取值出处；场景判据的口径与加工脚本
+     etl/build_adjustable.py 逐字对应，改判据必须两处一起改。        */
+  var PARAMS = [
+    { g:'推演范围', k:'region', hint:'算全省，还是单独算某个地市', nm:'仿真地区', sym:'R', t:'sel', def:'全省', u:'—',
+      ui:'map',                       // 地区改用浙江地图点选，比 12 项下拉直观
+      opts:CITIES.map(function (c) { return [c, c]; }), rng:'全省 或 11 个地市',
+      src:'用户档案 ods_user_profile_data 的所在市',
+      note:'丽水无气象数据，天气类场景一律判为无实绩、按基准能力参与' },
+    { g:'推演范围', k:'scene', hint:'哪种天气下：按该场景挑用户、定各家的可调量；与多目标调度优化、可调能力边界解算共用同一组场景', tier:2, nm:'天气场景', sym:'S', t:'sel', def:'summer', u:'—',
+      opts:SKEYS.map(function (k) { return [k, SNAME[k]]; }), rng:'平时 + 9 个场景',
+      src:ETL + ' 的场景列' },
+    { g:'推演范围', k:'period', hint:'缺口出现在一天中的哪一段；与多目标调度优化同一组时段', nm:'缺口时段', sym:'T', t:'sel', def:'晚高峰', u:'—',
+      opts:[['全天','全天'],['早高峰','早高峰'],['午高峰','午高峰'],['晚高峰','晚高峰']],
+      rng:'全天 / 早高峰 / 午高峰 / 晚高峰', src:'缺口出现的时段，决定分时可调系数' },
+
+    { g:'纳入方案', k:'p_peak', tier:2, nm:'移峰填谷', sym:'p₁', t:'sel', def:'1', u:'—',
+      opts:[['1','纳入'],['0','不纳入']], rng:'纳入 / 不纳入', src:ETL + ' 的 plans 字段' },
+    { g:'纳入方案', k:'p_dr', tier:2, nm:'需求响应', sym:'p₂', t:'sel', def:'1', u:'—',
+      opts:[['1','纳入'],['0','不纳入']], rng:'纳入 / 不纳入', src:'同上' },
+    { g:'纳入方案', k:'p_maint', tier:2, nm:'集中检修', sym:'p₃', t:'sel', def:'0', u:'—',
+      opts:[['1','纳入'],['0','不纳入']], rng:'纳入 / 不纳入',
+      src:'同上', note:'一户同时开通多个方案时按优先级归一：集中检修 &gt; 需求响应 &gt; 移峰填谷' },
+
+    { g:'调度要求', k:'gap', nm:'缺口峰值', hint:'调度侧给定的、本次需要补足的调节量', sym:'G', t:'num', def:311, u:'万kW', step:10,
+      min:0, max:1200, rng:'0 — 1200', src:'调度侧给定的需补足的调节量' },
+    { g:'调度要求', k:'ratio', tier:2, nm:'出力系数', hint:'实际能兑现的比例，对入池容量整体打折', sym:'r', t:'num', def:90, u:'%', step:5,
+      min:60, max:100, rng:'60 — 100', src:'实际可兑现比例，对入池容量整体折减',
+      note:'对照：2026 年 1—7 月杭州一家运营商的结算里，平均响应负荷 ÷ 申报容量按电量加权为 108%（削峰）与 109%（填谷），'
+        + '即实际兑现略多于申报。该比值的分母是申报容量，本项的分母是按历史实绩算出的可调量，两者不直接换算；'
+        + '取 90% 是在此基础上的保守取值' },
+    { g:'调度要求', k:'strategy', tier:3, nm:'主策略', hint:'缺口不够时，余下部分怎么分配', sym:'—', t:'sel', def:'bigfirst', u:'—',
+      opts:[['bigfirst','优先规模（排序累计）'],['breadth','均衡（等比例摊派）']],
+      rng:'优先规模 / 均衡', src:'FR-8.6 排序累计 / FR-8.7 等比例',
+      note:'两种策略下「有该场景实绩」的用户都恒置顶，差别只在余下部分怎么取' },
+    { g:'调度要求', k:'prefPD', tier:3, nm:'优先移峰与响应', sym:'—', t:'sel', def:'0', u:'—',
+      opts:[['1','是'],['0','否']], rng:'是 / 否',
+      src:'同时纳入集中检修时，是否把移峰填谷与需求响应排在检修之前' },
+
+    { g:'判定门槛', k:'thin', tier:2, nm:'数据不足门槛', hint:'该户该方案的历史调节天数下限，低于此判为数据不足', sym:'θ', t:'num', def:2, u:'天', step:1,
+      min:1, max:5, rng:'1 — 5', src:'该企业该方案的可调实绩天数下限',
+      note:'低于该门槛判为数据不足。门槛讲的是这家企业自身的实绩够不够，与天气罕见与否无关' }
+  ];
+
+  function buildOpt(V) {
+    var plans = [];
+    if (V.p_peak === '1') plans.push('移峰填谷');
+    if (V.p_dr === '1') plans.push('需求响应');
+    if (V.p_maint === '1') plans.push('集中检修');
+    return { region:V.region, scene:V.scene, period:V.period, plans:plans,
+             gap:+V.gap, ratio:(+V.ratio) / 100, strategy:V.strategy,
+             prefPD:V.prefPD === '1', thin:+V.thin };
+  }
+
+  /* ══ 预置台账（首次装载时灌进算例库，之后由用户自己攒）═══ */
+  var SEED = {
+    groups:[{name:'迎峰保供'},{name:'极端天气'},{name:'对照与验证'}],
+    cases:[
+      { name:'迎峰度夏 · 晚高峰 311 万', grp:'迎峰保供', scene:'迎峰度夏', pub:1, n_plan:2,
+        note:'默认工况', params:{} },
+      { name:'节假日 · 需求响应', grp:'对照与验证', scene:'节假日', pub:1, n_plan:1,
+        note:'旧口径归零例', params:{ scene:'holiday', p_peak:'0', p_dr:'1', gap:120 } },
+      { name:'雨雪冰冻 · 移峰填谷', grp:'极端天气', scene:'雨雪冰冻', pub:1, n_plan:1,
+        params:{ scene:'freezerain', p_dr:'0', gap:150 } },
+      { name:'大风Ⅱ级 · 下调一档后', grp:'极端天气', scene:'大风Ⅱ级', pub:1, n_plan:2,
+        params:{ scene:'gale6', gap:150 } },
+      { name:'强降雨 · 需求响应', grp:'极端天气', scene:'强降雨', pub:1, n_plan:1,
+        params:{ scene:'rainstorm', p_peak:'0', p_dr:'1', gap:150 } },
+      { name:'平时 · 基准能力', grp:'对照与验证', scene:'平时', pub:1, n_plan:2,
+        params:{ scene:'base' } },
+      { name:'均衡策略 · 等比例摊派', grp:'对照与验证', scene:'迎峰度夏', pub:0, n_plan:2,
+        params:{ strategy:'breadth' } },
+      { name:'缺口 900 万 · 不可满足', grp:'对照与验证', scene:'迎峰度夏', pub:0, n_plan:2,
+        params:{ gap:900 } }
+    ]
+  };
+  // 预置算例只写差异项，这里补全成完整参数集，免得装载后缺键取到 undefined
+  SEED.cases.forEach(function (c) {
+    var p = {}; PARAMS.forEach(function (x) { p[x.k] = x.def; });
+    Object.keys(c.params || {}).forEach(function (k) { p[k] = c.params[k]; });
+    c.params = p;
+  });
+
+  /* ══ 执行 ═════════════════════════════════════════════════
+     六步写进求解日志（方案 A 的步骤条 + 日志，不做教学式单步）。
+     解算在浏览器按 sim-model.js 复算，最后一步再拿线上
+     /api/sim/evaluate 的结果逐项对答案——两边同表同判据，对不上就是代码分叉了。 */
+  var STEPS = [
+    { n:'载入与校验', d:'资源池 ' + f(D.u.length, 0) + ' 户 · 参数 ' + PARAMS.length + ' 项' },
+    { n:'建资源池',   d:'有效户 → 区域 → 方案归类去重' },
+    { n:'场景判定',   d:'判据命中 → 三档 → 四级取值回退' },
+    { n:'分时加权',   d:'出力系数 × 缺口时段系数' },
+    { n:'缺口分配',   d:'排序累计 / 等比例摊派' },
+    { n:'线上校核',   d:'与 /api/sim/evaluate 逐项比对' }
+  ];
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  /* 导入的二级用户：可调比例没填的，按该负荷类型的典型比例；五类之一而类型表里也没给的，
+     按可调能力模型里该类资源的减负荷系数 × 默认参与率。三者都没有的不入池。 */
+  function resolveExtra(list) {
+    var R = {}; (window.FLEX ? FLEX.RES : []).forEach(function (r) { R[r.k] = r; });
+    return list.map(function (u) {
+      var r = u.ratio;
+      if (r == null || r === '' || isNaN(+r)) r = (u.cls && R[u.cls]) ? R[u.cls].kdn * R[u.cls].eta * 100 : 0;
+      var v = {}; for (var k in u) v[k] = u[k]; v.ratioUsed = +r; return v;
+    });
+  }
+  var IMPU = [];
+  function run(o, rc) {
+    var res = null;
+    return EXT.importedUsers().then(function (L) { IMPU = resolveExtra(L); },
+                                    function () { IMPU = []; })
+      .then(function () {
+        SIM.setExtra(IMPU);
+        rc.step(1);
+        rc.log('资源池 ' + f(D.u.length, 0) + ' 户　口径版本 ' + (TBL.version || '—'));
+        rc.log('天气场景 ' + SNAME[o.scene] + '　判据 ' + (ruleOf(o.scene).rule || '不分场景'));
+        rc.log('纳入方案 ' + (o.plans.join(' + ') || '（未纳入任何方案）')
+          + '　缺口时段 ' + o.period + '　缺口 ' + f(o.gap, 0) + ' 万kW');
+        return sleep(90);
+      })
+      .then(function () {
+        if (rc.aborted()) throw new Error('已中止');
+        res = SIM.solve(o);
+        rc.step(2);
+        var s = res.st;
+        rc.log('建档' + (IMPU.length ? ' + 导入 ' : ' ') + f(s.total, 0) + ' → 有效 ' + f(s.valid, 0) + ' → 区域内 '
+          + f(s.inRegion, 0) + ' → 已归类 ' + f(s.assigned, 0) + ' 户', 'hi');
+        if (IMPU.length) rc.log('　　其中导入的二级用户 ' + f(IMPU.length, 0) + ' 户，入池 ' + f(s.imported, 0)
+          + ' 户（没有历史实绩，按「数据不足」档、以 接入容量 × 可调比例 参与）');
+        Object.keys(res.byPlan).forEach(function (p) {
+          rc.log('　　' + p + '　' + f(res.byPlan[p].count, 0) + ' 户');
+        });
+        if (s.noPlan) rc.log('　　与所选方案无交集而未进池 ' + f(s.noPlan, 0) + ' 户');
+        return sleep(90);
+      })
+      .then(function () {
+        if (rc.aborted()) throw new Error('已中止');
+        rc.step(3);
+        o.plans.forEach(function (p) {
+          var rw = SIM.tableRow(o.scene, p); if (!rw) return;
+          rc.log('　　' + p + ' 命中 ' + rw.hit_days.length + ' 个业务日'
+            + (rw.hit_days.length ? '：' + rw.hit_days.join(' ') : ''));
+        });
+        rc.log('三档　优秀 ' + f(res.tier['优秀'], 0) + ' 户　正常 ' + f(res.tier['正常'], 0)
+          + ' 户　数据不足 ' + f(res.tier['数据不足'], 0) + ' 户', 'hi');
+        rc.log('取值　① 场景实测 ' + f(res.src.scene, 0) + ' 户　② 本方案基准 '
+          + f(res.src.base, 0) + ' 户　③ 跨方案基准 ' + f(res.src.cross, 0) + ' 户');
+        if (res.st.dropped) rc.log('　　④ 三方案均无实测量值 ' + f(res.st.dropped, 0) + ' 户，未入池');
+        rc.log('入池 ' + f(res.pool.length, 0) + ' 户', 'ok');
+        return sleep(90);
+      })
+      .then(function () {
+        if (rc.aborted()) throw new Error('已中止');
+        rc.step(4);
+        Object.keys(res.byPlan).forEach(function (p) {
+          rc.log('　　' + p + '　λ=' + f((res.pf || {})[p] || 1, 2)
+            + '　贡献 ' + f(res.byPlan[p].wan, 2) + ' 万kW');
+        });
+        rc.log('池上限 ' + f(res.d.capLimit, 2) + ' 万kW', 'hi');
+        return sleep(90);
+      })
+      .then(function () {
+        if (rc.aborted()) throw new Error('已中止');
+        rc.step(5);
+        var d = res.d;
+        rc.log((d.satisfiable ? '可满足' : '不可满足') + '　方式 ' + d.mode
+          + '　完成度 ' + f(d.completion, 1) + '%', 'hi');
+        rc.log('调动 ' + f(d.selected.filter(function (x) { return x.dispatch > 0; }).length, 0)
+          + ' 户　' + f(d.served, 2) + ' 万kW　集中度 ' + f(d.concentration, 1) + '%');
+        var k = res.chk, n = 0, ok = 0;
+        for (var j in k) if (k.hasOwnProperty(j)) { n++; if (k[j].ok) ok++; }
+        rc.log('恒等式核对 ' + ok + ' / ' + n + ' 通过', ok === n ? 'ok' : 'hi');
+        return sleep(90);
+      })
+      .then(function () {
+        if (rc.aborted()) throw new Error('已中止');
+        rc.step(6);
+        rc.log('取线上结果比对 POST /api/sim/evaluate …');
+        return apiEval(o).then(function (api) {
+          res.api = api;
+          if (api && api.err) { rc.log('线上结果取回失败：' + api.err, 'hi'); return; }
+          var dv = Math.abs(res.capDoc - api.summary.cap_limit_wan);
+          rc.meta({ resid: dv.toExponential(1) });
+          rc.log('页面' + (res.st.imported ? '（建档用户部分）' : '') + ' ' + f(res.capDoc, 2) + ' 万kW　线上 '
+            + f(api.summary.cap_limit_wan, 2) + ' 万kW　偏差 ' + dv.toExponential(1), dv <= 0.05 ? 'ok' : 'hi');
+          if (res.st.imported) rc.log('　　导入用户 ' + f(res.st.imported, 0) + ' 户另计 ' + f(res.capImp, 2)
+            + ' 万kW，线上接口不含这部分');
+          if (dv > 0.05) rc.log('两边口径不一致，请核对 sim-model.js 与 sim_api.py', 'hi');
+        });
+      })
+      .then(function () { return res; });
+  }
+
+  /* 比对用的 POST 单独走一条不触发"登录过期跳转"的通道：
+     比对失败只该让这一格显示取回失败，不该把人踢回登录页。 */
+  function apiEval(o) {
+    var h = { 'Content-Type':'application/json' };
+    try { var t = localStorage.getItem('vpp_auth'); if (t) h['Authorization'] = 'Bearer ' + t; } catch (e) {}
+    return fetch((window.VPP_API_BASE || '') + '/api/sim/evaluate', {
+      method:'POST', headers:h, credentials:'same-origin',
+      body:JSON.stringify({ region:o.region, scenario:o.scene, period:o.period, plans:o.plans,
+        gap_wan:o.gap, output_ratio:Math.round(o.ratio * 100),
+        strategy:o.strategy, pref_peakdr:o.prefPD })
+    }).then(function (r) { return r.ok ? r.json() : { err:'HTTP ' + r.status }; })
+      .catch(function (e) { return { err:String(e.message || e) }; });
+  }
+
+  /* ══ 结果数据 · 维度与取数 ═══════════════════════════════ */
+  var DIMS = [{ k:'city', nm:'分地市测算' }, { k:'plan', nm:'分方案' },
+              { k:'tier', nm:'三档构成' }, { k:'src', nm:'取值来源' },
+              { k:'ind', nm:'分行业' }];
+  var CALS = ['调动量', '入池贡献'];
+
+  function series(c, dim, cal) {
+    var R = c.RES; if (!R) return [];
+    var useDisp = (cal !== '入池贡献');
+    var m = {};
+    function add(k, v) { m[k] = (m[k] || 0) + v; }
+    R.pool.forEach(function (x) {
+      var v = useDisp ? (x.dispatch || 0) : x.contrib;
+      if (useDisp && v <= 0) return;
+      if (dim === 'city') add(x.city, v);
+      else if (dim === 'plan') add(x.assign, v);
+      else if (dim === 'tier') add(x.tier, v);
+      else if (dim === 'src') add({ scene:'场景实测', base:'本方案基准', cross:'跨方案基准' }[x.from], v);
+      else add(x.ind || '其他', v);
+    });
+    var cnt = {};
+    R.pool.forEach(function (x) {
+      var v = useDisp ? (x.dispatch || 0) : x.contrib;
+      if (useDisp && v <= 0) return;
+      var k = dim === 'city' ? x.city : dim === 'plan' ? x.assign : dim === 'tier' ? x.tier
+        : dim === 'src' ? ({ scene:'场景实测', base:'本方案基准', cross:'跨方案基准' }[x.from])
+        : (x.ind || '其他');
+      cnt[k] = (cnt[k] || 0) + 1;
+    });
+    return Object.keys(m).map(function (k) { return { k:k, wan:m[k], n:cnt[k] || 0 }; })
+      .sort(function (a, b) { return b.wan - a.wan; });
+  }
+  function dimColor(dim, k) {
+    var C = CP();
+    if (dim === 'tier') return { '优秀':C.exc, '正常':C.nor, '数据不足':C.thin }[k] || C.nor;
+    if (dim === 'src') return { '场景实测':C.exc, '本方案基准':C.base, '跨方案基准':C.cross }[k] || C.nor;
+    return C.nor;
+  }
+
+  /* ── 主视图 · 结果曲线 ─────────────────────────────────── */
+  /* 结果曲线：上面按所选口径分组，下面是缺口怎么被一户户填上的累计曲线。
+     原先只有一张没标题的柱图，左栏只有右侧读数栏一半高，下面空着。 */
+  function vChart() {
+    return K.sec('图 1　按所选口径分组　<span class="tg n">在上方「显示」「口径」里切换</span>',
+             '<div id="rc" style="height:300px"></div>')
+         + K.sec('图 2　缺口是怎么被填上的　<span class="tg n">按调度次序逐户累计</span>',
+             '<div id="rcum" style="height:300px"></div><div class="lnote" id="rcumNote"></div>');
+  }
+  var ecR = null, ecU = null;
+  function drawCum(c) {
+    var el = document.getElementById('rcum'); if (!el) return;
+    ecU = echarts.getInstanceByDom(el) || echarts.init(el);
+    var r = c.CUR, d = r.d, base = EXT.echartsBase(), AT = base._AT, AX = base._AX, P = CP();
+    var ord = (d.ordered || []).filter(function (x) { return x.contrib > 0; });
+    var accC = 0, accD = 0, xs = [], cs = [], ds = [], nPick = 0;
+    ord.forEach(function (x, i) {
+      accC += x.contrib; accD += x.dispatch;
+      if (x.dispatch > 0) nPick = i + 1;
+      xs.push(i + 1); cs.push(+accC.toFixed(3)); ds.push(+accD.toFixed(3));
+    });
+    ecU.setOption(Object.assign({}, base, {
+      tooltip:{ trigger:'axis', valueFormatter:function (v) { return f(v, 2) + ' 万kW'; } },
+      legend:{ top:0, right:4, textStyle:{ color:AT, fontSize:11 }, data:['可用能力累计','实际调用累计','缺口'] },
+      grid:{ left:62, right:20, top:34, bottom:40 },
+      xAxis:{ type:'category', data:xs, name:'调度次序（户）', nameLocation:'middle', nameGap:26,
+              nameTextStyle:{ color:AT, fontSize:10 }, axisLabel:{ color:AT, fontSize:10 } },
+      yAxis:{ type:'value', name:'万kW', nameTextStyle:{ color:AT, fontSize:10 },
+              axisLabel:{ color:AT, fontSize:10.5 }, splitLine:{ lineStyle:{ color:AX } } },
+      series:[
+        { name:'可用能力累计', type:'line', symbol:'none', lineStyle:{ width:1.6, color:P.nor },
+          itemStyle:{ color:P.nor }, data:cs },
+        { name:'实际调用累计', type:'line', symbol:'none', lineStyle:{ width:2.4, color:P.exc },
+          itemStyle:{ color:P.exc }, areaStyle:{ opacity:0.12 }, data:ds },
+        { name:'缺口', type:'line', symbol:'none', lineStyle:{ width:1.4, type:'dashed', color:EXT.C.rose },
+          itemStyle:{ color:EXT.C.rose }, data:xs.map(function () { return +(+d.gap).toFixed(2); }) }
+      ] }), true);
+    ecU.resize();
+    document.getElementById('rcumNote').innerHTML = !ord.length ? '资源池为空。'
+      : '按「' + (d.mode || '') + '」的次序：' + (d.satisfiable
+          ? '调到第 <b>' + nPick + '</b> 户时累计 ' + f(d.served, 2) + ' 万kW，补齐缺口 ' + f(d.gap, 2) + ' 万kW；'
+            + '池里一共 ' + ord.length + ' 户、可用 ' + f(d.capLimit, 2) + ' 万kW，余下的这次不用调。'
+          : '池里 ' + ord.length + ' 户全部调动也只有 ' + f(d.capLimit, 2) + ' 万kW，补不上缺口 ' + f(d.gap, 2)
+            + ' 万kW，完成度 ' + f(d.completion, 1) + '%。')
+        + '曲线前段陡，说明少数大户扛了大头——集中度见右侧读数。';
+  }
+  function drawChart(c, dim, cal) {
+    var el = document.getElementById('rc'); if (!el) return;
+    ecR = echarts.getInstanceByDom(el) || echarts.init(el);
+    var base = EXT.echartsBase(), AT = base._AT, AX = base._AX;
+    var rows = series(c, dim, cal);
+    var pie = (dim === 'tier' || dim === 'src');
+    if (pie) {
+      ecR.setOption(Object.assign({}, base, {
+        tooltip:{ trigger:'item', formatter:function (p) {
+          return p.name + '　' + f(p.value, 2) + ' 万kW（' + p.percent + '%）'; } },
+        legend:{ bottom:0, textStyle:{ color:AT } },
+        series:[{ type:'pie', radius:['42%','66%'], center:['50%','44%'],
+          label:{ show:true, formatter:'{b}\n{c} 万kW', color:AT, fontSize:11 },
+          data:rows.map(function (r) {
+            return { name:r.k, value:+r.wan.toFixed(2), itemStyle:{ color:dimColor(dim, r.k) } }; }) }]
+      }), true);
+    } else {
+      ecR.setOption(Object.assign({}, base, {
+        grid:{ left:62, right:20, top:24, bottom:rows.length > 9 ? 66 : 40 },
+        tooltip:{ trigger:'axis', valueFormatter:function (v) { return f(v, 2) + ' 万kW'; } },
+        xAxis:{ type:'category', data:rows.map(function (r) { return r.k; }),
+          axisLabel:{ color:AT, fontSize:10.5, interval:0, rotate:rows.length > 9 ? 28 : 0 } },
+        yAxis:{ type:'value', name:'万kW', nameTextStyle:{ color:AT, fontSize:10 },
+          axisLabel:{ color:AT, fontSize:10.5 }, splitLine:{ lineStyle:{ color:AX } } },
+        series:[{ type:'bar', barMaxWidth:34,
+          itemStyle:{ color:CP().nor, borderRadius:[3,3,0,0] },
+          data:rows.map(function (r) { return +r.wan.toFixed(2); }) }]
+      }), true);
+    }
+    ecR.resize();
+  }
+
+  /* ── 主视图 · 结果明细 ─────────────────────────────────── */
+  function vTable(c, dim, cal) {
+    var rows = series(c, dim, cal), tot = rows.reduce(function (a, r) { return a + r.wan; }, 0);
+    var nm = { city:'地市', plan:'方案', tier:'档', src:'取值来源', ind:'行业' }[dim] || '维度';
+    var h = '<table class="dt"><thead><tr><th>' + nm + '</th><th style="width:88px">户数</th>'
+      + '<th style="width:118px">' + esc(cal) + ' 万kW</th><th style="width:88px">占比</th>'
+      + '</tr></thead><tbody>';
+    rows.forEach(function (r) {
+      h += '<tr><td class="l">' + esc(r.k) + '</td><td class="n">' + f(r.n, 0) + '</td>'
+        + '<td class="n">' + f(r.wan, 2) + '</td>'
+        + '<td class="n">' + f(tot ? r.wan / tot * 100 : 0, 1) + '%</td></tr>';
+    });
+    h += '</tbody></table>';
+    var top = c.RES.d.selected.filter(function (x) { return x.dispatch > 0; })
+      .slice().sort(function (a, b) { return b.dispatch - a.dispatch; }).slice(0, 40);
+    h += '<div class="lgt" style="margin-top:14px">调动明细 · 按调动量降序前 40 户</div>'
+      + '<table class="dt"><thead><tr><th style="width:44px">序</th><th>地市</th><th>行业</th>'
+      + '<th style="width:96px">方案</th><th style="width:72px">实绩<br>天数</th>'
+      + '<th style="width:72px">命中<br>天数</th><th style="width:104px">取值来源</th>'
+      + '<th style="width:88px">档</th><th style="width:104px">调动量 万kW</th></tr></thead><tbody>';
+    var SRC = { scene:'场景实测', base:'本方案基准', cross:'跨方案基准' };
+    top.forEach(function (x, i) {
+      h += '<tr><td class="n">' + (i + 1) + '</td><td class="l">' + esc(x.city) + '</td>'
+        + '<td class="l">' + esc(x.ind) + '</td><td class="l">' + esc(x.assign) + '</td>'
+        + '<td class="n">' + x.vdays + '</td><td class="n">' + x.n + '</td>'
+        + '<td>' + SRC[x.from] + '</td>'
+        + '<td><span class="tg ' + (x.tier === '优秀' ? 'g' : (x.tier === '数据不足' ? 'a' : 'b')) + '">'
+        + x.tier + '</span></td>'
+        + '<td class="n">' + f(x.dispatch, 3) + '</td></tr>';
+    });
+    return h + '</tbody></table>'
+      + '<div class="lnote" style="margin-top:8px">企业名称与户号不在解算台出现；'
+      + '需要落到具体企业时在协同仿真的调度结果页按角色查看。</div>';
+  }
+
+  /* ── 主视图 · 场景信息表 ───────────────────────────────── */
+  function vScene(c) {
+    var h = '';
+    ['移峰填谷', '需求响应'].forEach(function (plan) {
+      var pk = plan === '移峰填谷' ? 'peak' : 'dr', pi = TBL.pool[pk] || {};
+      h += '<div class="lgt">' + plan + '　池内 ' + f(pi.users || 0, 0) + ' 户　业务日 '
+        + f(pi.days_total || 0, 0) + ' 天　数据不足 ' + f(pi.thin || 0, 0) + ' 户</div>'
+        + '<table class="dt"><thead><tr><th>场景</th><th>判据</th><th style="width:150px">依据</th>'
+        + '<th style="width:68px">命中<br>业务日</th><th style="width:66px">优秀</th>'
+        + '<th style="width:66px">正常</th><th style="width:72px">数据<br>不足</th>'
+        + '<th style="width:96px">优秀容量<br>万kW</th><th style="width:96px">入池容量<br>万kW</th>'
+        + '</tr></thead><tbody>';
+      TBL.rows.filter(function (r) { return r.plan === plan; }).forEach(function (r) {
+        h += '<tr' + (r.key === c.OPT.scene ? ' class="sel"' : '') + '>'
+          + '<td class="l"><b>' + esc(r.name) + '</b></td><td class="l">' + esc(r.rule || '—') + '</td>'
+          + '<td class="l">' + esc(r.std || '—') + '</td><td class="n">' + r.hit_days.length + '</td>'
+          + '<td class="n">' + f(r.excellent, 0) + '</td><td class="n">' + f(r.normal, 0) + '</td>'
+          + '<td class="n">' + f(r.thin, 0) + '</td><td class="n">' + f(r.wan_excellent, 2) + '</td>'
+          + '<td class="n">' + f(r.wan_pool, 2) + '</td></tr>';
+      });
+      h += '</tbody></table>';
+    });
+    h += '<div class="lgt" style="margin-top:14px">命中的业务日（逐日可核）</div>'
+      + '<table class="dt"><thead><tr><th style="width:110px">场景</th><th>移峰填谷</th><th>需求响应</th>'
+      + '</tr></thead><tbody>'
+      + D.scenes.map(function (k, i) {
+          var a = SIM.tableRow(k, '移峰填谷'), b = SIM.tableRow(k, '需求响应');
+          return '<tr><td class="l"><b>' + esc(D.scene_names[i]) + '</b></td>'
+            + '<td class="l">' + ((a && a.hit_days.length) ? a.hit_days.join('　') : '—') + '</td>'
+            + '<td class="l">' + ((b && b.hit_days.length) ? b.hit_days.join('　') : '—') + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      + '<div class="lgt" style="margin-top:14px">三档判定规则</div>'
+      + '<table class="dt"><thead><tr><th style="width:88px">档</th><th>判定条件</th>'
+      + '<th>入池取值</th><th>这一档在说什么</th></tr></thead><tbody>'
+      + (TBL.grade_rule || []).map(function (g) {
+          return '<tr><td><b>' + esc(g.grade) + '</b></td><td class="l">' + esc(g.cond) + '</td>'
+            + '<td class="l">' + esc(g.value) + '</td><td class="l">' + esc(g.note) + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    return h;
+  }
+
+  /* ── 主视图 · 校验 ─────────────────────────────────────── */
+  function vCheck(c) {
+    var R = c.RES, k = R.chk, rows = [];
+    [['三档穷尽　|𝒫| = 优秀 + 正常 + 数据不足', k.poolIdent, 0],
+     ['来源穷尽　|𝒫| = 实测 + 本方案 + 跨方案', k.srcIdent, 0],
+     ['池上限求和　C = Σ q(u)', k.capIdent, 4],
+     ['调动量求和　served = Σ disp(u)', k.servedIdent, 4],
+     ['入池与剔除　归类 = 入池 + 剔除', k.dropIdent, 0]].forEach(function (r) {
+      rows.push([r[0], f(r[1].a, r[2]), f(r[1].b, r[2]), f(r[1].dev, 6), r[1].ok]);
+    });
+    var h = '<div class="lgt">恒等式核对</div>'
+      + '<table class="dt"><thead><tr><th>校验项</th><th style="width:118px">左式</th>'
+      + '<th style="width:118px">右式</th><th style="width:104px">偏差</th>'
+      + '<th style="width:78px">判定</th></tr></thead><tbody>'
+      + rows.map(function (r) {
+          return '<tr><td class="l">' + r[0] + '</td><td class="n">' + r[1] + '</td>'
+            + '<td class="n">' + r[2] + '</td><td class="n">' + r[3] + '</td>'
+            + '<td><span class="tg ' + (r[4] ? 'g' : 'r') + '">' + (r[4] ? '通过' : '不通过')
+            + '</span></td></tr>'; }).join('')
+      + '</tbody></table>'
+      + '<div class="lnote" style="margin-top:6px">任何一条不成立都能直接定位到出错的环节：'
+      + '前两条查分档与取值来源是否穷尽且互斥，后三条查求和口径与分配口径有没有脱节。</div>';
+
+    var api = R.api;
+    h += '<div class="lgt" style="margin-top:14px">页面复算 vs 线上后端</div>';
+    if (api && !api.err) {
+      var cmp = [
+        ['池内户数', R.pool.length, api.summary.pool_users, 0, 0.5],
+        ['池上限 万kW', R.d.capLimit, api.summary.cap_limit_wan, 2, 0.05],
+        ['完成度 %', R.d.completion, api.summary.completion, 1, 0.15],
+        ['调动量 万kW', R.d.served, api.summary.served_wan, 2, 0.05],
+        ['优秀户', R.tierSel['优秀'].count, (api.tier_stat['优秀'] || {}).count || 0, 0, 0.5],
+        ['正常户', R.tierSel['正常'].count, (api.tier_stat['正常'] || {}).count || 0, 0, 0.5],
+        ['数据不足户', R.tierSel['数据不足'].count, (api.tier_stat['数据不足'] || {}).count || 0, 0, 0.5]
+      ];
+      h += '<table class="dt"><thead><tr><th>项</th><th style="width:118px">页面</th>'
+        + '<th style="width:118px">线上</th><th style="width:104px">偏差</th>'
+        + '<th style="width:78px">判定</th></tr></thead><tbody>'
+        + cmp.map(function (r) {
+            var dv = Math.abs(r[1] - r[2]), ok = dv <= r[4];
+            return '<tr><td class="l">' + r[0] + '</td><td class="n">' + f(r[1], r[3]) + '</td>'
+              + '<td class="n">' + f(r[2], r[3]) + '</td><td class="n">' + f(dv, r[3]) + '</td>'
+              + '<td><span class="tg ' + (ok ? 'g' : 'r') + '">' + (ok ? '一致' : '不一致')
+              + '</span></td></tr>'; }).join('')
+        + '</tbody></table>'
+        + '<div class="lnote" style="margin-top:6px">页面按公式复算，后端按生产代码计算，'
+        + '两边读同一张表、走同一套判据。对得上才说明这一页展示的过程就是线上真正在跑的过程。</div>';
+    } else {
+      h += '<div class="lnote">' + (api && api.err ? ('线上结果取回失败：' + esc(api.err))
+        : '线上结果尚未取回。') + '</div>';
+    }
+    h += '<div class="lgt" style="margin-top:14px">口径不变量</div>'
+      + '<div class="lnote">把天气场景换成任意另一个再回到这里，<b>「数据不足」的户数应当纹丝不动</b>'
+      + '——它只由该企业自身的实绩天数决定，与选了哪个天气无关。'
+      + '本次移峰填谷池内恒 ' + f((TBL.pool.peak || {}).thin || 0, 0) + ' 户，需求响应池内恒 '
+      + f((TBL.pool.dr || {}).thin || 0, 0) + ' 户。</div>';
+    return h;
+  }
+
+  /* ── 主视图 · 方法（公式与依据，B 方案的「方法」页签）───── */
+  function vMethod() {
+    return '<div class="doc">'
+      + '<h3>解什么</h3>'
+      + '<p>给定天气场景与待补缺口，从 ' + f(D.u.length, 0) + ' 户建档用户定出：'
+      + '<b>谁能参与、每户按多大能力参与、这份能力有多可信、最终调动谁</b>。'
+      + '难点不在分配，在<b>取值</b>——同一户在不同场景下的可调能力不同，而历史实绩极稀疏：'
+      + '移峰填谷只有 ' + f((TBL.pool.peak || {}).days_total || 0, 0) + ' 个业务日，需求响应只有 '
+      + f((TBL.pool.dr || {}).days_total || 0, 0) + ' 个。</p>'
+
+      + '<h3>方案归类去重</h3>'
+      + fml(1, '<mrow><mi>a</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>=</mo>'
+        + '<munder><mi>argmax</mi><mrow><mi>p</mi><mo>&#8712;</mo><mi>P</mi><mo>&#8745;</mo>'
+        + '<mi>P</mi><mo>(</mo><mi>u</mi><mo>)</mo></mrow></munder>'
+        + '<mi>&#960;</mi><mo>(</mo><mi>p</mi><mo>)</mo></mrow>',
+        '式中 P 为本次纳入的方案集合，P(u) 为该户已开通的方案，π 为优先级：'
+        + 'π(集中检修)=3 &gt; π(需求响应)=2 &gt; π(移峰填谷)=1。'
+        + '一户可能同时开通多个方案，按方案逐条累加会把同一户的能力重复计入，池上限直接虚高，'
+        + '所以先归到唯一一个方案上。')
+
+      + '<h3>三档判定</h3>'
+      + fml(2, '<mrow><mi>g</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>=</mo>'
+        + '<mo>{</mo><mtable columnalign="left left"><mtr>'
+        + '<mtd><mtext>数据不足</mtext></mtd><mtd><mrow><mi>v</mi><mo>(</mo><mi>u</mi><mo>)</mo>'
+        + '<mo>&lt;</mo><mi>&#952;</mi></mrow></mtd></mtr><mtr>'
+        + '<mtd><mtext>优秀</mtext></mtd><mtd><mrow><mi>v</mi><mo>(</mo><mi>u</mi><mo>)</mo>'
+        + '<mo>&#8805;</mo><mi>&#952;</mi><mtext>&#8194;</mtext><mo>&#8743;</mo><mtext>&#8194;</mtext>'
+        + '<msub><mi>n</mi><mi>S</mi></msub><mo>&#8805;</mo><mn>1</mn></mrow></mtd></mtr><mtr>'
+        + '<mtd><mtext>正常</mtext></mtd><mtd><mrow><mi>v</mi><mo>(</mo><mi>u</mi><mo>)</mo>'
+        + '<mo>&#8805;</mo><mi>&#952;</mi><mtext>&#8194;</mtext><mo>&#8743;</mo><mtext>&#8194;</mtext>'
+        + '<msub><mi>n</mi><mi>S</mi></msub><mo>=</mo><mn>0</mn></mrow></mtd></mtr>'
+        + '</mtable></mrow>',
+        '式中 v(u) 为该户该方案的可调实绩天数，n<sub>S</sub> 为命中该场景的天数，θ 为门槛。'
+        + '<b>「数据不足」讲的是这家企业自身的可调数据够不够，与天气罕见与否无关</b>，'
+        + '因此先于其余两档判定。把"场景罕见"错记成"这户数据不足"，是这套判定最容易出的错。')
+
+      + '<h3>四级取值回退</h3>'
+      + fml(3, '<mrow><mi>P</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>=</mo>'
+        + '<mo>{</mo><mtable columnalign="left left"><mtr>'
+        + '<mtd><mrow><msub><mi>c</mi><mi>S</mi></msub></mrow></mtd>'
+        + '<mtd><mrow><msub><mi>c</mi><mi>S</mi></msub><mo>&gt;</mo><mn>0</mn></mrow></mtd></mtr><mtr>'
+        + '<mtd><mrow><msub><mi>b</mi><mi>p</mi></msub></mrow></mtd>'
+        + '<mtd><mrow><msub><mi>c</mi><mi>S</mi></msub><mo>=</mo><mn>0</mn>'
+        + '<mtext>&#8194;</mtext><mo>&#8743;</mo><mtext>&#8194;</mtext>'
+        + '<msub><mi>b</mi><mi>p</mi></msub><mo>&gt;</mo><mn>0</mn></mrow></mtd></mtr><mtr>'
+        + '<mtd><mrow><msub><mi>b</mi><mo>&#215;</mo></msub></mrow></mtd>'
+        + '<mtd><mrow><msub><mi>b</mi><mi>p</mi></msub><mo>=</mo><mn>0</mn>'
+        + '<mtext>&#8194;</mtext><mo>&#8743;</mo><mtext>&#8194;</mtext>'
+        + '<msub><mi>b</mi><mo>&#215;</mo></msub><mo>&gt;</mo><mn>0</mn></mrow></mtd></mtr><mtr>'
+        + '<mtd><mo>&#8709;</mo></mtd><mtd><mtext>三级均为 0</mtext></mtd></mtr></mtable></mrow>',
+        '式中 c<sub>S</sub> 为该场景实测最大可调，b<sub>p</sub> 为本方案基准，b<sub>×</sub> 为三方案基准取大。'
+        + '任何一级取到大于 0 即止。<b>取值为 0 不等于把这户踢出资源池</b>——'
+        + '原实现是「场景列为 0 就跳过」，选到节假日时需求响应的 414 户全部命中过、'
+        + '却因实测值为 0 被一次性抹掉，整类资源池归零。第三级不能省：'
+        + '需求响应有 130 户有实绩天数却基准值为 0。落到 ∅ 的户三个方案都没有实测量值，'
+        + '这是全表唯一合法的剔除口径。')
+
+      + '<h3>入池贡献与缺口分配</h3>'
+      + fml(4, '<mrow><mi>q</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>=</mo>'
+        + '<mfrac><mrow><mi>P</mi><mo>(</mo><mi>u</mi><mo>)</mo></mrow><msup><mn>10</mn><mn>4</mn></msup></mfrac>'
+        + '<mo>&#8901;</mo><mi>r</mi><mo>&#8901;</mo><mi>&#955;</mi>'
+        + '<mo>(</mo><mi>T</mi><mo>,</mo><mi>a</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>)</mo>'
+        + '<mo>,</mo><mtext>&#8194;&#8194;</mtext><mi>C</mi><mo>=</mo>'
+        + '<munder><mo>&#8721;</mo><mrow><mi>u</mi><mo>&#8712;</mo><mi mathvariant="script">P</mi></mrow></munder>'
+        + '<mi>q</mi><mo>(</mo><mi>u</mi><mo>)</mo></mrow>',
+        '式中 r 为出力系数，λ(T,a) 为缺口时段 T 下方案 a 的分时可调系数，C 为池上限（万kW）。'
+        + '分时系数是电力常识基线：移峰填谷在晚高峰是主场（λ=1.15），早高峰要迁就生产爬坡（λ=0.90），'
+        + '集中检修与时段基本无关（λ=1.00）。')
+      + fml(5, '<mrow><mi>key</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>=</mo><mo>(</mo>'
+        + '<mi>&#120793;</mi><mo>[</mo><mi>g</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>&#8800;</mo>'
+        + '<mtext>优秀</mtext><mo>]</mo><mo>,</mo><mtext>&#8194;</mtext>'
+        + '<mo>&#8722;</mo><mi>q</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>)</mo><mo>,</mo>'
+        + '<mtext>&#8194;&#8194;</mtext><mtext>完成度</mtext><mo>=</mo>'
+        + '<mfrac><mrow><mi>min</mi><mo>(</mo><mi>C</mi><mo>,</mo><mi>G</mi><mo>)</mo></mrow><mi>G</mi></mfrac>'
+        + '<mo>&#215;</mo><mn>100</mn><mo>%</mo></mrow>',
+        '排序键按字典序升序，第一位把优秀档恒置顶：<b>有该场景实测可依的用户，在任何策略下都先被选中</b>。'
+        + 'C ≥ G 时按排序累计取到刚够为止；C &lt; G 时全员调动、完成度不足 100%，此时策略不起作用；'
+        + '均衡策略则不排序，全池按 G/C 等比例摊派。缺口为 0 是平凡满足，完成度记 100%、调动 0 户。')
+
+      + '<h3>本次口径调整</h3>'
+      + '<table class="dt"><thead><tr><th>场景</th><th>原判据</th><th>新判据</th><th>理由</th></tr></thead><tbody>'
+      + '<tr><td class="l">暴雨 → <b>强降雨</b></td><td class="l">日降水 ≥ 25 mm</td>'
+      + '<td class="l">日降水 ≥ 10 mm</td><td class="l">≥50 与 ≥25 mm 在全部 33 个业务日里分别命中 0 天与 1 天，'
+      + '判据恒空；按 GB/T 28592 下调一档至中雨及以上，名称同步对齐</td></tr>'
+      + '<tr><td class="l">强风5级 → <b>大风Ⅰ级</b></td><td class="l">风力 ≥ 5 级</td>'
+      + '<td class="l">风力 ≥ 4 级</td><td class="l">≥5 级只有 4 户够格</td></tr>'
+      + '<tr><td class="l">大风6级 → <b>大风Ⅱ级</b></td><td class="l">风力 ≥ 6 级</td>'
+      + '<td class="l">风力 ≥ 5 级</td><td class="l">全省四年只有 25 个「城·日」达 6 级，且无一撞上业务日</td></tr>'
+      + '<tr><td class="l">冻雨 → <b>雨雪冰冻</b></td><td class="l">最低温 ≤ 2 ℃ 且有降水</td>'
+      + '<td class="l">判据不变</td><td class="l">再放宽就不是冰冻了；只命中一天，由三档如实标出</td></tr>'
+      + '<tr><td class="l">低温</td><td class="l">最低温 ≤ 2 ℃</td>'
+      + '<td class="l">加「该市当日有气象」前置</td><td class="l">缺气象的市在左连接里补的是默认值 0，'
+      + '0 ≤ 2 恒成立，会把该市全年判成低温</td></tr>'
+      + '</tbody></table></div>';
+  }
+
+  /* ── 右栏读数（方案 B）─────────────────────────────────── */
+  function readouts(c) {
+    var R = c.RES; if (!R) return [];
+    var d = R.d, t = R.tier, n = R.pool.length, C = CP();
+    return [
+      { sep:'主结果' },
+      { k:'完成度', v:f(d.completion, 1), u:'%', c:d.satisfiable ? C.exc : C.thin,
+        d:d.satisfiable ? '池上限足以覆盖缺口' : '池上限不足，已全员调动' },
+      { k:'池上限', v:f(d.capLimit, 2), u:'万kW', c:C.nor, d:'该时段能拿出来的全部调节量' },
+      { k:'实际调动量', v:f(d.served, 2), u:'万kW', c:C.nor },
+      { k:'调动户数', v:f(d.selected.filter(function (x) { return x.dispatch > 0; }).length, 0),
+        u:'户', c:C.base },
+      { k:'资源集中度', v:f(d.concentration, 1), u:'%', c:C.cross, d:'前三户占实际调动量的比例' },
+      { sep:'资源池三档' },
+      { k:'优秀', v:f(t['优秀'], 0), u:'户', c:C.exc,
+        d:n ? f(t['优秀'] / n * 100, 1) + '%　有该场景实测可依' : '—' },
+      { k:'正常', v:f(t['正常'], 0), u:'户', c:C.nor,
+        d:n ? f(t['正常'] / n * 100, 1) + '%　未命中该场景，按基准参与' : '—' },
+      { k:'数据不足', v:f(t['数据不足'], 0), u:'户', c:C.thin,
+        d:n ? f(t['数据不足'] / n * 100, 1) + '%　该企业自身实绩不足门槛' : '—' },
+      { sep:'取值来源' },
+      { k:'场景实测', v:f(R.src.scene, 0), u:'户', c:C.exc },
+      { k:'本方案基准', v:f(R.src.base, 0), u:'户', c:C.base },
+      { k:'跨方案基准', v:f(R.src.cross, 0), u:'户', c:C.cross },
+      { k:'无可用能力', v:f(R.src.none, 0), u:'户', c:C.thin, d:'三个方案均无实测量值，未入池' }
+    ];
+  }
+
+  function statusOf(c) {
+    var R = c.RES; if (!R) return [];
+    return [{ k:'场景', v:SNAME[c.OPT.scene] },
+            { k:'完成度', v:f(R.d.completion, 1) + '%' },
+            { k:'池内', v:f(R.pool.length, 0) + ' 户' }];
+  }
+  function summaryOf(c) {
+    var R = c.RES; if (!R) return {};
+    return { 场景:SNAME[c.OPT.scene], 区域:c.OPT.region,
+             池上限万kW:+R.d.capLimit.toFixed(2), 缺口万kW:+R.d.gap.toFixed(2),
+             完成度:+R.d.completion.toFixed(1), 调动量万kW:+R.d.served.toFixed(2),
+             优秀户:R.tier['优秀'], 正常户:R.tier['正常'], 数据不足户:R.tier['数据不足'] };
+  }
+  function csvOf(c, dim, cal) {
+    var R = c.RES, rows = [['调度策略沙盘推演 · 结果', '场景', SNAME[c.OPT.scene],
+      '区域', c.OPT.region, '时段', c.OPT.period]];
+    rows.push([]);
+    rows.push(['主结果', '取值', '单位']);
+    [['池上限', R.d.capLimit.toFixed(2), '万kW'], ['缺口', R.d.gap.toFixed(2), '万kW'],
+     ['可满足', R.d.satisfiable ? '是' : '否', '—'], ['完成度', R.d.completion.toFixed(1), '%'],
+     ['实际调动量', R.d.served.toFixed(2), '万kW'],
+     ['资源集中度', R.d.concentration.toFixed(1), '%']].forEach(function (r) { rows.push(r); });
+    rows.push([]);
+    var nm = { city:'地市', plan:'方案', tier:'档', src:'取值来源', ind:'行业' }[dim] || '维度';
+    rows.push([nm, '户数', cal + '(万kW)']);
+    series(c, dim, cal).forEach(function (r) { rows.push([r.k, r.n, r.wan.toFixed(3)]); });
+    rows.push([]);
+    rows.push(['调动明细']);
+    rows.push(['序', '地市', '行业', '方案', '实绩天数', '命中天数', '取值来源', '档', '调动量万kW']);
+    var SRC = { scene:'场景实测', base:'本方案基准', cross:'跨方案基准' };
+    R.d.selected.filter(function (x) { return x.dispatch > 0; })
+      .sort(function (a, b) { return b.dispatch - a.dispatch; })
+      .forEach(function (x, i) {
+        rows.push([i + 1, x.city, x.ind, x.assign, x.vdays, x.n, SRC[x.from], x.tier,
+                   x.dispatch.toFixed(4)]);
+      });
+    return rows;
+  }
+
+  /* ══ 预置场景 ══════════════════════════════════════════════════
+     场景只做参数初始化，不含仿真地区、缺口时段、缺口峰值——
+     那三项是每次推演自己要定的，留在「本次目标」里。            */
+  var SCENES = [
+    { k:'summer', nm:'度夏尖峰保供',
+      desc:'迎峰度夏或连续高温、负荷冲到全年高位时选。算出的用户名单与调用顺序，可直接作为度夏保电方案与需求响应启动的依据。',
+      set:{ scene:'heat', p_peak:'1', p_dr:'1', p_maint:'0', ratio:90, strategy:'bigfirst', prefPD:'1', thin:3 } },
+    { k:'daily', nm:'日常缺口研判',
+      desc:'平日出现临时缺口时选。按常规资源组织方式看缺口能不能平衡，用于日内会商与提前通知用户。',
+      set:{ scene:'base', p_peak:'1', p_dr:'1', p_maint:'0', ratio:85, strategy:'bigfirst', prefPD:'0', thin:2 } },
+    { k:'cold', nm:'寒潮应急保供',
+      desc:'低温寒潮使取暖负荷骤增、部分用户出力受限时选。看紧张条件下还能调出多少，支撑应急保电与有序用电安排。',
+      set:{ scene:'cold', p_peak:'1', p_dr:'1', p_maint:'0', ratio:75, strategy:'bigfirst', prefPD:'1', thin:4 } },
+    { k:'holiday', nm:'假期检修统筹',
+      desc:'节假日负荷低谷期安排集中检修时选。检验检修叠加缺口后还剩多少裕度，为检修计划批复提供参考。',
+      set:{ scene:'holiday', p_peak:'1', p_dr:'0', p_maint:'1', ratio:80, strategy:'breadth', prefPD:'0', thin:2 } },
+    { k:'survey', nm:'资源能力摸底',
+      desc:'需要摸清资源池最大可调用潜力时选。三类调节方案全部纳入、按较高出力水平评估，用于年度资源普查与能力上报。',
+      set:{ scene:'base', p_peak:'1', p_dr:'1', p_maint:'1', ratio:100, strategy:'breadth', prefPD:'1', thin:1 } }
+  ];
+
+  /* 应用说明：这一页产出什么、谁在用、怎么用、边界在哪。
+     其余五页都有这一段，缺了这页，评审翻到这里会断。 */
+  function useHtml(c) {
+    var R = c.RES, o = c.OPT;
+    var sn = SNAME[o.scene] || o.scene;
+    return '<div class="doc">'
+      + '<h4>一、本页产出什么</h4>'
+      + '<p>一份<b>可执行的调用清单</b>：在所选范围与时段内，从 ' + f(D.u.length, 0) + ' 户建档用户中'
+      + '定出哪些户参与、每户按多大能力计入、这份能力的可信程度，以及按什么顺序调动。'
+      + '本次测算范围 ' + c.esc(o.region) + '，场景 ' + c.esc(sn) + '，缺口时段 ' + c.esc(o.period)
+      + '，待补缺口 ' + f(o.gap, 0) + ' 万kW，'
+      + (R ? '入池 ' + f(R.st.assigned, 0) + ' 户、可计入能力 ' + f(R.capLimit, 2) + ' 万kW，'
+           + '判定为' + (R.satisfiable ? '<b>缺口可补足</b>' : '<b>缺口无法补足</b>')
+           + '（完成度 ' + f(R.completion, 1) + '%）。' : '')
+      + '</p>'
+
+      + '<h4>二、下游谁在用</h4>'
+      + '<table class="mtb"><thead><tr><th>去向</th><th>用到本页的哪一项</th><th>怎么用</th></tr></thead><tbody>'
+      + '<tr><td>多目标调度优化</td><td>天气场景与其折减系数</td>'
+      + '<td>两页共用同一套九个场景与同一套折减口径；多目标在此之上补碳与成本的权衡</td></tr>'
+      + '<tr><td>需求响应组织</td><td>调用清单与调用顺序</td>'
+      + '<td>作为邀约名单与下达次序的依据；清单里逐户标了取值来源与可信档位</td></tr>'
+      + '<tr><td>保供方案评审</td><td>缺口完成度与集中度</td>'
+      + '<td>完成度回答「这个缺口补不补得上」，集中度回答「是不是过度依赖少数几户」</td></tr>'
+      + '</tbody></table>'
+
+      + '<h4>三、怎么读这份结果</h4>'
+      + '<ul>'
+      + '<li><b>可计入能力不等于名义容量。</b>每户的取值按四级回退取得：'
+      + '该场景下的实测实绩 → 该方案的基准值 → 跨场景最大值 → 判为无可用取值并移出资源池。'
+      + '清单里标明了每户走的是哪一级。</li>'
+      + '<li><b>三档可信度讲的是这家企业自身的实绩够不够</b>，与这类天气罕见与否无关：'
+      + '该户该方案的实绩天数低于门槛即判为数据不足，不因为场景少见就降档。</li>'
+      + '<li><b>一户只按一个方案计入。</b>同时开通多个方案的用户按优先级归一'
+      + '（集中检修 &gt; 需求响应 &gt; 移峰填谷），避免同一份容量被重复计两次。</li>'
+      + '<li><b>出力系数是整体折减</b>，反映实际可兑现的比例，不是把某几户剔除。</li>'
+      + '</ul>'
+
+      + '<h4>四、边界与不适用的场合</h4>'
+      + '<ul>'
+      + '<li>本页按历史调节实绩取值，<b>不含配电网物理约束</b>。'
+      + '需要确认某条馈线、某台配变是否承受得住，用网架约束资源池聚合解算。</li>'
+      + '<li>本页不做成本与碳排的权衡，只回答缺口能否补足。'
+      + '要在成本与减排之间取舍，用多目标调度优化。</li>'
+      + '<li>丽水无气象观测序列，天气类场景下该地市用户一律判为无场景实绩，按基准能力参与。</li>'
+      + '<li>结果是<b>仿真推演的结论</b>，实际组织响应时用户意愿、通信链路与现场条件都会使兑现量低于此处的测算值。</li>'
+      + '</ul>'
+
+      + '<h4>五、文献与标准</h4>'
+      + L.cite(1, '国家发展和改革委员会. 电力负荷管理办法（2023 年版）[Z]. 发改运行规〔2023〕1261 号.',
+          '负荷管理的组织方式与用户参与的制度依据；本页的方案分类（移峰填谷、需求响应、集中检修）与之对应')
+      + L.cite(2, '国家发展和改革委员会. 电力需求侧管理办法（2023 年版）[Z]. 发改运行规〔2023〕1283 号.',
+          '需求响应的实施要求；出力系数所反映的"实际可兑现比例"口径来源')
+      + L.cite(3, '国家发展和改革委员会, 国家能源局. 关于加快推进虚拟电厂发展的指导意见[Z]. '
+          + '发改能源〔2025〕357 号.', '虚拟电厂纳入电力平衡的政策依据，本页定位于其中的仿真推演环节')
+      + L.cite(4, '中华人民共和国国家标准. 虚拟电厂资源配置与评估技术规范：GB/T 44260—2024[S]. '
+          + '北京：国家市场监督管理总局、国家标准化管理委员会，2024-07-24 发布，2025-02-01 实施.',
+          '可调能力的指标口径；本页取值与可调能力边界解算共用同一套定义')
+      + L.cite(5, '浙江省电力市场管理委员会. 浙江省虚拟电厂运营管理实施细则（试行）[Z]. 2025.',
+          '运营商注册、能力认证与等级评定的规则；"大数据 + 实测"双认证机制与本页的四级回退取值相呼应')
+      + L.cite(6, '中华人民共和国国家标准. 降水量等级：GB/T 28592—2012[S].',
+          '强降雨场景的判定阈值：日累计降水 ≥ 10 mm（中雨及以上）')
+      + L.cite(7, '中国气象局. 风力等级：GB/T 28591—2012[S].',
+          '大风Ⅰ／Ⅱ级场景的判定阈值：日最大风级 ≥ 4 级／≥ 5 级')
+      + c.note('四级回退、优先级归一、三档判定与排序累计／等比例摊派两种策略的完整定义，'
+             + '见「算法说明」一节；各场景的判定阈值见「场景信息表」。')
+      + '</div>';
+  }
+
+  /* ══ 装载 ═════════════════════════════════════════════════ */
+  /* 按运营商归集：入池的每一户按名录定好所属运营商（规则见共用构件 operOf），
+     再汇总入池容量与本次调用量。没有名录时按地市归集。 */
+  function vOper(c) {
+    var r = c.CUR, m = {}, byCity = false, cross = 0, nUn = 0;
+    r.pool.forEach(function (x) {
+      var cls = x.imp ? (x.cls ? EXT.CLS_NAME[x.cls] : x.type) : '工业可调负荷';
+      var op = EXT.operOf(x.city, cls, x.imp ? x.oper : '');
+      if (op.byCity) byCity = true;
+      if (op.cross) cross++;
+      if (op.name === '未归属') nUn++;
+      var g = m[op.name] || (m[op.name] = { name:op.name, city:op.o ? op.o.city : (op.byCity ? op.name : '—'),
+        lvl:op.o ? op.o.lvl : '', n:0, cap:0, nSel:0, sel:0, nImp:0 });
+      g.n++; g.cap += x.contrib;
+      if (x.dispatch > 0) { g.nSel++; g.sel += x.dispatch; }
+      if (x.imp) g.nImp++;
+    });
+    var L = Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.sel - a.sel || b.cap - a.cap; });
+    var h = '<table class="dt"><thead><tr><th class="l">' + (byCity ? '地市（未导入运营商名录）' : '运营商') + '</th>'
+      + (byCity ? '' : '<th>所在地市</th><th>等级</th>')
+      + '<th>入池户数</th><th>入池可调<br>万kW</th><th>本次调用户数</th><th>本次调用<br>万kW</th><th>其中导入户</th></tr></thead><tbody>'
+      + L.map(function (g) {
+          return '<tr><td class="l">' + g.name + '</td>' + (byCity ? '' : '<td>' + (g.city || '—') + '</td><td>' + (g.lvl || '—') + '</td>')
+            + '<td class="n">' + g.n + '</td><td class="n">' + f(g.cap, 2) + '</td><td class="n">' + g.nSel + '</td>'
+            + '<td class="n"><b>' + f(g.sel, 2) + '</b></td><td class="n">' + (g.nImp || '—') + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    var nt = byCity
+      ? '尚未导入运营商名录，入池用户按所在地市归集。名录从「多元数据采集与监控」→「＋ 虚拟电厂运营商」导入后，'
+        + '这里改为按运营商归集。'
+      : '归属规则：户上写明了所属运营商、且该运营商覆盖这户所在地市的，照用；否则在覆盖该地市的运营商里，'
+        + '取声明了这类资源（或没填资源类型）、声明容量最大的一家；一家都没有的记为「未归属」——'
+        + '未归属的户数就是名录覆盖缺口，不把户硬塞给不做这类资源的运营商。'
+        + '一户只归一家，与细则「同一合同周期仅可与一家运营商建立代理关系」一致。建档用户按工业可调负荷类别匹配。'
+        + (cross ? '<br>有 ' + cross + ' 户写明的运营商覆盖不到其所在地市，已按就近规则重新归属。' : '')
+        + (nUn ? '<br>有 ' + nUn + ' 户所在地市没有做这类资源的运营商覆盖，记为「未归属」。' : '');
+    return K.sec('入池用户按' + (byCity ? '地市' : '运营商') + '归集　<span class="tg n">' + r.pool.length + ' 户入池，'
+      + r.d.selected.filter(function (x) { return x.dispatch > 0; }).length + ' 户被调用</span>', h + note(nt));
+  }
+
+  LABTOOL.mount({
+    algo:'sim-config',
+    title:'调度策略沙盘推演',
+    sub:'这次的缺口能不能补上、该调动谁？从建档用户里挑出本次可用的，'
+      + '按各家过去实际调过多少定出能计入的量，再把缺口逐户分下去。',
+    solver:'优先级去重 + 场景三档判定 + 排序累计',
+    // 这一页不是迭代法，没有迭代次数与求解残差；状态条上那个数是
+    // 页面复算与线上后端的偏差，如实叫「校核偏差」。
+    residLabel:'校核偏差 万kW',
+    anchor:(TBL.version || 'v4') + ' · ' + f(D.u.length, 0) + ' 户',
+    seed:SEED,
+    // 这一列筛的是天气场景（方案存下来时记的 scene 字段），
+    // 与「测算预设」不是一回事，标签要分开写，否则同一页出现两个「场景」
+    sceneLabel:'天气场景',
+    scenes:D.scene_names.slice(),
+    PARAMS:PARAMS,
+    buildOpt:buildOpt,
+    sceneOf:function (V) { return SNAME[V.scene] || ''; },
+    // 本页算例的规模量 = 勾选纳入的调节方案类型数（移峰填谷 / 需求响应 / 集中检修）
+    // 本页参数配置用「填写式」：11 项参数一屏直填，不逐项开弹窗。
+    // 该开关只在本页打开，其余解算页仍用参数登记表形态。
+    SCENES:SCENES,
+    sceneWord:'测算预设',
+    paramForm:true,
+    planCount:function (V) {
+      return (V.p_peak === '1' ? 1 : 0) + (V.p_dr === '1' ? 1 : 0) + (V.p_maint === '1' ? 1 : 0);
+    },
+    STEPS:STEPS,
+    run:run,
+    dims:DIMS,
+    calibers:CALS,
+    views:[
+      { id:'v1', nm:'结果曲线', render:function () { return vChart(); } },
+      { id:'v2', nm:'结果明细', render:vTable },
+      { id:'v7', nm:'按运营商', render:vOper },
+      { id:'v3', nm:'场景信息表', render:vScene },
+      { id:'v4', nm:'校验', render:vCheck },
+      { id:'v5', nm:'算法说明', render:vMethod },
+      { id:'v6', nm:'应用说明', render:useHtml }
+    ],
+    afterViews:function (c, vw, dim, cal) {
+      if (vw === 'v1') { drawChart(c, dim, cal); drawCum(c); }
+    },
+    onResize:function () { if (ecR) ecR.resize(); if (ecU) ecU.resize(); },
+    readouts:readouts,
+    statusOf:statusOf,
+    summaryOf:summaryOf,
+    csvOf:csvOf
+  });
+}
+});
+</script>
+</body>
+</html>

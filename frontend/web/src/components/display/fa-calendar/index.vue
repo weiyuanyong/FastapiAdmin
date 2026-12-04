@@ -19,9 +19,8 @@
               <div
                 class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded px-1 py-px text-[12px] leading-snug font-medium hover:opacity-80"
                 :class="[event.bgClass, event.textClass]"
-                :title="event.content"
               >
-                {{ event.shortContent || event.content }}
+                {{ event.content }}
               </div>
             </div>
           </div>
@@ -29,7 +28,7 @@
       </template>
     </ElCalendar>
 
-    <FaDialog v-model="dialogVisible" :title="dialogTitle" width="600px" @closed="resetForm">
+    <ElDialog v-model="dialogVisible" :title="dialogTitle" width="600px" @closed="resetForm">
       <ElForm :model="eventForm" label-width="96px">
         <ElFormItem label="活动标题" required>
           <ElInput v-model="eventForm.content" placeholder="请输入活动标题" />
@@ -71,12 +70,12 @@
           </ElButton>
         </span>
       </template>
-    </FaDialog>
+    </ElDialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
+import { ref, computed } from "vue";
 import dayjs from "dayjs";
 
 defineOptions({ name: "FaCalendar" });
@@ -85,23 +84,10 @@ interface CalendarEvent {
   date: string;
   endDate?: string;
   content: string;
-  shortContent?: string;
   type?: "primary" | "success" | "warning" | "danger";
   bgClass?: string;
   textClass?: string;
 }
-
-interface Props {
-  initialEvents?: CalendarEvent[];
-  readonly?: boolean;
-  demo?: boolean;
-}
-
-const props = withDefaults(defineProps<Props>(), {
-  initialEvents: () => [],
-  readonly: false,
-  demo: true,
-});
 
 const eventTypes = [
   { label: "基本", value: "primary" },
@@ -112,14 +98,12 @@ const eventTypes = [
 
 const d = (dayOfMonth: number) => dayjs().date(dayOfMonth).format("YYYY-MM-DD");
 
-const currentDate = ref(
-  props.initialEvents[0]?.date ? new Date(props.initialEvents[0].date) : new Date()
-);
+const currentDate = ref(new Date());
 const dialogVisible = ref(false);
 const dialogTitle = ref("添加事件");
 const editingEventIndex = ref<number>(-1);
 
-const defaultEvents: CalendarEvent[] = [
+const events = ref<CalendarEvent[]>([
   { date: d(3), content: "产品需求评审", type: "primary" },
   { date: d(5), endDate: d(7), content: "项目周报会议（跨日期）", type: "primary" },
   { date: d(10), content: "瑜伽课程", type: "success" },
@@ -128,24 +112,7 @@ const defaultEvents: CalendarEvent[] = [
   { date: d(20), content: "团队午餐", type: "primary" },
   { date: d(20), content: "项目进度汇报", type: "warning" },
   { date: d(Math.min(28, dayjs().daysInMonth())), content: "月度总结会", type: "warning" },
-];
-
-const events = ref<CalendarEvent[]>(
-  props.demo
-    ? props.initialEvents.length
-      ? [...props.initialEvents]
-      : defaultEvents
-    : [...props.initialEvents]
-);
-
-watch(
-  () => props.initialEvents,
-  (next) => {
-    events.value = [...next];
-    if (next.length) currentDate.value = new Date(next[0]!.date);
-  },
-  { deep: true }
-);
+]);
 
 const eventForm = ref<CalendarEvent>({
   date: "",
@@ -193,7 +160,6 @@ const resetForm = () => {
 };
 
 const handleCellClick = (day: string) => {
-  if (props.readonly) return;
   dialogTitle.value = "添加事件";
   eventForm.value = {
     date: day,
@@ -205,7 +171,6 @@ const handleCellClick = (day: string) => {
 };
 
 const handleEventClick = (event: CalendarEvent) => {
-  if (props.readonly) return;
   dialogTitle.value = "编辑事件";
   eventForm.value = { ...event };
   editingEventIndex.value = events.value.findIndex(

@@ -17,20 +17,6 @@ import { $t } from "@/locales";
 import AuthAPI from "@/api/module_system/auth";
 import { ResultEnum } from "@/enums/api/result.enum";
 
-// --- 全局错误提示去重 ---------------------------------------------------------
-
-let lastErrorMessage = "";
-let lastErrorAt = 0;
-
-/** 全局唯一的接口错误提示入口：Element Plus ElMessage，1.5s 内相同文案只提示一次。 */
-function notifyError(message: string): void {
-  const now = Date.now();
-  if (message === lastErrorMessage && now - lastErrorAt < 1500) return;
-  lastErrorMessage = message;
-  lastErrorAt = now;
-  ElMessage.error(message);
-}
-
 // --- 配置常量 -----------------------------------------------------------------
 
 /** 跳过鉴权标记：接口 headers.Authorization 设为该值时不带 token 请求 */
@@ -212,7 +198,7 @@ export function handleError(error: AxiosError<ApiResponse>): never {
 
 export function showError(error: HttpError, showMessage: boolean = true): void {
   if (showMessage) {
-    notifyError(error.message);
+    ElMessage.error(error.message);
   }
   console.error("[HTTP Error]", error.toLogData());
 }
@@ -261,7 +247,6 @@ export const request: AxiosInstance = axios.create({
   timeout: Number(import.meta.env.VITE_API_TIMEOUT) || 15000,
   headers: { "Content-Type": "application/json;charset=utf-8" },
   paramsSerializer: (params) => qs.stringify(params, { indices: false }),
-  withCredentials: true,
 });
 
 request.interceptors.request.use(
@@ -283,7 +268,7 @@ request.interceptors.request.use(
   },
   (error) => {
     const msg = error instanceof Error ? error.message : String(error);
-    notifyError(msg);
+    ElMessage.error(msg);
     return Promise.reject(error);
   }
 );
@@ -315,7 +300,7 @@ request.interceptors.response.use(
 
     if (data.code !== ResultEnum.SUCCESS) {
       if (extConfig.showErrorMessage !== false) {
-        notifyError(data.msg || $t("httpMsg.requestFailed"));
+        ElMessage.error(data.msg || $t("httpMsg.requestFailed"));
       }
       return Promise.reject(response);
     }
@@ -323,8 +308,7 @@ request.interceptors.response.use(
     if (
       response.config.method?.toUpperCase() !== "GET" &&
       !response.config.url?.includes("login") &&
-      !response.config.url?.includes("logout") &&
-      !response.config.url?.includes("token/refresh")
+      !response.config.url?.includes("logout")
     ) {
       if (extConfig.showSuccessMessage !== false && data.msg) {
         ElMessage.success(data.msg);
@@ -353,7 +337,7 @@ request.interceptors.response.use(
       }
 
       console.error("网络请求失败:", error);
-      notifyError(errorMessage);
+      ElMessage.error(errorMessage);
       return Promise.reject(new Error(errorMessage));
     }
 
@@ -367,7 +351,7 @@ request.interceptors.response.use(
     if (status !== 401 && error.response.config.responseType === "blob" && data instanceof Blob) {
       const blobMessage = await readBlobErrorMessage(data);
       if (blobMessage) {
-        notifyError(blobMessage);
+        ElMessage.error(blobMessage);
         return Promise.reject(new HttpError(blobMessage, status || ApiStatus.error));
       }
       // 拿不到结构化错误体（真正的二进制内容 / 空内容 / 下载中断）：
@@ -397,10 +381,11 @@ request.interceptors.response.use(
         isRefreshing = true;
         try {
           // 直接请求刷新令牌接口，避免动态导入 user.store 造成循环依赖
-          const refreshResp = await AuthAPI.refreshToken();
+          const refreshResp = await AuthAPI.refreshToken(Auth.getRefreshToken());
           const tokenData = refreshResp.data.data;
           const newAccessToken = tokenData?.access_token || "";
-          Auth.setTokens(newAccessToken, undefined, Auth.getRememberMe());
+          const newRefreshToken = tokenData?.refresh_token || "";
+          Auth.setTokens(newAccessToken, newRefreshToken, Auth.getRememberMe());
           isRefreshing = false;
           const newToken = Auth.getAccessToken();
           // 重放等待队列中的所有请求
@@ -426,7 +411,7 @@ request.interceptors.response.use(
 
     // ── 无权限（403）：保持既有分支与文案优先级不变 ──
     if (status === 403) {
-      notifyError(data?.msg || $t("httpMsg.forbidden"));
+      ElMessage.error(data?.msg || $t("httpMsg.forbidden"));
       return Promise.reject(
         new HttpError(data?.msg || $t("httpMsg.forbidden"), ApiStatus.forbidden)
       );
@@ -442,7 +427,7 @@ request.interceptors.response.use(
       (status ? getErrorMessage(status) : "") ||
       $t("httpMsg.requestFailed");
 
-    notifyError(message);
+    ElMessage.error(message);
     return Promise.reject(
       new HttpError(
         message,

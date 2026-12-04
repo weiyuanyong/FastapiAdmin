@@ -11,7 +11,6 @@ from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.core.redis_crud import RedisCURD
 
-from .access_list import ACCESS_LIST_KEYS, dump_access_list, parse_access_list
 from .crud import ParamsCRUD
 from .schema import ParamsOutSchema, ParamsUpdateSchema
 
@@ -38,23 +37,11 @@ class ParamsService:
         if exist_obj.config_key != data.config_key:
             raise CustomException(msg="更新失败，系统配置key不允许修改")
 
-        if data.config_key in ACCESS_LIST_KEYS:
-            try:
-                data = data.model_copy(
-                    update={"config_value": dump_access_list(parse_access_list(data.config_value))}
-                )
-            except ValueError as exc:
-                raise CustomException(msg=f"访问控制名单格式错误：{exc}") from exc
-
         new_obj = await ParamsCRUD(self.auth, self.db).update(id=id, data=data)
         if not new_obj:
             raise CustomException(msg="更新失败，系统配置不存在")
         out = ParamsOutSchema.model_validate(new_obj)
         redis_payload = out.model_dump(mode="json")
-
-        # 先提交 DB 再写 Redis，避免缓存领先于数据库
-        if hasattr(self.db, "commit"):
-            await self.db.commit()
 
         # 同步redis
         user = self.auth.user

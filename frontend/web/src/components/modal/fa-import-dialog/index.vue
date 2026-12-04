@@ -9,9 +9,15 @@
       modal-class="crud-embed-dialog"
       @close="handleClose"
     >
-      <div class="crud-import-body">
+      <!-- 滚动 -->
+      <ElScrollbar :max-height="props.maxHeight">
         <!-- 表单 -->
-        <ElForm ref="importFormRef" :model="importFormData" :rules="importFormRules">
+        <ElForm
+          ref="importFormRef"
+          :style="'padding-right: var(--el-dialog-padding-primary)'"
+          :model="importFormData"
+          :rules="importFormRules"
+        >
           <ElFormItem prop="files">
             <ElUpload
               ref="uploadRef"
@@ -50,9 +56,9 @@
             </ElUpload>
           </ElFormItem>
         </ElForm>
-      </div>
+      </ElScrollbar>
       <template #footer>
-        <div>
+        <div :style="'padding-right: var(--el-dialog-padding-primary)'">
           <ElButton @click="handleClose">{{ props.cancelButtonText || "取 消" }}</ElButton>
           <ElButton
             type="primary"
@@ -182,7 +188,7 @@ const props = withDefaults(defineProps<Props>(), {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel",
   limit: 1,
   showTemplateDownload: true,
-  note: "请先下载模板，按模板字段填写后再上传",
+  note: "注意事项：",
   fileTypeWarning: "格式为*.xlsx / *.xls，文件不超过 5MB",
   uploadFileName: "file",
   uploadData: () => ({}),
@@ -318,24 +324,3 @@ defineExpose({
   handleClose,
 });
 </script>
-
-<style scoped>
-.crud-import-body :deep(.el-upload) {
-  width: 100%;
-}
-
-.crud-import-body :deep(.el-upload-dragger) {
-  width: 100%;
-  padding: 32px 20px;
-}
-
-.crud-import-body :deep(.el-form-item__content) {
-  width: 100%;
-}
-
-.crud-import-body :deep(.el-upload__tip) {
-  justify-content: center;
-  margin-top: 12px;
-  text-align: center;
-}
-</style>

@@ -1,188 +1,233 @@
 <!-- 角色管理：Art + useTable；操作列最多 3 个外露 +「更多」 -->
 <template>
-  <FaTablePage
-    v-model:show-search-bar="showSearchBar"
-    v-model:columns="columnChecks"
-    :loading="loading"
-    @refresh="refreshData"
-  >
-    <template #search>
-      <FaSearchBar
-        v-show="showSearchBar"
-        ref="searchBarRef"
-        v-model="searchForm"
-        :items="roleSearchItems"
-        :rules="searchBarRules"
-        :is-expand="false"
-        :show-expand="true"
-        :show-reset="true"
-        :show-search="true"
-        :disabled-search="false"
-        include-audit
-        :audit-item-options="{ showCreatedBy: false, showUpdatedBy: false }"
-        :default-expanded="false"
-        @search="handleSearchBarSearch"
-        @reset="onResetSearch"
-      />
-    </template>
+  <div class="fa-full-height">
+    <FaSearchBar
+      v-show="showSearchBar"
+      ref="searchBarRef"
+      v-model="searchForm"
+      :items="roleSearchItems"
+      :rules="searchBarRules"
+      :is-expand="false"
+      :show-expand="true"
+      :show-reset="true"
+      :show-search="true"
+      :disabled-search="false"
+      :default-expanded="false"
+      include-audit
+      @search="handleSearchBarSearch"
+      @reset="onResetSearch"
+    />
 
-    <template #header-left>
-      <FaTableHeaderLeft
-        :remove-ids="selectedIds"
-        :perm-create="['module_system:role:create']"
-        :perm-export="['module_system:role:export']"
-        :perm-delete="['module_system:role:delete']"
-        :perm-patch="['module_system:role:patch']"
-        :delete-loading="batchDeleting"
-        :create-loading="createLoading"
-        :more-loading="moreLoading"
-        @add="handleAdd"
-        @export="openExport"
-        @delete="handleBatchDelete"
-        @more="handleMoreClick"
-      />
-    </template>
+    <ElCard class="fa-table-card" :style="{ 'margin-top': showSearchBar ? '12px' : '0' }">
+      <FaTableHeader
+        v-model:columns="columnChecks"
+        v-model:showSearchBar="showSearchBar"
+        :loading="loading"
+        @refresh="refreshData"
+      >
+        <template #left>
+          <FaTableHeaderLeft
+            :remove-ids="selectedIds"
+            :perm-create="['module_system:role:create']"
+            :perm-export="['module_system:role:export']"
+            :perm-delete="['module_system:role:delete']"
+            :perm-patch="['module_system:role:patch']"
+            :delete-loading="batchDeleting"
+            :create-loading="createLoading"
+            :more-loading="moreLoading"
+            @add="handleAdd"
+            @export="openExport"
+            @delete="handleBatchDelete"
+            @more="handleMoreClick"
+          />
+        </template>
+      </FaTableHeader>
 
-    <FaTable
-      mobile-cards
-      ref="faTableRef"
-      :loading="loading"
-      :error="error"
-      :data="data"
-      :columns="columns"
-      :pagination="pagination"
-      @retry="getData"
-      @selection-change="onTableSelectionChange"
-      @pagination:size-change="handleSizeChange"
-      @pagination:current-change="handleCurrentChange"
-    >
-      <template #empty>
-        <FaEmptyState
-          icon="ri:shield-user-line"
-          title="暂无角色"
-          description="新增第一个角色后在这里展示"
-        />
-      </template>
-      <template #mobile-card="{ row, selected, toggle }">
-        <div class="flex items-start justify-between gap-3">
-          <ElCheckbox class="mt-0.5 shrink-0" :model-value="selected" @change="toggle" />
-          <div class="min-w-0 flex-1">
-            <div class="text-sm font-medium truncate">{{ row.name }}</div>
-            <div class="mt-0.5 text-xs text-g-600">{{ row.code }}</div>
-          </div>
-          <FaStatusTag
-            :type="row.status === 0 ? 'success' : 'danger'"
-            :label="row.status === 0 ? $t('common.enabled') : $t('common.disabled')"
+      <div v-if="isNarrow" class="mobile-card-list mt-4 flex flex-col gap-4">
+        <div v-if="data.length" class="flex items-center gap-2 px-1">
+          <ElCheckbox
+            :model-value="allCardsSelected"
+            :indeterminate="selectedRows.length > 0 && !allCardsSelected"
+            @change="toggleAllCards"
+          >
+            {{ $t("common.selectAll") }}
+          </ElCheckbox>
+        </div>
+        <div v-if="!data.length" class="py-12">
+          <FaEmptyState
+            icon="ri:shield-user-line"
+            title="暂无角色"
+            description="新增第一个角色后在这里展示"
           />
         </div>
-        <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-3 text-xs text-g-600">
-          <span class="truncate"
-            >{{ $t("common.dataScope") }}：{{ scopeText(row.data_scope) }}</span
-          >
-          <span>{{ $t("common.sort") }}：{{ row.order }}</span>
-          <span class="col-span-2"
-            >{{ $t("common.create") }}：{{ formatDateTime(row.created_time) }}</span
-          >
-        </div>
-        <div class="mobile-card-actions">
-          <ElButton link type="primary" size="small" @click="opCtx.onDetail(row.id!)">
-            {{ $t("common.detail") }}
-          </ElButton>
-          <ElButton
-            link
-            type="primary"
-            size="small"
-            :disabled="row.id === 1"
-            @click="opCtx.onEdit(row.id!)"
-          >
-            {{ $t("common.edit") }}
-          </ElButton>
-          <ElButton
-            link
-            type="danger"
-            size="small"
-            :disabled="row.id === 1"
-            @click="opCtx.onDelete(row.id!, row.name ?? '')"
-          >
-            {{ $t("common.delete") }}
-          </ElButton>
-        </div>
-      </template>
-    </FaTable>
 
-    <template #dialogs>
-      <FaDialog
-        v-model="dialogVisible.visible"
-        :title="dialogVisible.title"
-        dialog-class="crud-embed-dialog"
-        modal-class="crud-embed-dialog"
-        :form-mode="dialogVisible.type"
-        :confirm-loading="submitLoading"
-        @cancel="handleCloseDialog"
-        @confirm="dialogVisible.type === 'detail' ? handleCloseDialog() : handleSubmit()"
-        size="md"
-      >
-        <template v-if="dialogVisible.type === 'detail'">
-          <FaDescriptions
-            :column="4"
-            :data="detailFormData"
-            :items="roleDetailItems"
-            max-height="70vh"
-          >
-            <template #data_scope="{ row }">
-              <FaStatusTag v-if="row?.data_scope === 1" type="primary" label="仅本人数据权限" />
-              <FaStatusTag
-                v-else-if="row?.data_scope === 2"
-                type="warning"
-                label="本部门及以下数据权限"
-              />
-              <FaStatusTag v-else type="success" label="全部数据权限" />
+        <div
+          v-for="row in data"
+          :key="row.id"
+          class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <ElCheckbox
+              class="mt-0.5 shrink-0"
+              :model-value="isCardSelected(row)"
+              @change="(val) => toggleCardRow(row, val)"
+            />
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-medium truncate">{{ row.name }}</div>
+              <div class="mt-0.5 text-xs text-g-600">{{ row.code }}</div>
+            </div>
+            <FaStatusTag
+              :type="row.status === 0 ? 'success' : 'danger'"
+              :label="row.status === 0 ? $t('common.enabled') : $t('common.disabled')"
+            />
+          </div>
+          <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-3 text-xs text-g-600">
+            <span class="truncate"
+              >{{ $t("common.dataScope") }}：{{ scopeText(row.data_scope) }}</span
+            >
+            <span>{{ $t("common.sort") }}：{{ row.order }}</span>
+            <span class="col-span-2 truncate">{{ $t("common.dept") }}：{{ deptText(row) }}</span>
+            <span class="col-span-2"
+              >{{ $t("common.create") }}：{{ formatDateTime(row.created_time) }}</span
+            >
+          </div>
+          <div class="mobile-card-actions">
+            <ElButton link type="primary" size="small" @click="opCtx.onDetail(row.id!)">
+              {{ $t("common.detail") }}
+            </ElButton>
+            <ElButton
+              link
+              type="primary"
+              size="small"
+              :disabled="row.id === 1"
+              @click="opCtx.onEdit(row.id!)"
+            >
+              {{ $t("common.edit") }}
+            </ElButton>
+            <ElButton
+              link
+              type="danger"
+              size="small"
+              :disabled="row.id === 1"
+              @click="opCtx.onDelete(row.id!, row.name ?? '')"
+            >
+              {{ $t("common.delete") }}
+            </ElButton>
+          </div>
+        </div>
+        <ElPagination
+          v-if="data.length"
+          class="justify-center mt-1"
+          layout="prev, pager, next"
+          :current-page="pagination.current"
+          :page-size="pagination.size"
+          :total="pagination.total"
+          @current-change="handleCurrentChange"
+        />
+      </div>
+      <FaTable
+        v-else
+        ref="faTableRef"
+        :loading="loading"
+        :data="data"
+        :columns="columns"
+        :pagination="pagination"
+        @selection-change="onTableSelectionChange"
+        @pagination:size-change="handleSizeChange"
+        @pagination:current-change="handleCurrentChange"
+      />
+    </ElCard>
+
+    <FaDialog
+      v-model="dialogVisible.visible"
+      :title="dialogVisible.title"
+      dialog-class="crud-embed-dialog"
+      modal-class="crud-embed-dialog"
+      :form-mode="dialogVisible.type"
+      :confirm-loading="submitLoading"
+      @cancel="handleCloseDialog"
+      @confirm="dialogVisible.type === 'detail' ? handleCloseDialog() : handleSubmit()"
+      size="md"
+    >
+      <template v-if="dialogVisible.type === 'detail'">
+        <FaDescriptions
+          :column="4"
+          :data="detailFormData"
+          :items="roleDetailItems"
+          max-height="70vh"
+        >
+          <template #data_scope="{ row }">
+            <FaStatusTag v-if="row?.data_scope === 1" type="primary" label="仅本人数据权限" />
+            <FaStatusTag
+              v-else-if="row?.data_scope === 2"
+              type="warning"
+              label="本部门及以下数据权限"
+            />
+            <FaStatusTag v-else type="success" label="全部数据权限" />
+          </template>
+          <template #depts="{ row }">
+            <template
+              v-if="
+                (row as unknown as RoleTable)?.depts &&
+                (row as unknown as RoleTable).depts!.length > 0
+              "
+            >
+              <ElTag
+                v-for="dept in (row as unknown as RoleTable).depts!"
+                :key="dept.id"
+                type="info"
+                :style="'margin-right: 4px; margin-bottom: 4px'"
+              >
+                {{ dept.name }}
+              </ElTag>
             </template>
-          </FaDescriptions>
-        </template>
-        <template v-else>
-          <FaForm
-            :key="roleFormRenderKey"
-            scrollbar
-            max-height="70vh"
-            ref="dataFormRef"
-            v-model="formData"
-            :items="roleDialogFormItems"
-            :rules="rules"
-            label-suffix=":"
-            :label-width="96"
-            label-position="right"
-            :span="24"
-            :gutter="16"
-            :show-reset="false"
-            :show-submit="false"
-            class="crud-dialog-art-form"
-          >
-          </FaForm>
-        </template>
-      </FaDialog>
+            <span v-else :style="'color: var(--el-text-color-placeholder)'">-</span>
+          </template>
+        </FaDescriptions>
+      </template>
+      <template v-else>
+        <FaForm
+          :key="roleFormRenderKey"
+          scrollbar
+          max-height="70vh"
+          ref="dataFormRef"
+          v-model="formData"
+          :items="roleDialogFormItems"
+          :rules="rules"
+          label-suffix=":"
+          :label-width="96"
+          label-position="right"
+          :span="24"
+          :gutter="16"
+          :show-reset="false"
+          :show-submit="false"
+          class="crud-dialog-art-form"
+        >
+        </FaForm>
+      </template>
+    </FaDialog>
 
-      <FaPermissonDrawer
-        v-if="drawerVisible"
-        v-model="drawerVisible"
-        :role-name="checkedRole.name"
-        :role-id="checkedRole.id"
-        @saved="refreshData"
-      />
+    <FaPermissonDrawer
+      v-if="drawerVisible"
+      v-model="drawerVisible"
+      :role-name="checkedRole.name"
+      :role-id="checkedRole.id"
+      @saved="refreshData"
+    />
 
-      <FaExportDialog
-        v-model="exportVisible"
-        :content-config="roleExportContentConfig"
-        :query-params="exportQueryParams"
-        :page-data="data"
-        :selection-data="selectedRows"
-      />
-    </template>
-  </FaTablePage>
+    <FaExportDialog
+      v-model="exportVisible"
+      :content-config="roleExportContentConfig"
+      :query-params="exportQueryParams"
+      :page-data="data"
+      :selection-data="selectedRows"
+    />
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, h } from "vue";
+import { useWindowSize } from "@vueuse/core";
 import { useCrudForm } from "@/hooks/core/useCrudForm";
 import { confirmToggleStatus } from "@/hooks/core/useConfirm";
 
@@ -206,8 +251,10 @@ import type { SearchFormItem } from "@/components/forms/fa-search-bar/index.vue"
 import type FaSearchBar from "@/components/forms/fa-search-bar/index.vue";
 import type { FormItem } from "@/components/forms/fa-form/index.vue";
 import FaForm from "@/components/forms/fa-form/index.vue";
+import StatusTag from "@/components/display/fa-status-tag/index.vue";
 import { ElMessage } from "element-plus";
 import FaPermissonDrawer from "./components/FaPermissonDrawer.vue";
+import FaTableHeader from "@/components/tables/fa-table-header/index.vue";
 import FaDescriptions from "@/components/display/fa-descriptions/index.vue";
 
 defineOptions({
@@ -242,6 +289,27 @@ function buildRoleReplaceParams(p: RoleSearchForm): Record<string, unknown> {
   };
 }
 
+function deptsCell(row: RoleTable) {
+  const list = row.depts;
+  if (!list?.length) {
+    return h("span", { style: { color: "var(--el-text-color-placeholder)" } }, "-");
+  }
+  const tags = list.slice(0, 3).map((dept) =>
+    h(StatusTag, {
+      key: dept.id,
+      type: "info",
+      label: dept.name ?? "",
+      style: { marginRight: "4px", marginBottom: "4px" },
+    })
+  );
+  if (list.length > 3) {
+    tags.push(
+      h(StatusTag, { type: "info", label: `+${list.length - 3}`, style: { marginBottom: "4px" } })
+    );
+  }
+  return h("span", { class: "inline-flex flex-wrap items-center" }, tags);
+}
+
 function buildRoleRowActions(
   row: RoleTable,
   ctx: {
@@ -260,6 +328,7 @@ function buildRoleRowActions(
       label: "分配权限",
       artType: "view",
       icon: "ri:shield-keyhole-line",
+      iconColor: "var(--el-color-primary)",
       perm: "module_system:role:permission",
       disabled: isSys,
       run: () => {
@@ -313,8 +382,7 @@ function buildRoleRowActions(
 
 function formatRoleOperationCell(row: RoleTable, ctx: Parameters<typeof buildRoleRowActions>[1]) {
   return renderTableOperationCell(buildRoleRowActions(row, ctx), {
-    wrapperClass:
-      "inline-flex items-center justify-center gap-1 whitespace-nowrap role-table-actions",
+    wrapperClass: "inline-flex flex-wrap items-center justify-end gap-1 role-table-actions",
   });
 }
 
@@ -399,6 +467,7 @@ const roleDetailItems: import("@/components/display/fa-descriptions/index.vue").
     { label: "排序", prop: "order" },
     { label: "角色编码", prop: "code" },
     { label: "数据权限", prop: "data_scope", slot: "data_scope" },
+    { label: "所属部门", prop: "depts", slot: "depts" },
     {
       label: "状态",
       prop: "status",
@@ -483,10 +552,38 @@ async function handleAdd() {
   }
 }
 
+const { width: viewportWidth } = useWindowSize();
+
+const allCardsSelected = computed(
+  () => data.value.length > 0 && selectedRows.value.length === data.value.length
+);
+
+function isCardSelected(row: RoleTable) {
+  return selectedRows.value.some((item) => item.id === row.id);
+}
+
+function toggleCardRow(row: RoleTable, checked: boolean | string | number) {
+  const next = checked
+    ? [...selectedRows.value.filter((item) => item.id !== row.id), row]
+    : selectedRows.value.filter((item) => item.id !== row.id);
+  onTableSelectionChange(next);
+}
+
+function toggleAllCards(checked: boolean | string | number) {
+  onTableSelectionChange(checked ? [...data.value] : []);
+}
+
+const isNarrow = computed(() => viewportWidth.value < 1025);
+
 function scopeText(scope?: number | null) {
   return (
     ({ 1: "仅本人", 2: "本部门及以下", 3: "全部" } as Record<number, string>)[Number(scope)] ?? "—"
   );
+}
+
+function deptText(row: RoleTable) {
+  const names = (row.depts ?? []).map((d) => d.name).filter(Boolean);
+  return names.length ? names.join("、") : "—";
 }
 
 const opCtx = {
@@ -501,14 +598,14 @@ const roleDialogFormItems = computed<FormItem[]>(() => [
     label: "角色名称",
     key: "name",
     type: "input",
-    span: 12,
+    span: 24,
     props: { placeholder: "请输入角色名称" },
   },
   {
     label: "排序",
     key: "order",
     type: "number",
-    span: 12,
+    span: 24,
     props: {
       controlsPosition: "right",
       min: 0,
@@ -519,7 +616,7 @@ const roleDialogFormItems = computed<FormItem[]>(() => [
     label: "角色编码",
     key: "code",
     type: "input",
-    span: 12,
+    span: 24,
     props: {
       placeholder: "字母开头，2-64位字母/数字/下划线",
       maxlength: 64,
@@ -530,7 +627,7 @@ const roleDialogFormItems = computed<FormItem[]>(() => [
     label: "状态",
     key: "status",
     type: "radiogroup",
-    span: 12,
+    span: 24,
     props: {
       options: [
         { label: "启用", value: 0 },
@@ -558,7 +655,6 @@ const {
   columnChecks,
   data,
   loading,
-  error,
   pagination,
   searchParams,
   getData,
@@ -591,6 +687,12 @@ const {
           2: { type: "warning", text: "本部门及以下数据权限" },
           3: { type: "success", text: "全部数据权限" },
         },
+      },
+      {
+        prop: "depts",
+        label: "所属部门",
+        minWidth: 160,
+        formatter: (row: RoleTable) => deptsCell(row),
       },
       { prop: "order", label: "排序", width: 80, showOverflowTooltip: true },
       {

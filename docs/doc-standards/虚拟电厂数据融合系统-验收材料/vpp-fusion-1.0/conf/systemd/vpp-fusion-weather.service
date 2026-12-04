@@ -1,0 +1,13 @@
+[Unit]
+Description=虚拟电厂数据融合系统 实时气象获取（11 地市实况）
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@PREFIX@/etl
+EnvironmentFile=@CONF@/job.env
+ExecStart=/usr/bin/python3 @PREFIX@/etl/fetch_weather.py
+StandardOutput=append:@LOG@/weather.log
+StandardError=append:@LOG@/weather.log

@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>可调能力总览 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+/* Hero 大卡 */
+.hero{padding:18px 20px;display:flex;flex-direction:column;gap:14px;min-height:168px}
+.hero .ht{font-size:12.5px;color:var(--ink-2);letter-spacing:.03em;display:flex;align-items:center;gap:8px}
+.hero .ht .ic{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;font-size:13px;color:#04101c;background:linear-gradient(135deg,var(--c1,var(--cyan)),var(--c2,var(--teal)))}
+.hero .big{font-family:var(--mono);font-size:46px;font-weight:600;color:#fff;line-height:1;font-variant-numeric:tabular-nums}
+.hero .big .u{font-size:15px;color:var(--ink-2);font-weight:400;margin-left:8px}
+.hero .note{font-size:11.5px;color:var(--ink-3)}
+.seg-bar{display:flex;height:11px;border-radius:6px;overflow:hidden;margin-top:2px}
+.seg-bar i{display:block;height:100%}
+.seg-leg{display:flex;gap:16px;flex-wrap:wrap;font-size:11px;color:var(--ink-2)}
+.seg-leg b{display:inline-flex;align-items:center;gap:5px}
+.seg-leg b::before{content:"";width:9px;height:9px;border-radius:3px;background:var(--dot)}
+.minik{padding:15px 18px;display:flex;flex-direction:column;gap:8px;justify-content:center}
+.minik .l{font-size:12px;color:var(--ink-2)}
+.minik .v{font-family:var(--mono);font-size:23px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+/* chip 多选 */
+.chips{display:inline-flex;gap:7px}
+.chipx{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;font-size:12px;cursor:pointer;border:1px solid var(--bd);color:var(--ink-2);background:rgba(9,16,30,.5);transition:.15s;user-select:none}
+.chipx .dot{width:8px;height:8px;border-radius:50%;background:var(--ink-3)}
+.chipx.on{color:var(--ink);border-color:transparent}
+.chipx.on.c-mp{background:rgba(56,189,248,.16);border-color:rgba(56,189,248,.4)}
+.chipx.on.c-dr{background:rgba(246,184,60,.16);border-color:rgba(246,184,60,.4)}
+.chipx.on.c-mt{background:rgba(155,140,250,.16);border-color:rgba(155,140,250,.4)}
+.chipx.on.c-mp .dot{background:var(--cyan)}.chipx.on.c-dr .dot{background:var(--amber)}.chipx.on.c-mt .dot{background:var(--violet)}
+/* 方块格子地图 */
+.gmap{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,1fr);gap:9px;height:330px;padding:4px}
+.gcell{border-radius:10px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;cursor:pointer;border:1px solid rgba(255,255,255,.08);transition:.16s;position:relative;color:#04101c}
+.gcell:hover{transform:translateY(-2px);box-shadow:0 10px 22px -10px rgba(0,0,0,.6);filter:brightness(1.08)}
+.gcell .nm{font-size:13px;font-weight:600}
+.gcell .vl{font-family:var(--mono);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.maplegend{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--ink-2)}
+.maplegend .grad{width:130px;height:9px;border-radius:5px;background:linear-gradient(90deg,#3B82F6,#34D399,#F6B83C,#F4789B)}
+/* 韦恩图 */
+.venn{position:relative;width:100%;height:300px}
+.venn circle{mix-blend-mode:screen}
+.venn text{font-family:var(--mono);fill:#fff;font-weight:600}
+.legtable{font-size:12px;color:var(--ink-2)}
+.legtable .row{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--bd-2)}
+.legtable .bar{height:10px;border-radius:4px;background:linear-gradient(90deg,var(--cyan),var(--teal))}
+.legtable .n{font-family:var(--mono);color:var(--ink);font-weight:600;width:46px;text-align:right}
+/* 占比条 */
+.pcell{display:flex;align-items:center;gap:8px}
+.pcell .pbar{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--cyan),var(--teal));min-width:4px}
+.refresh{display:inline-flex;align-items:center;gap:6px}
+.tip-rule{font-size:11px;color:var(--ink-3);display:inline-flex;align-items:center;gap:6px}
+/* CBL 说明小浮窗:点标题旁的「?」展开,点外部/Esc/滚动关闭 */
+.qmark{display:inline-grid;place-items:center;width:14px;height:14px;border-radius:50%;margin-left:4px;
+  font-size:9.5px;font-weight:700;color:var(--cyan);background:rgba(56,189,248,.14);
+  border:1px solid rgba(56,189,248,.36);cursor:pointer;user-select:none;vertical-align:middle}
+.qmark:hover,.qmark.on{background:rgba(56,189,248,.3);color:var(--ink)}
+.qpop{position:fixed;z-index:1400;width:310px;max-width:calc(100vw - 32px);background:var(--glass-2);
+  border:1px solid rgba(56,189,248,.34);border-radius:12px;backdrop-filter:blur(16px);
+  box-shadow:0 20px 48px -18px rgba(0,0,0,.7);padding:12px 14px;
+  opacity:0;transform:translateY(-6px);transition:opacity .16s,transform .16s;pointer-events:none}
+.qpop.show{opacity:1;transform:translateY(0);pointer-events:auto}
+.qpop .qh{display:flex;align-items:center;gap:7px;margin-bottom:8px}
+.qpop .qdot{width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan);flex:0 0 auto}
+.qpop .qt{font-size:13px;font-weight:600;color:var(--ink)}
+.qpop .qx{margin-left:auto;color:var(--ink-3);cursor:pointer;font-size:14px;line-height:1;padding:1px 5px;border-radius:5px}
+.qpop .qx:hover{color:var(--ink);background:rgba(140,170,225,.12)}
+.qpop p{margin:0 0 7px;font-size:12px;line-height:1.7;color:var(--ink-2)}
+.qpop p:last-child{margin-bottom:0}
+.qpop em{font-style:normal;color:var(--cyan)}
+.qpop .fx{font-family:var(--mono);font-size:11.5px;color:var(--ink);background:var(--sunken);
+  border:1px solid var(--bd-2);border-radius:7px;padding:6px 9px;margin:0 0 7px}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>可调能力总览</h1><span class="desc">去重口径全省家底 · 场景分布 · 地市分解 · 用户/行业明细</span>
+      <span class="sp"></span>
+      <span class="seg" id="segScope"><b class="on" data-v="prov">省级视图</b><b data-v="city">地市视图</b></span>
+    </div>
+
+    <!-- 场景筛选条 -->
+    <div class="glass" style="padding:12px 16px;margin-bottom:16px;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+      <span style="font-size:12px;color:var(--ink-3);letter-spacing:.04em">参与场景</span>
+      <span class="chips" id="chips">
+        <span class="chipx on c-mt" data-k="mt"><span class="dot"></span>集中检修</span>
+        <span class="chipx on c-dr" data-k="dr"><span class="dot"></span>需求响应</span>
+        <span class="chipx on c-mp" data-k="mp"><span class="dot"></span>移峰填谷</span>
+      </span>
+      <span class="tip-rule">⊘ 去重规则:同一用户同时段被多场景纳入时,按 <b style="color:var(--violet)">检修</b> &gt; <b style="color:var(--amber)">需求响应</b> &gt; <b style="color:var(--cyan)">移峰</b> 优先级单计</span>
+      <span class="sp" style="flex:1"></span>
+      <span class="btn sm refresh" id="btnRefresh">⟳ 刷新</span>
+    </div>
+
+    <!-- Hero 大卡 + 小卡 -->
+    <div class="grid" style="grid-template-columns:1fr 1fr .62fr;margin-bottom:16px">
+      <div class="glass hero" style="--c1:#38BDF8;--c2:#2DD4BF">
+        <div class="ht"><span class="ic">◈</span>总可调电力(<span id="lblScope1">去重口径</span>)</div>
+        <div class="big" id="bPower">—<span class="u">万千瓦</span></div>
+        <div class="seg-bar" id="segPower"></div>
+        <div class="seg-leg" id="legPower"></div>
+      </div>
+      <div class="glass hero" style="--c1:#2DD4BF;--c2:#34D399">
+        <div class="ht"><span class="ic">∿</span>总可调电量(<span id="lblScope2">去重口径</span>)</div>
+        <div class="big" id="bEnergy">—<span class="u">万千瓦时</span></div>
+        <div class="seg-bar" id="segEnergy"></div>
+        <div class="note" id="noteEnergy">纳入有效可调用户 <b style="color:var(--cyan)">—</b> 户 · 折合户均 <b style="color:var(--cyan)">—</b> 千瓦时</div>
+      </div>
+      <div class="grid" style="grid-template-columns:1fr;gap:16px">
+        <div class="glass minik" style="border-left:3px solid var(--cyan)"><div class="l">数据更新时间</div><div class="v" id="capUpd" style="font-size:18px">—</div><div class="note" id="capUpdNote">按最新一条调节记录 · 96 点全量</div></div>
+        <div class="glass minik" style="border-left:3px solid var(--teal)"><div class="l">覆盖地市</div><div class="v">11 <span style="font-size:13px;color:var(--ink-2)">地市</span></div><div class="note">全省地级市全覆盖</div></div>
+      </div>
+    </div>
+
+    <!-- KPI ×4 -->
+    <div class="grid cols-4" style="margin-bottom:18px">
+      <div class="glass kpi"><div class="lab"><span class="ic">☷</span>参与用户(并集)</div><div class="val" id="kUsers">—<span class="u">户</span></div><div class="sub"><span>三方案任一有实绩记录者</span></div></div>
+      <div class="glass kpi" style="--c1:#2DD4BF;--c2:#34D399"><div class="lab"><span class="ic">◈</span>可调电力上限</div><div class="val" id="kPower">—<span class="u">万千瓦</span></div><div class="sub"><span id="subPower">去重口径 · 重叠按 检修&gt;响应&gt;移峰 单计</span></div></div>
+      <div class="glass kpi" style="--c1:#F6B83C;--c2:#F59E0B"><div class="lab"><span class="ic">∿</span>可调电量</div><div class="val" id="kEnergy">—<span class="u">万千瓦时</span></div><div class="sub"><span id="subEnergy">容量 × 建议时段时长</span></div></div>
+      <div class="glass kpi" style="--c1:#9B8CFA;--c2:#A78BFA"><div class="lab"><span class="ic">◔</span>有效可调用户</div><div class="val" id="kUsersEff">—<span class="u">户</span></div><div class="sub"><span>并集中基准容量&gt;0者(上方电力/电量的分母)</span></div></div>
+    </div>
+
+    <!-- CBL 实测可调潜力(算法引擎接入,只读) -->
+    <div class="glass" id="cblCard" style="padding:13px 18px;margin-bottom:18px;border-left:3px solid #38BDF8;display:none">
+      <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap">
+        <div><div style="font-size:12px;color:var(--ink-2)">实测可调潜力 · CBL 反事实基线<span class="qmark" id="cblQ" title="CBL 是什么">?</span> · 跨方案去重 <span style="font-size:10px;color:#2DD4BF">算法引擎</span></div>
+          <div style="font-size:25px;font-weight:700;color:var(--ink);font-family:var(--mono)"><span id="cblNet">—</span> <small style="font-size:12px;color:var(--ink-3)">万千瓦(去重后)</small></div></div>
+        <div style="font-size:11.5px;color:var(--ink-3);max-width:200px;line-height:1.5">各方案相加 <b id="cblGross" style="color:var(--cyan)">—</b> 万kW,去重后如上;来自真实调控事件实测,非设备铭牌</div>
+        <div id="cblPlans" style="display:flex;gap:16px;flex-wrap:wrap;margin-left:auto"></div>
+      </div>
+    </div>
+
+    <!-- 地图 + 排行 -->
+    <div class="grid" style="grid-template-columns:1.15fr 1fr;margin-bottom:18px">
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">地市可调电力分布</span><span class="en">Choropleth</span><span class="sp"></span><span class="maplegend">低<span class="grad"></span>高</span></div>
+        <div class="pb">
+          <div class="gmap" id="gmap"></div>
+        </div>
+      </div>
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">地市可调能力排行</span><span class="en">Ranking</span><span class="sp"></span>
+          <select id="rankMetric" class="btn sm" style="background:rgba(9,16,30,.6)">
+            <option value="power">可调电力(万千瓦)</option>
+            <option value="energy">可调电量(万千瓦时)</option>
+            <option value="users">参与用户数(户)</option>
+          </select>
+        </div>
+        <div class="pb"><div class="chart" id="c_rank" style="height:340px"></div></div>
+      </div>
+    </div>
+
+    <!-- 韦恩图 + 户数条 -->
+    <div class="grid" style="grid-template-columns:1.05fr 1fr;margin-bottom:18px">
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">三场景参与分布(韦恩)</span><span class="en">Venn</span><span class="sp"></span><span class="tag">单位:户</span></div>
+        <div class="pb">
+          <svg class="venn" viewBox="0 0 460 300" id="venn">
+            <circle id="cMp" cx="180" cy="120" r="100" fill="rgba(56,189,248,.28)" stroke="#38BDF8" stroke-width="1.5"/>
+            <circle id="cDr" cx="280" cy="120" r="100" fill="rgba(246,184,60,.24)" stroke="#F6B83C" stroke-width="1.5"/>
+            <circle id="cMt" cx="230" cy="200" r="100" fill="rgba(155,140,250,.24)" stroke="#9B8CFA" stroke-width="1.5"/>
+            <text id="lMp" x="120" y="100" font-size="11" fill="var(--cyan)">移峰</text>
+            <text id="lDr" x="318" y="100" font-size="11" fill="#FAD79A">需求响应</text>
+            <text id="lMt" x="206" y="262" font-size="11" fill="#CBC2FB">集中检修</text>
+            <!-- 仅移峰 A -->
+            <text id="rMp" x="120" y="135" text-anchor="middle" font-size="16">642</text>
+            <!-- 仅需求 B -->
+            <text id="rDr" x="340" y="135" text-anchor="middle" font-size="16">418</text>
+            <!-- 仅检修 C -->
+            <text id="rMt" x="230" y="232" text-anchor="middle" font-size="16">236</text>
+            <!-- AB 移峰∩需求 -->
+            <text id="rMpDr" x="230" y="92" text-anchor="middle" font-size="14">387</text>
+            <!-- AC 移峰∩检修 -->
+            <text id="rMpMt" x="178" y="185" text-anchor="middle" font-size="14">198</text>
+            <!-- BC 需求∩检修 -->
+            <text id="rDrMt" x="282" y="185" text-anchor="middle" font-size="14">142</text>
+            <!-- ABC 三方 -->
+            <text id="rAll" x="230" y="150" text-anchor="middle" font-size="15" fill="#fff">133</text>
+          </svg>
+        </div>
+      </div>
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">各区域参与户数(降序)</span><span class="en">Segments</span></div>
+        <div class="pb"><div class="chart" id="c_venn" style="height:300px"></div></div>
+      </div>
+    </div>
+
+    <!-- 深度解读(智能分析引擎) -->
+    <div class="glass panel" style="margin-bottom:10px">
+      <div class="ph"><span class="bar"></span><span class="t">深度解读</span><span class="en">Interpretation</span><span class="sp"></span><span class="badge info">智能分析引擎</span><span class="btn sm" id="capDeepBtn" style="margin-left:10px">↻ 重新生成</span></div>
+      <div class="pb"><div class="intp-wrap" id="capIntp"></div></div>
+    </div>
+
+    <!-- 明细视图页签 -->
+    <div class="glass panel" style="margin-bottom:10px">
+      <div class="ph"><span class="bar"></span><span class="t">可调能力明细</span><span class="en">Detail</span><span class="sp"></span>
+        <span class="seg" id="segDetail"><b class="on" data-v="user">用户</b><b data-v="industry">行业</b><b data-v="history">历史调节</b></span>
+        <span class="btn sm" style="margin-left:10px" id="btnExport">⤓ 导出</span>
+      </div>
+      <div class="pb">
+        <!-- 用户表 -->
+        <div id="tabUser">
+          <table class="vtable">
+            <thead><tr><th>用户名称</th><th>所属行业</th><th class="num">可调电力(万千瓦)</th><th>响应场景</th><th>操作</th></tr></thead>
+            <tbody id="tbUser"></tbody>
+          </table>
+        </div>
+        <!-- 行业表 -->
+        <div id="tabIndustry" style="display:none">
+          <table class="vtable">
+            <thead><tr><th>行业</th><th class="num">用户数(户)</th><th class="num">可调电力(万千瓦)</th><th class="num">可调电量(万千瓦时)</th><th style="width:200px">占比</th></tr></thead>
+            <tbody id="tbIndustry"></tbody>
+          </table>
+        </div>
+        <!-- 历史表 -->
+        <div id="tabHistory" style="display:none">
+          <table class="vtable">
+            <thead><tr><th>日期</th><th>场景</th><th class="num">参与户数</th><th class="num">调节电力(万千瓦)</th><th>结果</th></tr></thead>
+            <tbody id="tbHistory"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="proto-badge">真实数据接入</div>
+
+<script>window.VPP_PAGE={page:'cap-overview',crumb:['可调能力','可调能力总览']};</script>
+<script src="vpp-shell.js"></script>
+<script>
+var AX='rgba(140,170,225,.10)', AT='#7E90B0', YL='#AEBED6';
+function grad(a,b,v){return new echarts.graphic.LinearGradient(0,0,v?0:1,v?1:0,[{offset:0,color:a},{offset:1,color:b}]);}
+function tip(o){o.backgroundColor='rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px;backdrop-filter:blur(4px)';return o;}
+
+/* ===== CSV 助手 ===== */
+function dl(name,rows){var c=rows.map(function(r){return r.map(function(x){var s=String(x==null?'':x);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\n');var b=new Blob(['﻿'+c],{type:'text/csv;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},800);}
+
+/* ===== 场景元数据 ===== */
+var ORD=['mt','dr','mp'];                                  /* seg-leg 显示顺序:检修>响应>移峰 */
+var SNAME={mp:'移峰填谷',dr:'需求响应',mt:'集中检修'};
+var SSHORT={mp:'移峰',dr:'需求响应',mt:'检修'};
+/* Hero 分段条 / 图例点的配色。分主题给两套:
+   这两处是「图形」——一条 11px 通栏实心条,占了整张卡的一半视觉重量。
+   原来只有深色主题那一套值,浅色下被 theme-persist 归到 -700 深阶
+   (#9B8CFA→#6D28D9 白底 7.10:1、#F6B83C→#B45309 5.02、#38BDF8→#0369A1 5.93),
+   一条近黑的紫/褐/藏蓝横在白卡上,比卡里任何东西都重。
+   浅色改用与图表同一档的 -600 图形色板(白底 3.74~4.23:1),条子跟同页的
+   地市排名柱、韦恩图也就统一了。 */
+function oLight(){try{return !!(document.body&&document.body.classList.contains('light'))||localStorage.getItem('vpp_theme')==='light';}catch(e){return !!(document.body&&document.body.classList.contains('light'));}}
+function COL1(){return oLight()?{mp:'#0284C7',dr:'#C86A08',mt:'#8B5CF6'}    /* 电力 hero:青/琥珀/紫 */
+                              :{mp:'#38BDF8',dr:'#F6B83C',mt:'#9B8CFA'};}
+function COL2(){return oLight()?{mp:'#0D9488',dr:'#C86A08',mt:'#8B5CF6'}    /* 电量 hero:青绿/琥珀/紫 */
+                              :{mp:'#2DD4BF',dr:'#F6B83C',mt:'#9B8CFA'};}
+
+/* ===== 省级去重口径:各场景省级电力/电量 + 韦恩户数 ===== */
+var PROV={mp:{power:0,energy:0},dr:{power:0,energy:0},mt:{power:0,energy:0}};
+/* 有效可调用户 = 三方案基准容量至少一项>0 的户数(接口 dedupUserCount);
+   与并集户数(韦恩各段之和)不同口径,页面分列,不混用。真值到达前为 null。 */
+var EFF_USERS=null;
+/* 实时数据到位后置 true:此后场景切换走接口按当前场景重新取数,不再用 mix 比例本地折算。
+   离线/接口不可用时保持 false,沿用内置演示数据与本地折算,页面不白屏。 */
+var LIVE_DATA=false;
+/* 韦恩 7 区域(按场景子集) */
+var REG=[
+  {set:['mp'],n:642},{set:['dr'],n:418},{set:['mt'],n:236},
+  {set:['mp','dr'],n:387},{set:['mp','mt'],n:198},{set:['dr','mt'],n:142},
+  {set:['mp','dr','mt'],n:133}
+];
+
+/* ===== 地市数据(含各场景占比 mix) ===== */
+var CITY=[
+  {n:'杭州',power:128.4,energy:322.6,users:312,gc:'2/1',mix:{mp:.55,dr:.32,mt:.13}},
+  {n:'宁波',power:106.2,energy:268.4,users:286,gc:'2/3',mix:{mp:.50,dr:.30,mt:.20}},
+  {n:'温州',power:78.6, energy:198.2,users:241,gc:'4/3',mix:{mp:.60,dr:.28,mt:.12}},
+  {n:'绍兴',power:64.5, energy:162.1,users:178,gc:'2/2',mix:{mp:.52,dr:.30,mt:.18}},
+  {n:'嘉兴',power:59.3, energy:149.8,users:163,gc:'1/2',mix:{mp:.58,dr:.30,mt:.12}},
+  {n:'金华',power:56.9, energy:143.5,users:171,gc:'3/2',mix:{mp:.50,dr:.35,mt:.15}},
+  {n:'台州',power:49.1, energy:124.0,users:149,gc:'3/3',mix:{mp:.62,dr:.25,mt:.13}},
+  {n:'湖州',power:45.7, energy:115.3,users:128,gc:'1/1',mix:{mp:.54,dr:.32,mt:.14}},
+  {n:'衢州',power:31.2, energy:78.9, users:96, gc:'3/1',mix:{mp:.45,dr:.33,mt:.22}},
+  {n:'丽水',power:26.8, energy:67.6, users:84, gc:'4/2',mix:{mp:.56,dr:.30,mt:.14}},
+  {n:'舟山',power:18.6, energy:46.9, users:89, gc:'1/4',mix:{mp:.65,dr:.25,mt:.10}}
+];
+/* gc = "row/col" 4x4 网格地理方位 */
+/* 城市维度:某城市在已选场景下的电力/电量/户数(按 mix 折算) */
+function selMix(c,SEL){var s=0;SEL.forEach(function(k){s+=c.mix[k]||0;});return s;}
+function cityVal(c,SEL,metric){
+  /* 实时数据已按当前场景从接口取回,直接用真值。
+     mix 是内置演示比例(假设三方案瓜分容量),真实口径下方案间有重叠用户,不能这么折算。 */
+  if(LIVE_DATA)return metric==='power'?c.power:metric==='energy'?c.energy:c.users;
+  var f=selMix(c,SEL);return metric==='power'?c.power*f:metric==='energy'?c.energy*f:Math.round(c.users*f);}
+
+/* ===== 当前状态 ===== */
+function curSEL(){var a=[];document.querySelectorAll('#chips .chipx.on').forEach(function(c){a.push(c.dataset.k);});
+  /* 规范化为固定顺序 mp,dr,mt */ return ['mp','dr','mt'].filter(function(k){return a.indexOf(k)>=0;});}
+function curScope(){return document.querySelector('#segScope b.on').dataset.v;}
+function fmt(n,d){return Number(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});}
+
+/* 韦恩投影:把 7 基础区域投影到已选场景集合 S 上 → {regionKey:{set,n}} */
+function vennProject(SEL){
+  var acc={};
+  REG.forEach(function(r){
+    var inter=r.set.filter(function(k){return SEL.indexOf(k)>=0;});
+    if(!inter.length)return;
+    var key=inter.join('+');
+    if(!acc[key])acc[key]={set:inter,n:0};
+    acc[key].n+=r.n;
+  });
+  return acc;
+}
+function regionLabel(set){
+  if(set.length===1)return '仅'+SSHORT[set[0]];
+  if(set.length===3)return '三场景重叠';
+  return set.map(function(k){return SSHORT[k];}).join('∩');
+}
+function dedupUsers(SEL){var t=0;var p=vennProject(SEL);Object.keys(p).forEach(function(k){t+=p[k].n;});return t;}
+
+/* ===== Hero / KPI 重算 ===== */
+function recalcHero(SEL,scope){
+  var power,energy,users,shareP={},shareE={};
+  if(scope==='prov'){
+    power=0;energy=0;
+    SEL.forEach(function(k){power+=PROV[k].power;energy+=PROV[k].energy;shareP[k]=PROV[k].power;shareE[k]=PROV[k].energy;});
+    users=dedupUsers(SEL);
+    document.getElementById('lblScope1').textContent='去重口径';
+    document.getElementById('lblScope2').textContent='去重口径';
+  }else{
+    power=0;energy=0;users=0;SEL.forEach(function(k){shareP[k]=0;shareE[k]=0;});
+    CITY.forEach(function(c){
+      if(LIVE_DATA&&c.real){
+        /* 真实拆分:c.real 来自 region 接口的 byPlan,已按当前场景过滤 */
+        SEL.forEach(function(k){var b=c.real[k]||{p:0,e:0};shareP[k]+=b.p;shareE[k]+=b.e;});
+        users+=c.users;
+      }else{
+        SEL.forEach(function(k){shareP[k]+=c.power*c.mix[k];shareE[k]+=c.energy*c.mix[k];});
+        users+=Math.round(c.users*selMix(c,SEL));
+      }
+    });
+    SEL.forEach(function(k){power+=shareP[k];energy+=shareE[k];});
+    document.getElementById('lblScope1').textContent='地市加总口径';
+    document.getElementById('lblScope2').textContent='地市加总口径';
+  }
+  /* Hero 大数 */
+  document.getElementById('bPower').innerHTML=fmt(power,2)+'<span class="u">万千瓦</span>';
+  document.getElementById('bEnergy').innerHTML=fmt(energy,2)+'<span class="u">万千瓦时</span>';
+  /* 分段条 + 图例 */
+  function segHTML(share,total,col){var bar='',leg='';ORD.forEach(function(k){if(SEL.indexOf(k)<0)return;var pct=total?(share[k]/total*100):0;
+    bar+='<i style="flex:'+pct.toFixed(1)+';background:'+col[k]+'" title="'+SNAME[k]+' '+pct.toFixed(1)+'%"></i>';
+    leg+='<b style="--dot:'+col[k]+'">'+SNAME[k]+' '+pct.toFixed(1)+'%</b>';});return [bar,leg];}
+  var s1=segHTML(shareP,power,COL1());document.getElementById('segPower').innerHTML=s1[0];document.getElementById('legPower').innerHTML=s1[1];
+  var s2=segHTML(shareE,energy,COL2());document.getElementById('segEnergy').innerHTML=s2[0];
+  /* 户均分母用【有效可调用户】:电力/电量只由基准容量>0 的户贡献,拿并集户数做分母会系统性低估 */
+  var denom=(scope==='prov'&&EFF_USERS)?EFF_USERS:users;
+  var perCap=denom?(energy/denom*10000):0; /* energy 单位万千瓦时→千瓦时 ×10000 */
+  document.getElementById('noteEnergy').innerHTML= denom
+    ? '纳入有效可调用户 <b style="color:var(--cyan)">'+fmt(denom,0)+'</b> 户 · 折合户均 <b style="color:var(--cyan)">'+perCap.toFixed(2)+'</b> 千瓦时'
+    : '纳入有效可调用户 <b style="color:var(--cyan)">—</b> 户 · 折合户均 <b style="color:var(--cyan)">—</b> 千瓦时';
+  /* KPI */
+  document.getElementById('kUsers').innerHTML=fmt(users,0)+'<span class="u">户</span>';
+  document.getElementById('kPower').innerHTML=fmt(power,2)+'<span class="u">万千瓦</span>';
+  document.getElementById('kEnergy').innerHTML=fmt(energy,2)+'<span class="u">万千瓦时</span>';
+  var _ke=document.getElementById('kUsersEff');
+  if(_ke)_ke.innerHTML=(scope==='prov'&&EFF_USERS?fmt(EFF_USERS,0):'—')+'<span class="u">户</span>';
+  var _sp=document.getElementById('subPower');
+  if(_sp)_sp.textContent=(scope==='prov')?'去重口径 · 重叠按 检修>响应>移峰 单计':'地市加总口径 · 跨市不去重';
+}
+
+/* ===== 方块格子地图(蓝→绿→橙→红) ===== */
+function scaleColor(v,min,max){
+  var t=(max>min)?(v-min)/(max-min):.5;
+  var stops=[[59,130,246],[52,211,153],[246,184,60],[244,120,155]];
+  var seg=t*(stops.length-1), i=Math.min(Math.floor(seg),stops.length-2), f=seg-i;
+  var a=stops[i],b=stops[i+1];
+  return 'rgb('+Math.round(a[0]+(b[0]-a[0])*f)+','+Math.round(a[1]+(b[1]-a[1])*f)+','+Math.round(a[2]+(b[2]-a[2])*f)+')';
+}
+function drawMap(SEL){
+  var vals=CITY.map(function(c){return cityVal(c,SEL,'power');});
+  var mn=Math.min.apply(0,vals), mx=Math.max.apply(0,vals);
+  var html='';
+  CITY.forEach(function(c){
+    var rc=c.gc.split('/'), col=rc[1].trim(), row=rc[0].trim();
+    var pv=cityVal(c,SEL,'power'), color=scaleColor(pv,mn,mx);
+    var ink=(pv<(mn+(mx-mn)*0.18))?'#fff':'#04101c';
+    html+='<a class="gcell" href="capacity__capacity-users.html?city='+encodeURIComponent(c.n)+'" '+
+      'style="grid-row:'+row+';grid-column:'+col+';background:'+color+';color:'+ink+'" '+
+      'title="'+c.n+' · 可调电力 '+pv.toFixed(1)+' 万千瓦 · 点击下钻">'+
+      '<span class="nm">'+c.n+'</span><span class="vl">'+pv.toFixed(1)+'</span></a>';
+  });
+  document.getElementById('gmap').innerHTML=html;
+}
+
+/* ===== 地市排行(指标可切换 + 随场景重算) ===== */
+var rankChart=echarts.init(document.getElementById('c_rank'));
+function drawRank(metric,SEL){
+  var unit=metric==='power'?'万千瓦':metric==='energy'?'万千瓦时':'户';
+  var arr=CITY.map(function(c){return {n:c.n,v:cityVal(c,SEL,metric)};}).sort(function(a,b){return a.v-b.v;});
+  rankChart.setOption({
+    tooltip:tip({trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(56,189,248,.06)'}},valueFormatter:function(v){return (metric==='users'?v:Number(v).toFixed(1))+' '+unit;}}),
+    grid:{left:6,right:54,top:8,bottom:6,containLabel:true},
+    xAxis:{type:'value',splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10},axisLine:{show:false},axisTick:{show:false}},
+    yAxis:{type:'category',data:arr.map(function(c){return c.n;}),axisLabel:{color:YL,fontSize:11},axisLine:{lineStyle:{color:AX}},axisTick:{show:false},triggerEvent:true},
+    series:[{type:'bar',barWidth:'58%',data:arr.map(function(c,i){var top=i>=arr.length-3;return {value:metric==='users'?c.v:+c.v.toFixed(1),itemStyle:{borderRadius:[0,5,5,0],color:grad(top?'rgba(45,212,191,.2)':'rgba(56,189,248,.14)',top?'#2DD4BF':'#38BDF8')}};}),label:{show:true,position:'right',color:'#CFE0EE',fontSize:11,fontFamily:'Space Grotesk'}}]
+  },true);
+}
+document.getElementById('rankMetric').onchange=function(){drawRank(this.value,curSEL());};
+rankChart.on('click',function(p){if(p.componentType==='series'){location.href='capacity__capacity-users.html?city='+encodeURIComponent(p.name);}});
+
+/* ===== 韦恩 SVG + 区域户数降序条 重算 ===== */
+var vennBar=echarts.init(document.getElementById('c_venn'));
+var SVGREG={mp:'rMp',dr:'rDr',mt:'rMt','mp+dr':'rMpDr','mp+mt':'rMpMt','dr+mt':'rDrMt','mp+dr+mt':'rAll'};
+function drawVenn(SEL){
+  var p=vennProject(SEL);
+  /* 圆 + 标签 明暗 */
+  [['mp','cMp','lMp'],['dr','cDr','lDr'],['mt','cMt','lMt']].forEach(function(t){
+    var on=SEL.indexOf(t[0])>=0;
+    document.getElementById(t[1]).style.opacity=on?'1':'.12';
+    document.getElementById(t[2]).style.opacity=on?'1':'.25';
+  });
+  /* 区域文本 */
+  Object.keys(SVGREG).forEach(function(key){
+    var el=document.getElementById(SVGREG[key]);
+    el.textContent=p[key]?p[key].n:'';
+  });
+  /* 条形图 */
+  var list=Object.keys(p).map(function(k){return {label:regionLabel(p[k].set),n:p[k].n};}).sort(function(a,b){return a.n-b.n;});
+  vennBar.setOption({
+    tooltip:tip({trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){return v+' 户';}}),
+    grid:{left:6,right:46,top:8,bottom:6,containLabel:true},
+    xAxis:{type:'value',splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10},axisLine:{show:false},axisTick:{show:false}},
+    yAxis:{type:'category',data:list.map(function(c){return c.label;}),axisLabel:{color:YL,fontSize:11},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    series:[{type:'bar',barWidth:'56%',data:list.map(function(c){return {value:c.n,itemStyle:{borderRadius:[0,5,5,0],color:grad('rgba(155,140,250,.16)','#9B8CFA')}};}),label:{show:true,position:'right',color:'#CFE0EE',fontSize:11,fontFamily:'Space Grotesk'}}]
+  },true);
+}
+
+/* ===== 明细表数据 ===== */
+var SC={mp:'<span class="tag-pill" style="background:rgba(56,189,248,.14);color:var(--cyan)">移峰</span>',
+        dr:'<span class="tag-pill" style="background:rgba(246,184,60,.14);color:#FAD79A">响应</span>',
+        mt:'<span class="tag-pill" style="background:rgba(155,140,250,.14);color:#CBC2FB">检修</span>'};
+var USERS=[
+  ['浙江**股份有限公司','化工',38.6,['mp','dr'],'ZJ-HZ-0312'],
+  ['杭州**集团有限公司','黑色金属',32.4,['mp','dr','mt'],'ZJ-HZ-0218'],
+  ['**集团有限公司','化工',29.7,['dr','mt'],'ZJ-QZ-0106'],
+  ['**股份有限公司','有色金属',24.1,['mp'],'ZJ-NB-0455'],
+  ['**石化股份有限公司','石化',22.8,['mp','dr'],'ZJ-HZ-0521'],
+  ['浙江**股份有限公司','有色金属',19.3,['mp','mt'],'ZJ-JX-0177'],
+  ['物产中大集团水泥','建材',16.2,['dr'],'ZJ-NB-0388'],
+  ['宁波**钢铁有限公司','黑色金属',15.4,['mp','mt'],'ZJ-NB-0290']
+];
+var IND=[['化工',286,142.6,358.9],['黑色金属',198,124.3,312.8],['有色金属',164,98.7,248.4],['建材',231,86.2,217.0],['石化',112,79.5,200.1],['纺织印染',342,72.4,182.2],['造纸',128,58.9,148.3],['食品饮料',204,42.1,106.0]];
+var HIST=[
+  ['2026-06-26','需求响应',1544,475.2,'ok'],['2026-06-24','移峰填谷',1986,512.8,'ok'],
+  ['2026-06-21','集中检修',561,382.9,'ok'],['2026-06-18','需求响应',1320,398.4,'warn'],
+  ['2026-06-15','移峰填谷',1872,489.6,'ok'],['2026-06-12','需求响应',1108,341.2,'ok'],
+  ['2026-06-08','集中检修',498,326.7,'ok'],['2026-06-03','移峰填谷',1760,452.1,'warn']
+];
+var RS={ok:'<span class="badge ok">达标</span>',warn:'<span class="badge warn">部分达标</span>'};
+var HKEY={'移峰填谷':'mp','需求响应':'dr','集中检修':'mt'};
+var PLAN2K=HKEY;   /* 同一张映射:接口 planName → 场景键。原先只在取数 IIFE 内部有一份 */
+
+/* 明细表当前可见行(供 CSV 导出) */
+var lastUser=[],lastInd=[],lastHist=[];
+function drawTables(SEL){
+  /* 用户表:仅保留含已选场景的用户,可调电力按已选场景占比折算 */
+  lastUser=[];
+  var ru=USERS.filter(function(u){return u[3].some(function(s){return SEL.indexOf(s)>=0;});}).map(function(u){
+    var sel=u[3].filter(function(s){return SEL.indexOf(s)>=0;});
+    /* 实时数据下 capacityKw 已是该户在当前场景集内的去重容量,再按方案数均分会凭空缩水 */
+    var pw=LIVE_DATA?u[2]:u[2]*sel.length/u[3].length;
+    lastUser.push([u[4],u[0],u[1],pw.toFixed(1),sel.map(function(s){return SNAME[s];}).join('/')]);
+    return '<tr><td>'+u[0]+'</td><td>'+u[1]+'</td><td class="num">'+pw.toFixed(1)+'</td><td>'+sel.map(function(s){return SC[s];}).join(' ')+
+      '</td><td><a class="accent" href="capacity__capacity-user-detail.html?userNo='+u[4]+'">详情 →</a></td></tr>';
+  }).join('');
+  document.getElementById('tbUser').innerHTML=ru||'<tr><td colspan="5" style="text-align:center;color:var(--ink-3);padding:24px">所选场景下无用户</td></tr>';
+  /* 行业表:按已选场景占总场景的电力比例统一折算 */
+  /* 实时数据已按当前场景取回;离线才用"全场景→所选场景"的功率占比统一折算
+     (那是近似:它假定每个行业的方案构成都一样) */
+  var ratio=1;
+  if(!LIVE_DATA){
+    var totR=(PROV.mp.power+PROV.dr.power+PROV.mt.power);
+    var selP=0;SEL.forEach(function(k){selP+=PROV[k].power;});
+    ratio=totR?selP/totR:1;
+  }
+  var totP=0;IND.forEach(function(r){totP+=r[2]*ratio;});
+  lastInd=[];var indMax=Math.max.apply(0,IND.map(function(r){return r[2]*ratio;}));
+  document.getElementById('tbIndustry').innerHTML=IND.map(function(r){
+    var pw=r[2]*ratio, en=r[3]*ratio, us=Math.round(r[1]*ratio), pct=totP?(pw/totP*100):0, w=indMax?(pw/indMax*100):0;
+    lastInd.push([r[0],us,pw.toFixed(1),en.toFixed(1),pct.toFixed(1)+'%']);
+    return '<tr><td>'+r[0]+'</td><td class="num">'+us+'</td><td class="num">'+pw.toFixed(1)+'</td><td class="num">'+en.toFixed(1)+
+      '</td><td><div class="pcell"><div class="pbar" style="width:'+w+'%"></div><span style="font-family:var(--mono);font-size:11.5px;color:var(--cyan)">'+pct.toFixed(1)+'%</span></div></td></tr>';
+  }).join('');
+  /* 历史表:仅保留场景命中的记录 */
+  lastHist=[];
+  var rh=HIST.filter(function(h){return SEL.indexOf(HKEY[h[1]])>=0;}).map(function(h){
+    lastHist.push([h[0],h[1],h[2],h[3].toFixed(1),h[4]==='ok'?'达标':'部分达标']);
+    return '<tr><td style="font-family:var(--mono)">'+h[0]+'</td><td>'+h[1]+'</td><td class="num">'+h[2]+'</td><td class="num">'+h[3].toFixed(1)+'</td><td>'+RS[h[4]]+'</td></tr>';
+  }).join('');
+  document.getElementById('tbHistory').innerHTML=rh||'<tr><td colspan="5" style="text-align:center;color:var(--ink-3);padding:24px">所选场景下无历史记录</td></tr>';
+}
+
+/* ===== 总重算 ===== */
+/* 切主题时重建 hero:上面那套浅色值全站独有、不在 theme-persist 的 TOKENS 表内,
+   同位色替换够不着,不重建的话切回深色会一直留着浅色条。 */
+window.addEventListener('vpp:themechange',function(){setTimeout(function(){recalcHero(curSEL(),curScope());},0);});
+
+/* 纯渲染:只用当前内存里的数据重画,不取数 */
+function redrawAll(){
+  var SEL=curSEL(), scope=curScope();
+  recalcHero(SEL,scope);
+  drawMap(SEL);
+  drawRank(document.getElementById('rankMetric').value,SEL);
+  drawVenn(SEL);
+  drawTables(SEL);
+}
+/* 交互入口:实时环境下先按当前场景重新取数再重画(接口支持 scenarios= 且各口径自洽);
+   离线环境退化为纯本地重画。 */
+function recalcAll(){
+  if(LIVE_DATA && typeof window.__capLoadAll==='function'){ window.__capLoadAll(); return; }
+  redrawAll();
+}
+
+/* ===== 明细页签切换 ===== */
+var curTab='user';
+document.querySelectorAll('#segDetail b').forEach(function(b){
+  b.onclick=function(){
+    document.querySelectorAll('#segDetail b').forEach(function(x){x.classList.remove('on');});
+    this.classList.add('on');
+    curTab=this.dataset.v;
+    document.getElementById('tabUser').style.display=curTab==='user'?'':'none';
+    document.getElementById('tabIndustry').style.display=curTab==='industry'?'':'none';
+    document.getElementById('tabHistory').style.display=curTab==='history'?'':'none';
+  };
+});
+/* 省/地市视图段控 → 真重算 */
+document.querySelectorAll('#segScope b').forEach(function(b){
+  b.onclick=function(){document.querySelectorAll('#segScope b').forEach(function(x){x.classList.remove('on');});this.classList.add('on');recalcAll();};
+});
+/* 场景 chip 多选(至少留 1) → 真重算 */
+document.querySelectorAll('#chips .chipx').forEach(function(c){
+  c.onclick=function(){
+    var on=document.querySelectorAll('#chips .chipx.on').length;
+    if(this.classList.contains('on')&&on<=1){return;}
+    this.classList.toggle('on');
+    recalcAll();
+  };
+});
+document.getElementById('btnRefresh').onclick=function(){this.textContent='⟳ 刷新中…';var t=this;recalcAll();setTimeout(function(){t.textContent='⟳ 刷新';},500);};
+/* 导出:当前明细页签真 CSV */
+document.getElementById('btnExport').onclick=function(){
+  if(curTab==='user'){dl('可调能力_用户明细.csv',[['用户编号','用户名称','所属行业','可调电力(万千瓦)','响应场景']].concat(lastUser));}
+  else if(curTab==='industry'){dl('可调能力_行业明细.csv',[['行业','用户数(户)','可调电力(万千瓦)','可调电量(万千瓦时)','占比']].concat(lastInd));}
+  else{dl('可调能力_历史调节.csv',[['日期','场景','参与户数','调节电力(万千瓦)','结果']].concat(lastHist));}
+};
+window.addEventListener('resize',function(){rankChart.resize();vennBar.resize();});
+
+/* 初次渲染(临时数据先上屏) */
+recalcAll();
+</script>
+<script src="assets/vpp-api.js"></script>
+<!-- 深度解读引擎(智能分析引擎) -->
+<script src="tpl-forecast.js"></script>
+<script src="tpl-capacity.js"></script>
+<script src="tpl-sim.js"></script>
+<script src="tpl-scenario.js"></script>
+<script src="tpl-govern.js"></script>
+<script src="vpp-interpret.js"></script>
+<script>
+/* ===== 真实后端接入(优先取真值,失败回落上方临时数据,不改 UI/交互) =====
+   端点:/api/capacity/{summary,region,overlap,industry,history,user-detail}
+   真值映射到本页已有全局数据结构(PROV/CITY/REG/USERS/IND/HIST)后调用 recalcAll() 复用全部渲染与交互。 */
+(function(){
+  if(!(window.VPP && VPP.api && VPP.ready)) return;
+  var SEG2SET={peak_only:['mp'],dr_only:['dr'],maint_only:['mt'],peak_dr:['mp','dr'],peak_maint:['mp','mt'],dr_maint:['dr','mt'],all:['mp','dr','mt'],
+    '仅移峰填谷':['mp'],'仅需求响应':['dr'],'仅集中检修':['mt'],'移峰+需求':['mp','dr'],'移峰+检修':['mp','mt'],'需求+检修':['dr','mt'],'三类全部':['mp','dr','mt']};
+  function num(x){var v=Number(x);return isFinite(v)?v:0;}
+
+  /* ── 取数与写入分离 ──
+     以前六个 loader 各自在自己的 .then 里直接写全局(PROV/CITY/REG/IND/HIST/USERS),
+     场景连点时会出现「一部分写了、一部分没写」的中间态——最典型的是 summary 先把三个方案清零、
+     随后的写入却属于另一代次,页面就显示成 0。
+     现在改成:整代的六个响应全部到齐后,在同一个同步块里一次性写入。
+     要么整代生效,要么整代不生效,不存在中间态。 */
+  var _capGen=0;
+
+  /* 取数带重试:网络瞬断(如 ERR_NETWORK_CHANGED)会让单个请求失败,
+     而失败若被静默吞掉,页面就会保留上一个场景的数字、看上去像是新值。
+     这里重试两次;仍失败则返回 null,由调用方决定是否提示。 */
+  function get(u, tries, wait){
+    tries = (tries==null)?3:tries;
+    wait  = (wait==null)?400:wait;
+    return VPP.api(u).then(function(j){return j;}, function(e){
+      var msg=String((e&&e.message)||e);
+      /* 401/403 等鉴权类错误重试无意义,直接放弃 */
+      if(tries<=0 || /\b40[13]\b/.test(msg)) return null;
+      /* 退避递增:网络瞬断往往成簇发生(一次网络事件把在途请求一起打掉),
+         固定短间隔重试会正好撞进同一波里 */
+      return new Promise(function(res){setTimeout(res,wait);})
+             .then(function(){return get(u,tries-1,wait*2);});
+    });
+  }
+
+  function applySummary(j){
+    var parts=(j&&j['方案分项'])||[], cap=(j&&j['可调能力'])||null;
+    if(!parts.length||!cap) return false;
+    /* 先算到临时对象再整体赋值:避免"清零成功、写入失败"把页面留在全 0 */
+    var nx={mp:{power:0,energy:0},dr:{power:0,energy:0},mt:{power:0,energy:0}};
+    parts.forEach(function(row){
+      var k=PLAN2K[row.planName]; if(!k||!nx[k]) return;
+      nx[k].power=num(row.capacityKw);
+      nx[k].energy=(row.energyKwh!=null)?num(row.energyKwh):0;
+    });
+    ['mp','dr','mt'].forEach(function(k){PROV[k].power=nx[k].power;PROV[k].energy=nx[k].energy;});
+    if(cap.dedupUserCount!=null) EFF_USERS=num(cap.dedupUserCount);
+    return true;
+  }
+
+  function applyRegion(j){
+    var rows=(j&&j['可调能力排行'])||[];
+    if(!rows.length) return false;
+    var byName={}; CITY.forEach(function(c){byName[c.n]=c;});
+    rows.forEach(function(r){
+      var c=byName[r.regionName]; if(!c) return;
+      c.power=num(r.capacityKw); c.energy=num(r.energyKwh); c.users=num(r.userCount);
+      /* 真实分方案拆分,替代内置 mix —— 内置值与真实构成差距极大
+         (如舟山真实检修占 87%,内置只给 10%) */
+      if(Array.isArray(r.byPlan)){
+        var bp={mp:{p:0,e:0},dr:{p:0,e:0},mt:{p:0,e:0}};
+        r.byPlan.forEach(function(x){var k=PLAN2K[x.planName]; if(k) bp[k]={p:num(x.capacityKw),e:num(x.energyKwh)};});
+        c.real=bp;
+      }
+    });
+    return true;
+  }
+
+  function applyOverlap(j){
+    var segs=(j&&j.segments)||[]; if(!segs.length) return false;
+    var nr=[];
+    segs.forEach(function(s){var set=SEG2SET[s.key]||SEG2SET[s.label]; if(set) nr.push({set:set.slice(),n:num(s.count)});});
+    if(!nr.length) return false;
+    REG.length=0; nr.forEach(function(x){REG.push(x);});
+    return true;
+  }
+
+  function applyIndustry(j){
+    var rows=(j&&j['可调能力排行'])||[]; if(!rows.length) return false;
+    var ni=rows.slice(0,8).map(function(r){
+      var cap=num(r.capacityKw);
+      var en=num(r.energyKwh)>0?num(r.energyKwh):Math.round(cap*5.3*10)/10;
+      return [r.regionName||'其他',num(r.userCount),cap,en];
+    });
+    IND.length=0; ni.forEach(function(x){IND.push(x);});
+    return true;
+  }
+
+  function applyHistory(j){
+    var recs=(j&&j.records)||[]; if(!recs.length) return false;
+    /* 「数据更新时间」由最新一条调节记录回填,不写死:
+       写死的日期会随时间推移与本页自己的台账对不上(台账已到 8 月,面板还停在 6 月)。
+       记录按日期倒序,取第一条即最新。 */
+    (function(){
+      var top=recs[0]||{}, ts=String(top.datetime||top.date||'').slice(0,16);
+      var e=document.getElementById('capUpd');
+      if(e&&ts) e.textContent=ts;
+    })();
+    var nh=recs.map(function(r){return [r.date||'',r.scene||'其他',num(r.userCount),num(r.capacityKw),'ok'];});
+    HIST.length=0; nh.forEach(function(x){HIST.push(x);});
+    return true;
+  }
+
+  function applyUsers(j){
+    var recs=(j&&j.records)||[]; if(!recs.length) return false;
+    var nu=recs.map(function(r){
+      var plans=Array.isArray(r.historyPlans)?r.historyPlans:(r.assignedPlan?[r.assignedPlan]:[]);
+      var ks=[];
+      plans.forEach(function(pn){var k=PLAN2K[pn]; if(k&&ks.indexOf(k)<0) ks.push(k);});
+      if(!ks.length) ks=['mp'];
+      return [r.maskName||r.userName||'',r.industry||'',num(r.capacityKw),ks,r.userNo||''];
+    });
+    USERS.length=0; nu.forEach(function(x){USERS.push(x);});
+    return true;
+  }
+
+  var _lastOkSel=null;                 /* 上一次成功取到数的场景组合 */
+  function restoreSel(){
+    /* 取数失败时把场景按钮退回上一次成功的组合:
+       否则按钮显示的是新场景、数字还是旧场景的,页面自相矛盾。 */
+    if(!_lastOkSel) return;
+    document.querySelectorAll('#chips .chipx').forEach(function(c){
+      var want=_lastOkSel.indexOf(c.dataset.k)>=0;
+      if(c.classList.contains('on')!==want) c.classList.toggle('on');
+    });
+  }
+  function loadAll(){
+    var g=++_capGen;
+    /* 场景串每代只算一次并显式带下去,不让六个请求各自再去读一次 DOM */
+    var sel=curSEL(); if(!sel.length) sel=['mp','dr','mt'];
+    var q=encodeURIComponent(sel.map(function(k){return SNAME[k];}).join(','));
+    return Promise.all([
+      get('/api/capacity/summary?scenarios='+q),
+      get('/api/capacity/region?scenarios='+q),
+      get('/api/capacity/overlap'),
+      get('/api/capacity/industry?scenarios='+q),
+      get('/api/capacity/history?limit=8'),
+      get('/api/capacity/user-detail?scenarios='+q+'&page=1&size=12')
+    ]).then(function(R){
+      if(g!==_capGen) return;          /* 已有更新的一发在路上,整代丢弃 */
+      /* 先校验后写入:summary 与 region 决定了页面上的家底数字与地市地图,
+         二者缺一就整代不生效——绝不能写进去一半,那会造出"这个场景的容量配那个场景的地市"的混合态。 */
+      var sOK=!!(R[0]&&R[0]['可调能力']&&((R[0]['方案分项']||[]).length));
+      var rOK=!!(R[1]&&((R[1]['可调能力排行']||[]).length));
+      if(!sOK||!rOK){
+        if(LIVE_DATA){
+          /* 已在实时模式却没取到数:页面上仍是上一个场景的数字。
+             把场景按钮退回上一次成功的组合并明说失败,不让用户把旧值当成新场景的结果。 */
+          restoreSel();
+          try{ VPP.toast && VPP.toast('数据获取失败，已退回上一次的场景，请重试','warn'); }catch(_t){}
+        }
+        return;
+      }
+      try{
+        applySummary(R[0]); applyRegion(R[1]);
+        applyOverlap(R[2]); applyIndustry(R[3]); applyHistory(R[4]); applyUsers(R[5]);
+        LIVE_DATA=true;                /* 家底真值到位后才切到"按场景取数"模式 */
+        _lastOkSel=sel.slice();        /* 记下这一次成功的组合,供失败回退 */
+      }catch(e){
+        try{(window.__capErr=window.__capErr||[]).push(String((e&&e.stack)||e).slice(0,300));}catch(_e){}
+        return;                        /* 映射出错:保留上一次可用状态,不重绘 */
+      }
+      redrawAll();
+      try{window.__renderCapIntp&&window.__renderCapIntp();}catch(e){}
+    });
+  }
+  window.__capLoadAll=loadAll;         /* 供 recalcAll 在场景切换时调用 */
+
+  VPP.ready.then(function(live){if(live)loadAll();}).catch(function(){});
+  var rb=document.getElementById('btnRefresh');
+  /* recalcAll 在 LIVE_DATA 下已会取数,这里只兜底「首次加载失败后再点刷新」的重试 */
+  if(rb)rb.addEventListener('click',function(){if(VPP.LIVE&&!LIVE_DATA)loadAll();});
+})();
+</script>
+
+<!-- ── 深度解读引擎接线(智能分析引擎):用本页可调家底真实数据驱动,失败不白屏 ── -->
+<script>
+(function(){
+  function r2(v){return (v==null||isNaN(+v))?null:Math.round(+v*100)/100;}
+  function capDeepData(){
+    var cap=(PROV.mp.power||0)+(PROV.dr.power||0)+(PROV.mt.power||0);
+    var energy=(PROV.mp.energy||0)+(PROV.dr.energy||0)+(PROV.mt.energy||0);
+    /* 解读文案里 {users} 与 {cap} 成对出现,须同分母:用有效可调用户(容量>0),不用并集户数 */
+    var users=EFF_USERS; if(users==null){ try{ users=dedupUsers(['mp','dr','mt']); }catch(e){ users=null; } }
+    var tc=CITY.slice().sort(function(a,b){return (b.power||0)-(a.power||0);})[0];
+    var ti=(typeof IND!=='undefined'&&IND.length)?IND[0]:null;
+    var data={
+      dim:'全省', cap:r2(cap), energy:r2(energy), users:users,
+      peakShare:cap?r2(PROV.mp.power/cap*100):null,
+      drShare:cap?r2(PROV.dr.power/cap*100):null,
+      maintShare:cap?r2(PROV.mt.power/cap*100):null,
+      topCity:tc?tc.n:null, topCityCap:tc?r2(tc.power):null,
+      topInd:ti?ti[0]:null,
+      histEvents:(typeof HIST!=='undefined'&&HIST.length)?HIST.length:null
+    };
+    /* 主导方案 */
+    var dom='peak', mx=PROV.mp.power||0;
+    if((PROV.dr.power||0)>mx){mx=PROV.dr.power;dom='dr';}
+    if((PROV.mt.power||0)>mx){mx=PROV.mt.power;dom='maint';}
+    var tags=['dim:province','status:ok', VPP.tags.level(cap,600,300), 'plan:'+dom];
+    return {data:data, tags:tags};
+  }
+  window.__renderCapIntp=function(){
+    try{
+      var el=document.getElementById('capIntp');
+      if(!el||!window.VPP||!VPP.renderInterpret) return;
+      var b=capDeepData();
+      VPP.renderInterpret(el,{dom:'capacity',doms:['capacity','govern'],tags:b.tags,data:b.data,stream:true,max:5});
+    }catch(e){}
+  };
+  function init(){
+    var btn=document.getElementById('capDeepBtn');
+    if(btn) btn.onclick=function(){ window.__renderCapIntp(); };
+    window.__renderCapIntp(); /* 初次渲染:用当前家底数据(真实环境 loadAll 完成后会再刷新一次) */
+  }
+  if(document.readyState!=='loading') init(); else document.addEventListener('DOMContentLoaded',init);
+})();
+</script>
+<script>(function(){
+  function fill(){ if(!(window.VPP&&VPP.api))return;
+    VPP.api("/api/capacity/summary").then(function(d){
+      var c=d&&d["实测潜力CBL"]; var card=document.getElementById("cblCard"); if(!c||!card)return; card.style.display="";
+      document.getElementById("cblNet").textContent=(c.net_wan!=null?Number(c.net_wan).toLocaleString():"—");
+      document.getElementById("cblGross").textContent=(c.gross_wan!=null?Number(c.gross_wan).toLocaleString():"—");
+      /* 分方案:P50 是中位数估计,P10/P90 是保守/乐观边界 —— 直接写"保守~乐观",别只甩分位数代号 */
+      document.getElementById("cblPlans").innerHTML=(c.plans||[]).map(function(p){return "<div style=\"font-size:11.5px\"><span style=\"color:var(--ink-2)\">"+p.plan_type+"</span> <b style=\"color:#2DD4BF;font-family:var(--mono)\">"+p.potential_p50_wan+"</b> <span style=\"color:var(--ink-3)\">万kW<br><span style=\"font-size:10.5px\">保守 "+p.p10_wan+" ~ 乐观 "+p.p90_wan+"</span></span></div>";}).join("");
+    }).catch(function(){});
+  }
+  if(window.VPP&&VPP.ready&&VPP.ready.then){VPP.ready.then(function(live){if(live!==false)fill();}).catch(fill);}else{setTimeout(fill,500);}
+})();</script>
+
+<script>(function(){
+  /* CBL 说明:一句话讲清"反事实"是什么,别在卡片正面堆术语 */
+  var HTML='<div class="qh"><span class="qdot"></span><span class="qt">CBL 反事实基线</span><span class="qx" data-x="1">×</span></div>'
+    +'<p>用户响应时<em>少用了多少电</em>，电表量不出来——它只记录实际用了多少。</p>'
+    +'<p>所以先按这户平时的用电规律，推算出<em>"假如这次没响应，这段时间本该用多少电"</em>，这条推算出来的曲线就是 CBL（用户基线负荷），也叫反事实基线。</p>'
+    +'<p class="fx">真实响应量 = CBL 基线 − 事件期间实际用电</p>'
+    +'<p>基线是推算值，所以每个方案还给了保守~乐观区间。</p>';
+  var pop=null,btn=null;
+  function place(){var r=btn.getBoundingClientRect(),w=pop.offsetWidth||310;
+    var left=Math.min(Math.max(10,r.left-8),(window.innerWidth||1200)-w-10),top=r.bottom+8;
+    if(top+pop.offsetHeight>(window.innerHeight||800)-10)top=Math.max(10,r.top-pop.offsetHeight-8);
+    pop.style.left=left+'px';pop.style.top=top+'px';}
+  function close(){if(pop)pop.classList.remove('show');if(btn)btn.classList.remove('on');}
+  function toggle(e){e.stopPropagation();
+    if(!pop){pop=document.createElement('div');pop.className='qpop';pop.innerHTML=HTML;document.body.appendChild(pop);
+      pop.addEventListener('click',function(ev){if(ev.target&&ev.target.getAttribute('data-x'))close();ev.stopPropagation();});}
+    if(pop.classList.contains('show')){close();return;}
+    pop.classList.add('show');btn.classList.add('on');place();}
+  function mount(){btn=document.getElementById('cblQ');if(!btn)return;
+    btn.addEventListener('click',toggle);
+    document.addEventListener('click',close);
+    document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});
+    window.addEventListener('scroll',close,true);window.addEventListener('resize',close);}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
+})();</script>
+</body>
+</html>

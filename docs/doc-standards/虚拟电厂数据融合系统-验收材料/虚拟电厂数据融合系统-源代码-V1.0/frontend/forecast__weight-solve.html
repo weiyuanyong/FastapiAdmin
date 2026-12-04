@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>多因子修正权重解算 · 负荷预测 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<link rel="stylesheet" href="io-lab.css">
+<link rel="stylesheet" href="_style/lab-base.css">
+<link rel="stylesheet" href="_style/lab-tool.css">
+<link rel="stylesheet" href="_style/lab-work.css">
+<link rel="stylesheet" href="_style/lab-console.css">
+<script src="assets/vendor/echarts.min.js"></script>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main"><div id="root"></div></main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'fc-weight',crumb:['负荷预测','多因子修正权重解算']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="weight-model.js"></script>
+<script src="io-lab.js"></script>
+<script src="lab-tool.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function (md) {
+  var W = window.WGT, D = W.DEF, F = W.FACTORS, CAL = W.CAL;
+  var L = window.IOLAB, fold = L.fold, st = L.st, nom = L.nom, cite = L.cite,
+      fml = L.fml, SUM = L.SUM, MUL = L.MUL;
+  var K = window.LABTOOL;
+  var CUR = null, ecW = null, ecD = null, ecL = null;
+
+  /* 取图表实例：认容器，不认变量。
+     结果页签切走再切回时，renderViews() 会重写 innerHTML，旧容器节点随之销毁、
+     新建同名节点。原先写的是 ecW = ecW || echarts.init(...)，只判断变量空不空——
+     变量还指着那个已脱离文档的死节点，于是跳过初始化，setOption 画在死节点上，
+     新容器永远是空的，表现就是「切回结果数据，图没了」。
+     改为按当前容器取：容器上已有实例就复用，没有就在新容器上建，旧实例顺手释放。 */
+  function ecOn(id, prev) {
+    var el = document.getElementById(id);
+    if (!el) return prev;
+    var got = echarts.getInstanceByDom(el);
+    if (got) return got;
+    try { if (prev && prev.getDom && !document.body.contains(prev.getDom())) prev.dispose(); } catch (e) {}
+    return echarts.init(el);
+  }
+
+  function f(v,n){ return (v==null||isNaN(v))?'—':Number(v).toFixed(n==null?2:n); }
+  /* EXT.echartsBase() 返回主题基础配置(无参),此处与各图自身配置浅合并 */
+  function eopt(o){ var b=EXT.echartsBase(), r={}; for(var k in b) r[k]=b[k];
+    for(var k2 in o){ if(k2==='tooltip'&&b.tooltip){ var t={}; for(var z in b.tooltip) t[z]=b.tooltip[z];
+        for(var z2 in o.tooltip) t[z2]=o.tooltip[z2]; r.tooltip=t; } else r[k2]=o[k2]; }
+    return r; }
+  function sg(v,n){ return (v>=0?'+':'')+f(v,n); }
+  /* ── 解算结果 ─────────────────────────────────────────────── */
+  function renderStat(r,Cc){
+    var s=r.stat;
+    document.getElementById('statBox').innerHTML=
+       st('日峰荷修正量', sg(s.pkPct), '%', s.pkPct>=0?Cc.amber:Cc.mint,
+          '95% 置信区间 '+sg(s.pkLo)+' ~ '+sg(s.pkHi)+' %')
+      +st('全日电量修正', sg(s.ePct), '%', Cc.cyan, '修正后与修正前的全日电量之比')
+      +st('最大修正时刻', r.hours[s.maxAt], '', Cc.violet, '该时刻修正率 '+sg(s.maxRate)+' %')
+      +st('超阈时数', s.hoursAbove, 'h', Cc.teal,
+          s.hoursAbove>0 ? ('日内最大超阈 '+f(s.dTmax,1)+' ℃') : '全日气温未超过降温响应阈值');
+    document.getElementById('sNote').innerHTML=
+      '四项分量按物理量直接相加，未另乘权重系数：各分量量纲相同，均为负荷变化率。'
+     +'置信区间由降温响应斜率的回归标准误传播得到，反映标定样本有限所带来的不确定性；'
+     +'电价与碳价两项的灵敏度为可改的输入值，不进入该区间。';
+  }
+
+  /* ── 实测标定 ─────────────────────────────────────────────── */
+  function renderCal(r,Cc){
+    var C=r.cal;
+    var h='<div class="tblwrap"><table class="mtb"><thead><tr>'
+      +'<th>参数</th><th>标定值</th><th>95% 置信区间</th><th>t 值</th><th>取值来源</th></tr></thead><tbody>'
+      +'<tr><td>降温响应阈值</td><td class="m">'+f(C.temp.t0,1)+' ℃</td><td class="m">—</td><td class="m">—</td>'
+      +'<td>按样本外误差最小确定</td></tr>'
+      +'<tr><td>降温响应斜率</td><td class="m" style="color:'+Cc.amber+'">'+sg(C.temp.s,3)+' %/℃</td>'
+      +'<td class="m">'+f(C.temp.lo,3)+' ~ '+f(C.temp.hi,3)+'</td><td class="m">'+f(C.temp.tstat,1)+'</td>'
+      +'<td>省内 '+C.sample.days+' 天回归</td></tr>'
+      +'<tr><td>非工作日</td><td class="m" style="color:'+Cc.cyan+'">'+sg(C.cal.nonwork,2)+' %</td>'
+      +'<td class="m">±'+f(C.cal.nonworkCi,2)+'</td><td class="m">—</td><td>同上</td></tr>'
+      +'<tr><td>春节窗口（前后 ±'+C.cal.springWin+' 天）</td>'
+      +'<td class="m" style="color:'+Cc.violet+'">'+sg(C.cal.spring,2)+' %</td>'
+      +'<td class="m">±'+f(C.cal.springCi,2)+'</td><td class="m">—</td><td>同上</td></tr>'
+      +'<tr><td>户均自然增长</td><td class="m">'+sg(C.grow.perYear,2)+' %/年</td>'
+      +'<td class="m">—</td><td class="m">—</td><td>同上</td></tr>'
+      +'<tr><td>电价灵敏度</td><td class="m">'+sg(r.opt.sP,2)+' %/(元/kWh)</td>'
+      +'<td class="m">—</td><td class="m">—</td><td>时段划分取自现行分时电价，弹性为可改输入</td></tr>'
+      +'<tr><td>碳价灵敏度</td><td class="m">'+sg(r.opt.sC,2)+' %/%</td>'
+      +'<td class="m">—</td><td class="m">—</td><td>按行业典型值取，为可改输入</td></tr>'
+      +'</tbody></table></div>';
+
+    h+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:14px">';
+    h+='<div class="stat"><div class="k">标定样本</div><div class="v" style="font-size:15px">'
+      +C.sample.days+'<small>天</small></div><div class="s">'+C.sample.from+' ~ '+C.sample.to
+      +'<br>口径：'+C.sample.caliber+'</div></div>';
+    h+='<div class="stat"><div class="k">样本外检验</div><div class="v" style="font-size:15px;color:'+Cc.mint+'">'
+      +f(C.oos.without,2)+' → '+f(C.oos.with_,2)+'<small>%</small></div>'
+      +'<div class="s">'+C.oos.from+' ~ '+C.oos.to+' 共 '+C.oos.days+' 天<br>'
+      +'加入气温项后平均绝对误差下降 '+f(C.oos.drop,1)+' %</div></div>';
+    h+='<div class="stat"><div class="k">回归拟合优度</div><div class="v" style="font-size:15px">'
+      +f(C.r2,4)+'</div><div class="s">因变量为户均日最大负荷的对数</div></div>';
+    h+='</div>';
+
+    h+='<div style="margin-top:14px"><div style="font-size:12px;color:var(--ink-2);font-weight:600;margin-bottom:8px">'
+      +'各项对负荷波动的独立解释份额</div><div class="tblwrap"><table class="mtb"><thead><tr>'
+      +'<th>项</th><th>解释份额</th><th></th></tr></thead><tbody>';
+    var SH=[['春节前后作息',C.share.cal,Cc.violet],['气温（降温段）',C.share.temp,Cc.amber],
+            ['户均自然增长',C.share.grow,Cc.cyan],['非工作日',C.share.nonwork,Cc.teal]];
+    SH.forEach(function(x){
+      h+='<tr><td>'+x[0]+'</td><td class="m">'+f(x[1],1)+' %</td>'
+        +'<td style="width:55%"><span class="bar" style="width:'+(x[1]*0.9)+'%;background:'+x[2]+'"></span></td></tr>';
+    });
+    h+='</tbody></table></div>'
+      +'<div style="font-size:11.5px;color:var(--ink-3);line-height:1.75;padding-top:9px">'
+      +'该份额由逐项剔除法得到：从完整回归中去掉某一项，拟合优度的下降量即为该项的独立解释份额。'
+      +'春节前后的工业作息是可修正因素中占比最高的一项，其量级远高于气温。</div></div>';
+
+    h+='<div style="margin-top:14px;padding:11px 14px;border-radius:10px;background:var(--sunken);'
+      +'border:1px solid var(--bd-2);font-size:11.5px;color:var(--ink-2);line-height:1.8">'
+      +'<b style="color:var(--ink)">关于采暖段</b>　回归中另设低温分段项（气温低于 12 ℃ 的部分）作检验，'
+      +'其系数为 '+sg(C.heat.s,3)+' %/℃、t 值 '+f(C.heat.tstat,2)+'，'
+      +'符号与供暖负荷的方向相反。该分段项所捕捉的是春节前后工业作息的残留，非气温的物理响应，'
+      +'故本模型不设采暖段，低于阈值时气温项取零。</div>';
+
+    document.getElementById('calBox').innerHTML=h;
+  }
+
+  /* ── 因子贡献权重 ─────────────────────────────────────────── */
+  function renderWeight(r,Cc){
+    var S=r.share;
+    var names=['气温','日历','电价','碳价'];
+    var vals=[S.temp,S.cal,S.price,S.carb];
+    var cols=[Cc.amber,Cc.violet,Cc.cyan,Cc.teal];
+    ecW = ecOn('chW', ecW);
+    ecW.setOption(eopt({
+      grid:{left:56,right:56,top:16,bottom:26},
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow'},
+        formatter:function(p){return p[0].name+'　'+f(p[0].value,1)+' %';}},
+      xAxis:{type:'value',max:100,axisLabel:{formatter:'{value} %'}},
+      yAxis:{type:'category',data:names.slice().reverse()},
+      series:[{type:'bar',barWidth:'52%',
+        data:vals.slice().reverse().map(function(v,i){
+          return {value:v,itemStyle:{color:cols.slice().reverse()[i]}};}),
+        label:{show:true,position:'right',formatter:function(p){return f(p.value,1)+' %';},
+               color:'var(--ink-2)',fontSize:11.5}}]
+    }));
+    ecW.resize();
+    document.getElementById('wNote').innerHTML=
+      '此处的权重是<b style="color:var(--ink)">导出量</b>，不是输入量：'
+     +'由各因子修正分量的绝对值在全日上积分后归一化得到，表示该因子在本次修正中实际起到多大作用。'
+     +'它随场景与参数变化——'+r.scen.n+'下气温项占 '+f(S.temp,1)+' %，日历项占 '+f(S.cal,1)+' %。'
+     +'各分量本身由灵敏度系数与偏移量相乘得到，不经过任何主观赋权。';
+  }
+
+  /* ── 修正量分解 ───────────────────────────────────────────── */
+  function renderDecomp(r,Cc){
+    var C=r.C;
+    ecD = ecOn('chD', ecD);
+    ecD.setOption(eopt({
+      grid:{left:56,right:56,top:34,bottom:30},
+      legend:{data:['气温','日历','电价','碳价','合计'],top:0,itemWidth:12,itemHeight:8},
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow'},
+        formatter:function(p){
+          var s=p[0].axisValue+'　气温 '+f(C.tK[p[0].dataIndex],1)+' ℃<br>';
+          p.forEach(function(x){ s+=x.marker+x.seriesName+'　'+sg(x.value)+' %<br>'; });
+          return s;
+        }},
+      xAxis:{type:'category',data:r.hours},
+      yAxis:{type:'value',name:'%',axisLabel:{formatter:'{value}'}},
+      series:[
+        {name:'气温',type:'bar',stack:'a',barWidth:'58%',itemStyle:{color:Cc.amber},data:C.cT},
+        {name:'日历',type:'bar',stack:'a',itemStyle:{color:Cc.violet},data:C.cL},
+        {name:'电价',type:'bar',stack:'a',itemStyle:{color:Cc.cyan},data:C.cP},
+        {name:'碳价',type:'bar',stack:'a',itemStyle:{color:Cc.teal},data:C.cC},
+        {name:'合计',type:'line',symbol:'circle',symbolSize:5,smooth:false,
+         lineStyle:{width:2,color:Cc.rose},itemStyle:{color:Cc.rose},data:C.tot}
+      ]
+    }));
+    ecD.resize();
+    var hi=r.stat.hoursAbove;
+    document.getElementById('dNote').innerHTML=
+      '气温分量只在日均气温高于 '+f(r.opt.t0,1)+' ℃ 时出现，本场景全日 '+hi+' 个时段超过阈值；'
+     +'日历分量为全日同值，由日型决定；电价分量随分时电价的尖峰、高峰、平段、低谷切换；'
+     +'碳价分量在日内为常数。合计线即为逐时的负荷修正率。';
+  }
+
+  /* ── 短期预测曲线修正 ─────────────────────────────────────── */
+  function renderLoad(r,Cc){
+    var K=r.K, B=r.band;
+    var lo=[],hi=[];
+    for(var i=0;i<24;i++){
+      var a=Math.min(B.lo.corr[i],B.hi.corr[i]), b=Math.max(B.lo.corr[i],B.hi.corr[i]);
+      lo.push(a); hi.push(b-a);
+    }
+    ecL = ecOn('chL', ecL);
+    ecL.setOption(eopt({
+      grid:{left:66,right:56,top:34,bottom:30},
+      legend:{data:['基线','修正后'],top:0,itemWidth:12,itemHeight:8},
+      tooltip:{trigger:'axis',
+        formatter:function(p){
+          var i=p[0].dataIndex;
+          return p[0].axisValue+'<br>基线 '+f(K.base[i],0)+' 万千瓦<br>'
+                +'修正后 '+f(K.corr[i],0)+' 万千瓦（'+sg(r.C.tot[i])+' %）<br>'
+                +'95% 置信带 '+f(Math.min(B.lo.corr[i],B.hi.corr[i]),0)+' ~ '
+                +f(Math.max(B.lo.corr[i],B.hi.corr[i]),0);
+        }},
+      xAxis:{type:'category',data:r.hours},
+      yAxis:{type:'value',name:'万千瓦',scale:true},
+      series:[
+        {name:'带下沿',type:'line',stack:'ci',symbol:'none',lineStyle:{opacity:0},
+         areaStyle:{opacity:0},silent:true,data:lo,legendHoverLink:false,tooltip:{show:false}},
+        {name:'95% 置信带',type:'line',stack:'ci',symbol:'none',lineStyle:{opacity:0},
+         areaStyle:{color:Cc.amber,opacity:.16},silent:true,data:hi,tooltip:{show:false}},
+        {name:'基线',type:'line',symbol:'none',lineStyle:{width:2,type:'dashed',color:Cc.ink3||'#94A3B8'},data:K.base},
+        {name:'修正后',type:'line',symbol:'none',smooth:false,lineStyle:{width:2.4,color:Cc.amber},data:K.corr}
+      ]
+    }));
+    ecL.resize();
+  }
+
+  /* ── 输入参数敏感度 ───────────────────────────────────────── */
+  function renderSens(r,Cc){
+    var h='<div class="tblwrap"><table class="sens"><thead><tr>'
+      +'<th>输入参数</th><th>当前取值</th><th>−10 %</th><th>+10 %</th>'
+      +'<th>日峰荷修正变化</th><th>全日电量修正变化</th></tr></thead><tbody>';
+    r.sens.forEach(function(s){
+      var big=Math.abs(s.dPk)>=1.0;
+      h+='<tr><td>'+s.n+'</td><td class="m">'+f(s.cur,s.k==='t0'?1:3)+'</td>'
+        +'<td class="m">'+sg(s.pkLo)+' %</td><td class="m">'+sg(s.pkHi)+' %</td>'
+        +'<td class="m" style="color:'+(big?Cc.amber:'var(--ink-3)')+'">'+f(Math.abs(s.dPk),2)+' pp</td>'
+        +'<td class="m" style="color:var(--ink-3)">'+f(Math.abs(s.dE),2)+' pp</td></tr>';
+    });
+    h+='</tbody></table></div>'
+      +'<div style="font-size:11.5px;color:var(--ink-3);line-height:1.75;padding-top:9px">'
+      +'每一行为该参数上下浮动 10 % 时结果的变化，其余参数保持不变。'
+      +'降温响应的斜率与阈值对结果的影响最大，二者均已由实测标定；'
+      +'电价参数在日峰荷口径上的影响可能为零——修正后的峰值若落在电价平段，该时刻电价分量本就为零，'
+      +'此时应看全日电量口径。';
+    document.getElementById('sensBox').innerHTML=h;
+  }
+
+  /* ── 方法说明 ─────────────────────────────────────────────── */
+  var FML={
+    comp: fml('1',
+      '<mrow><mi>&#916;</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>'
+     +SUM('j')+'<msub><mi>s</mi><mi>j</mi></msub>'+MUL
+     +'<msub><mi>&#916;</mi><mi>j</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></mrow>',
+      '式中，<i>s<sub>j</sub></i> 为因子 <i>j</i> 的灵敏度系数，'
+     +'<i>Δ<sub>j</sub></i>(<i>t</i>) 为该因子在时刻 <i>t</i> 的偏移量，'
+     +'<i>Δ</i>(<i>t</i>) 为该时刻的负荷修正率。各分量量纲相同，直接相加。'),
+    temp: fml('2',
+      '<mrow><msub><mi>&#916;</mi><mi>T</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>'
+     +'<msub><mi>s</mi><mi>T</mi></msub>'+MUL+'<mi>max</mi><mo>(</mo>'
+     +'<mi>T</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#8722;</mo><msub><mi>T</mi><mn>0</mn></msub>'
+     +'<mo>,</mo><mn>0</mn><mo>)</mo></mrow>',
+      '气温低于阈值 <i>T</i><sub>0</sub> 时不产生降温负荷，该分量取零。'),
+    reg: fml('3',
+      '<mrow><mi>ln</mi><mo>(</mo><mi>P</mi><mo>/</mo><mi>N</mi><mo>)</mo><mo>=</mo>'
+     +'<msub><mi>a</mi><mn>0</mn></msub><mo>+</mo><msub><mi>a</mi><mn>1</mn></msub><mi>&#964;</mi>'
+     +'<mo>+</mo><msub><mi>a</mi><mn>2</mn></msub><msub><mi>x</mi><mrow><mi>n</mi><mi>w</mi></mrow></msub>'
+     +'<mo>+</mo><msub><mi>a</mi><mn>3</mn></msub><msub><mi>x</mi><mrow><mi>s</mi><mi>p</mi></mrow></msub>'
+     +'<mo>+</mo><msub><mi>s</mi><mi>T</mi></msub><mi>max</mi><mo>(</mo><mi>T</mi><mo>&#8722;</mo>'
+     +'<msub><mi>T</mi><mn>0</mn></msub><mo>,</mo><mn>0</mn><mo>)</mo><mo>+</mo><mi>&#949;</mi></mrow>',
+      '标定方程。<i>P</i> 为日最大负荷，<i>N</i> 为当日样本户数，<i>τ</i> 为以年计的时间，'
+     +'<i>x<sub>nw</sub></i>、<i>x<sub>sp</sub></i> 分别为非工作日与春节窗口的示性变量。'),
+    share: fml('4',
+      '<mrow><msub><mi>w</mi><mi>j</mi></msub><mo>=</mo><mfrac>'
+     +'<mrow>'+SUM('t')+'<mo>|</mo><msub><mi>s</mi><mi>j</mi></msub>'+MUL
+     +'<msub><mi>&#916;</mi><mi>j</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>|</mo></mrow>'
+     +'<mrow>'+SUM('k')+SUM('t')+'<mo>|</mo><msub><mi>s</mi><mi>k</mi></msub>'+MUL
+     +'<msub><mi>&#916;</mi><mi>k</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>|</mo></mrow>'
+     +'</mfrac></mrow>',
+      '因子贡献权重为导出量，由各分量的绝对值在全日上积分后归一化得到。')
+  };
+
+  function renderDoc(r){
+    var C=r.cal;
+    function sec(n,t){ return '<h4><span class="sn">'+n+'</span>'+t+'</h4>'; }
+    document.getElementById('docBox').innerHTML='<div class="doc">'
+
+    +sec('一','符号说明')
+    +'<p>下标 <i>j</i> 表示修正因子，<i>t</i> 表示时刻，<i>T</i> 表示日均气温。</p>'
+    +'<div class="tblwrap"><table class="mtb nom"><thead><tr><th>符号</th><th>含义</th><th>单位</th></tr></thead><tbody>'
+    +nom('&#916;(t)','时刻 t 的负荷修正率','%')
+    +nom('s<sub>T</sub>','降温响应斜率','%/℃')
+    +nom('T<sub>0</sub>','降温响应阈值','℃')
+    +nom('s<sub>P</sub>','电价灵敏度','%/(元/kWh)')
+    +nom('s<sub>C</sub>','碳价灵敏度','%/%')
+    +nom('w<sub>j</sub>','因子 j 的贡献权重（导出量）','—')
+    +nom('P / N','户均日最大负荷','kW/户')
+    +nom('&#964;','以年计的时间','年')
+    +nom('&#949;','回归残差','—')
+    +'</tbody></table></div>'
+
+    +sec('二','修正量的合成')
+    +'<p>四项分量的量纲相同，均为负荷变化率，因此直接相加即为合成结果：</p>'
+    +FML.comp
+    +'<p>此处不再乘以一组和为一的权重系数。灵敏度系数 <i>s<sub>j</sub></i> 已经承载了'
+    +'「该因子每变化一个单位、负荷变化多少」这一信息，若在其上再乘一组表示重要性的权重，'
+    +'同一件事会被计入两次，合成结果的量级将失去物理含义。'
+    +'页面所称的权重是由结果反算的贡献占比，见第八节。</p>'
+
+    +sec('三','降温响应的标定')
+    +'<p>气温分量取分段形式，仅在气温高于阈值时出现：</p>'
+    +FML.temp
+    +'<p>斜率 <i>s<sub>T</sub></i> 与阈值 <i>T</i><sub>0</sub> 由省内实测数据回归标定，'
+    +'样本区间 '+C.sample.from+' 至 '+C.sample.to+'，共 '+C.sample.days+' 天。标定方程为：</p>'
+    +FML.reg
+    +'<p>因变量取<b>户均</b>日最大负荷，即以当日样本户数相除，'
+    +'用以消去样本户数变化对总量的影响——三年间样本户数增长近两成，'
+    +'若直接以总量回归，户数增长会被错误地计入趋势项与气温项。</p>'
+    +'<p>阈值 <i>T</i><sub>0</sub> 不作预设，而是在 15 ~ 26 ℃ 上逐格搜索，'
+    +'取<b>样本外</b>平均绝对误差最小者，最终取 '+f(C.temp.t0,1)+' ℃。'
+    +'斜率的点估计为 '+sg(C.temp.s,3)+' %/℃，95% 置信区间 '
+    +f(C.temp.lo,3)+' ~ '+f(C.temp.hi,3)+'，<i>t</i> 值 '+f(C.temp.tstat,1)+'。</p>'
+    +'<p>样本外检验取样本后 30 %（'+C.oos.from+' 至 '+C.oos.to+'，共 '+C.oos.days+' 天）：'
+    +'不含气温项时平均绝对误差 '+f(C.oos.without,2)+' %，加入气温项后降至 '+f(C.oos.with_,2)+' %，'
+    +'下降 '+f(C.oos.drop,1)+' %。该检验用于确认气温项确实提高了预测能力，而不只是在样本内提高了拟合优度。</p>'
+
+    +sec('四','采暖段的检验与取舍')
+    +'<p>负荷对气温的响应通常写成以某一温度为拐点的双段形式，升温段对应降温负荷、'
+    +'降温段对应采暖负荷。本模型对采暖段作了检验：在标定方程中另设低温分段项'
+    +'（气温低于 12 ℃ 的部分），其系数为 '+sg(C.heat.s,3)+' %/℃、<i>t</i> 值 '+f(C.heat.tstat,2)+'。</p>'
+    +'<p>该系数的符号与采暖负荷的方向<b>相反</b>：按此系数，气温越低负荷越低。'
+    +'分箱观察可见同样的结果——在排除春节前后与非工作日之后，'
+    +'3 ℃ 至 21 ℃ 区间内的负荷偏差在三个百分点以内波动，不随气温下降而抬升。</p>'
+    +'<p>因此该分段项所捕捉的并非气温的物理响应，而是春节前后工业作息的残留：'
+    +'一年中最冷的时段与工业停产的时段在本省高度重合。'
+    +'本模型据此<b>不设采暖段</b>，气温低于阈值时该分量取零，'
+    +'冬季的日水平变化由日历项承担。</p>'
+
+    +sec('五','日历项')
+    +'<p>日历项取三档：工作日为基准，非工作日 '+sg(C.cal.nonwork,2)+' %（±'+f(C.cal.nonworkCi,2)+'），'
+    +'春节前后 ±'+C.cal.springWin+' 天 '+sg(C.cal.spring,2)+' %（±'+f(C.cal.springCi,2)+'）。'
+    +'两者与气温项在同一方程中同时估计，互不吸收。</p>'
+    +'<p>按逐项剔除法，春节前后作息的独立解释份额为 '+f(C.share.cal,1)+' %，'
+    +'气温为 '+f(C.share.temp,1)+' %，户均自然增长为 '+f(C.share.grow,1)+' %，'
+    +'非工作日为 '+f(C.share.nonwork,1)+' %。'
+    +'在可修正的因素中，工业作息的量级明显高于气温。</p>'
+
+    +sec('六','电价项与碳价项')
+    +'<p>电价分量为分时电价相对日均电价的偏离与电价灵敏度之积。'
+    +'时段划分取自现行分时电价的尖峰、高峰、平段、低谷四档，'
+    +'其形态在日内确定、在日与日之间不变，因此电价作用于<b>日内形态</b>而非日水平。'
+    +'也正因如此，电价灵敏度无法由日尺度数据识别，其取值为可改的输入参数。</p>'
+    +'<p>碳价分量取碳价日变化率与碳价灵敏度之积，日内为常数。'
+    +'碳价的日度序列不在本平台的数据范围内，其灵敏度按行业典型值取，同样为可改的输入参数。</p>'
+    +'<p>两项参数的取值可在页面上修改，其对结果的影响见「输入参数敏感度」。</p>'
+
+    +sec('七','置信区间的传播')
+    +'<p>降温响应斜率的回归标准误给出其 95% 置信区间。'
+    +'将该区间的两端分别代入合成式，即得修正后曲线的置信带。'
+    +'该带宽反映的是标定样本有限所带来的不确定性，不包含气温预报本身的误差。'
+    +'电价与碳价两项的灵敏度为输入值而非估计值，不进入该区间。</p>'
+
+    +sec('八','因子贡献权重的定义')
+    +'<p>权重由结果反算，不作为输入：</p>'
+    +FML.share
+    +'<p>它回答的是「本次修正中，哪个因子实际起了多大作用」，'
+    +'随场景与参数变化。同一组灵敏度系数下，高温日的气温项占比高，'
+    +'春节的日历项占比高，低温日的气温项为零。</p>'
+
+    +sec('九','适用范围')
+    +'<ol>'
+    +'<li>标定基于省级汇总口径，用于地市或用户级时需重新标定，'
+    +'各地市的降温响应阈值与斜率并不相同。</li>'
+    +'<li>标定样本覆盖三个完整年度，气温自 '+ '0 ℃ 至 37 ℃' +'，'
+    +'外推至该区间之外时斜率的置信度下降。</li>'
+    +'<li>春节窗口取官方节假日前后各 '+C.cal.springWin+' 天。'
+    +'若某年的工业复工节奏明显偏离常年，该项需另行调整。</li>'
+    +'<li>本页给出的是修正量，基线预测曲线由预测环节提供，二者的口径需保持一致。</li>'
+    +'</ol>'
+
+    +sec('十','数据出处')
+    +'<div style="padding-top:4px">'
+    +cite(1,'省级负荷逐日序列（'+C.sample.from+' ~ '+C.sample.to+'）','标定因变量')
+    +cite(2,'地市气象逐日观测序列','标定自变量：日均气温')
+    +cite(3,'国务院办公厅历年节假日安排通知','日历项的工作日与节假日划分')
+    +cite(4,'浙江省现行分时电价时段划分','电价分量的时段形态')
+    +'</div>'
+
+    +'</div>';
+  }
+
+  function renderUse(r){
+    function u(ic,col,h,d){
+      return '<div class="u"><div class="h"><span class="ic" style="background:'+col+'22;color:'+col+'">'
+        +ic+'</span>'+h+'</div><div class="d">'+d+'</div></div>';
+    }
+    var Cc=EXT.C;
+    document.getElementById('useBox').innerHTML='<div class="use">'
+     +u('∿',Cc.cyan,'短期预测曲线的滚动修正',
+        '合成得到的逐时修正率作用于基线预测曲线，得到修正后的短期预测。'
+       +'气温预报更新时，气温分量随之重算，其余分量不变。')
+     +u('◈',Cc.amber,'可调能力的场景取值',
+        '修正后的日峰荷决定可调能力评估所对应的负荷水平，'
+       +'高温场景下的峰荷抬升直接抬高对调节资源的需求量。')
+     +u('◆',Cc.violet,'仿真推演的边界条件',
+        '各场景修正后的曲线作为仿真推演的负荷边界，'
+       +'不同场景之间的差异由本页的因子分量解释，可逐项追溯。')
+     +'</div>';
+  }
+
+  /* ══ 参数登记表 ═══════════════════════════════════════════
+     默认值即省内 1 096 天实测回归的标定结果；每项带符号、单位、
+     允许区间与取值出处，改动会在参数表里标红。                 */
+  var PARAMS = [
+    /* 地市维度：选了地市就按该地市的标定斜率算，基线峰荷同时折算到该地市。
+       斜率各地市相差一倍以上——空调负荷占比高的地市对气温敏感得多，
+       用全省一个系数算地市，峰荷会差出一截。 */
+    { g:'测算范围', k:'region', hint:'算全省，还是单独算某个地市', nm:'测算范围', sym:'R', t:'sel', def:'全省', u:'—',
+      ui:'map', opts:['全省'].concat(W.CITIES),
+      rng:'全省 或 11 个地市',
+      src:'降温响应斜率逐地市标定，样本与全省同为 ' + CAL.sample.from + ' 至 '
+        + CAL.sample.to + '，口径同为' + CAL.sample.caliber,
+      note:'丽水无气象观测序列，无法单独标定，按全省标定值参与' },
+    { g:'场景与日型', k:'scen', hint:'这一天是什么天气与作息', tier:2, nm:'推演场景', sym:'—', t:'sel', def:D.scen, u:'—',
+      opts:W.SCEN.map(function (s) { return [s.k, s.n]; }),
+      rng:W.SCEN.length + ' 种日型', src:'场景决定日内气温形态与日历档位',
+      note:W.SCEN.map(function (s) { return s.n + '：' + s.note; }).join('；') },
+    { g:'场景与日型', k:'peak', hint:'未经修正的日最大负荷，这条曲线从它起算', nm:'基线日峰荷', sym:'P<sub>0</sub>', t:'num', def:D.peak,
+      u:'万千瓦', step:100, rng:'300 — 20000', src:'修正前的日最大负荷',
+      note:'切换测算范围时按该地市在全省日峰荷中的占比自动折算，也可直接改' },
+
+    { g:'降温响应', k:'t0', hint:'日均气温高过这个值，才开始有降温负荷', tier:2, nm:'降温响应阈值', sym:'T<sub>0</sub>', t:'num', def:D.t0,
+      u:'℃', step:0.5, rng:'10 — 30',
+      src:'省内 ' + CAL.sample.days + ' 天（' + CAL.sample.from + ' 至 ' + CAL.sample.to
+        + '）逐日回归标定，口径 ' + CAL.sample.caliber,
+      note:'日均气温高于此值才产生降温负荷；低于阈值时气温项不产生修正' },
+    { g:'降温响应', k:'sT', hint:'气温每高 1 ℃，负荷涨百分之几', tier:2, nm:'降温响应斜率', sym:'s<sub>T</sub>', t:'num', def:D.sT,
+      u:'%/℃', step:0.01, rng:'0.5 — 2.0',
+      src:'同上，t 统计量 ' + CAL.temp.tstat + '，95% 置信区间 '
+        + CAL.temp.lo.toFixed(3) + ' ~ ' + CAL.temp.hi.toFixed(3) + ' %/℃',
+      note:'结果的置信带由该系数的回归标准误传播得到' },
+
+    { g:'电价与碳价', k:'sP', hint:'电价每涨 1 元/kWh，负荷降百分之几', tier:2, nm:'电价灵敏度', sym:'s<sub>P</sub>', t:'num', def:D.sP,
+      u:'%/(元/kWh)', step:0.1, rng:'-10 — 0', src:'电价上升时负荷下降，取负号' },
+    { g:'电价与碳价', k:'ampP', hint:'尖峰与低谷电价相对日均的偏离幅度', tier:2, nm:'峰谷电价差', sym:'A<sub>P</sub>', t:'num', def:D.ampP,
+      u:'元/kWh', step:0.05, rng:'0 — 2', src:'尖峰与低谷相对日均电价的偏离；时段划分取自现行分时电价文件' },
+    { g:'电价与碳价', k:'sC', hint:'碳价每变 1%，负荷变百分之几', tier:2, nm:'碳价灵敏度', sym:'s<sub>C</sub>', t:'num', def:D.sC,
+      u:'%/%', step:0.01, rng:'-1 — 0',
+      src:'先验取值——碳价日度序列不在本平台数据范围内，按行业典型值取，可在本页改',
+      note:'该项不进入置信带：置信带只反映实测标定系数的不确定性' },
+    { g:'电价与碳价', k:'ampC', hint:'碳价一天之内的变化幅度', tier:2, nm:'碳价日变动率', sym:'A<sub>C</sub>', t:'num', def:D.ampC,
+      u:'%', step:0.1, rng:'0 — 10', src:'碳排放权价格的日变化率，经工业用户生产计划间接传导' }
+  ];
+  function buildOpt(V) {
+    return { region:V.region, scen:V.scen, peak:+V.peak, t0:+V.t0, sT:+V.sT,
+             sP:+V.sP, ampP:+V.ampP, sC:+V.sC, ampC:+V.ampC };
+  }
+
+  /* 测算范围一换，这一地市自己的标定斜率与规模量才是对的，跟着一起换。
+     换完仍可逐项手改；再换范围会再按新范围取值。 */
+  function linked(k, v) {
+    if (k !== 'region') return null;
+    var c = W.calOf(v);
+    return { sT: +c.s.toFixed(3), peak: W.peakOfRegion(v, D.peak) };
+  }
+
+  /* ══ 预置台账 ═════════════════════════════════════════════ */
+  function withOv(ov) {
+    var p = {}; PARAMS.forEach(function (q) { p[q.k] = q.def; });
+    Object.keys(ov || {}).forEach(function (k) { p[k] = ov[k]; });
+    return p;
+  }
+  var SCNM = {}; W.SCEN.forEach(function (s) { SCNM[s.k] = s.n; });
+  var SEED = { groups:[{name:'典型日型'},{name:'对照与验证'}], cases:[] };
+  W.SCEN.forEach(function (s, i) {
+    SEED.cases.push({ name:s.n + ' · 实测标定值', grp:'典型日型', scene:s.n, pub:1, n_plan:F.length,
+                      note:'', params:withOv({ scen:s.k }) });
+  });
+  SEED.cases.push(
+    { name:'降温斜率取 95%CI 下界', grp:'对照与验证', scene:'高温日', pub:0, n_plan:F.length,
+      params:withOv({ scen:'hot', sT:CAL.temp.lo }) },
+    { name:'降温斜率取 95%CI 上界', grp:'对照与验证', scene:'高温日', pub:0, n_plan:F.length,
+      params:withOv({ scen:'hot', sT:CAL.temp.hi }) },
+    { name:'峰谷价差拉大到 1.20', grp:'对照与验证', scene:'高温日', pub:0, n_plan:F.length,
+      params:withOv({ scen:'hot', ampP:1.20 }) },
+    { name:'碳价项置零', grp:'对照与验证', scene:'高温日', pub:0, n_plan:F.length,
+      note:'看碳价项到底贡献多少', params:withOv({ scen:'hot', sC:0 }) });
+
+  /* ══ 执行 ═════════════════════════════════════════════════ */
+  var STEPS = [
+    { n:'载入标定', d:'省内 ' + CAL.sample.days + ' 天回归结果' },
+    { n:'分量合成', d:'气温 / 日历 / 电价 / 碳价 四项逐时' },
+    { n:'权重导出', d:'贡献权重由分量占比导出' },
+    { n:'曲线修正', d:'修正率作用于基线预测曲线' },
+    { n:'置信带与敏感度', d:'系数 95%CI 传播 + 各输入 ±10%' }
+  ];
+  function run(o, rc) {
+    var r = W.solve(o);
+    CUR = r;
+    var sc = r.scen, s = r.stat;
+    rc.log('场景 ' + sc.n + '　' + sc.note);
+    rc.log('标定样本 ' + CAL.sample.from + ' — ' + CAL.sample.to + '，共 ' + CAL.sample.days
+      + ' 天，口径 ' + CAL.sample.caliber + '，R² = ' + CAL.r2);
+    return new Promise(function (resolve) {
+      var seq = [
+        function () {
+          rc.log('步骤 1　载入标定', 'hi');
+          rc.log('　　降温响应 阈值 ' + f(CUR.opt.t0, 1) + ' ℃　斜率 ' + f(CUR.opt.sT, 3)
+            + ' %/℃（t = ' + CAL.temp.tstat + '，95%CI ' + f(CAL.temp.lo, 3) + ' ~ '
+            + f(CAL.temp.hi, 3) + '）');
+          rc.log('　　日历档位 非工作日 ' + f(CAL.cal.nonwork, 2) + ' %　春节窗口 '
+            + f(CAL.cal.spring, 2) + ' %（±' + CAL.cal.springWin + ' 天）');
+          rc.log('　　低温段回归系数 ' + f(CAL.heat.s, 3) + ' %/℃，方向与供暖负荷相反，'
+            + '判定为春节作息残留，未纳入模型');
+        },
+        function () {
+          rc.log('步骤 2　分量合成', 'hi');
+          rc.log('　　超阈时数 ' + s.hoursAbove + ' h　日内最大超阈 ' + f(s.dTmax, 1) + ' ℃');
+          rc.log('　　最大修正时刻 ' + r.hours[s.maxAt] + '　该时刻修正率 ' + sg(s.maxRate, 3) + ' %');
+        },
+        function () {
+          rc.log('步骤 3　权重导出', 'hi');
+          var sh = r.share;
+          rc.log('　　气温 ' + f(sh.temp, 1) + '%　日历 ' + f(sh.cal, 1) + '%　电价 '
+            + f(sh.price, 1) + '%　碳价 ' + f(sh.carb, 1) + '%');
+          rc.log('　　四项按物理量直接相加，未另乘权重系数——量纲相同，均为负荷变化率');
+        },
+        function () {
+          rc.log('步骤 4　曲线修正', 'hi');
+          rc.log('　　基线日峰荷 ' + f(s.pkBase, 1) + ' → 修正后 ' + f(s.pkCorr, 1)
+            + ' 万千瓦　日峰荷修正 ' + sg(s.pkPct, 2) + ' %');
+          rc.log('　　全日电量修正 ' + sg(s.ePct, 2) + ' %');
+        },
+        function () {
+          rc.log('步骤 5　置信带与敏感度', 'hi');
+          rc.log('　　日峰荷修正 95% 置信区间 ' + sg(s.pkLo, 2) + ' ~ ' + sg(s.pkHi, 2) + ' %');
+          var top = r.sens.slice().sort(function (a, b) {
+            return Math.abs(b.dPk) - Math.abs(a.dPk); })[0];
+          if (top) rc.log('　　对日峰荷修正最敏感的输入：' + top.n + '　±10% 引起 '
+            + f(Math.abs(top.dPk), 3) + ' 个百分点变化');
+          rc.log('　　样本外核验 ' + CAL.oos.from + ' — ' + CAL.oos.to + '（' + CAL.oos.days
+            + ' 天）：不修正 MAPE ' + f(CAL.oos.without, 2) + ' % → 修正后 '
+            + f(CAL.oos.with_, 2) + ' %，下降 ' + f(CAL.oos.drop, 1) + ' %', 'ok');
+          rc.meta({ resid:sg(s.pkLo, 2) + ' ~ ' + sg(s.pkHi, 2) + ' %' });
+        }
+      ];
+      var i = 0;
+      (function tick() {
+        if (rc.aborted()) { resolve(null); return; }
+        seq[i](); rc.step(i + 1); i++;
+        if (i < seq.length) { setTimeout(tick, 120); return; }
+        resolve(r);
+      })();
+    });
+  }
+
+  /* ══ 主视图：容器由视图给出，内容仍由原有 render* 函数填 ══════
+     这些函数是直接往固定 id 里写的（含 echarts 初始化），
+     所以视图只负责摆出容器，afterViews 里再调用它们。         */
+  function vCurve() {
+    return K.sec('图 1　修正前后的日负荷曲线（含 95% 置信带）',
+             '<div id="chL" style="height:300px"></div>')
+         + K.sec('图 2　四项分量的逐时分解',
+             '<div id="chD" style="height:270px"></div><div class="lnote" id="dNote"></div>');
+  }
+  function vDetail() {
+    return K.sec('解算读数', '<div id="statBox"></div><div class="lnote" id="sNote"></div>')
+         + K.sec('图 3　各因子的贡献权重',
+             '<div id="chW" style="height:262px"></div><div class="lnote" id="wNote"></div>');
+  }
+  function vCalib() { return '<div id="calBox"></div>'; }
+  function vSens()  { return '<div id="sensBox"></div>'; }
+  function vDoc()   { return '<div id="docBox"></div>'; }
+  function vUse()   { return '<div id="useBox"></div>'; }
+
+  function afterViews(c, vw) {
+    var r = c.CUR; if (!r) return;
+    var Cc = EXT.C;
+    if (document.getElementById('statBox')) { renderStat(r, Cc); renderWeight(r, Cc); }
+    if (document.getElementById('chL')) { renderLoad(r, Cc); renderDecomp(r, Cc); }
+    if (document.getElementById('calBox')) renderCal(r, Cc);
+    if (document.getElementById('sensBox')) renderSens(r, Cc);
+    if (document.getElementById('docBox')) renderDoc(r);
+    if (document.getElementById('useBox')) renderUse(r);
+    ecW = ecOn('chW', ecW); ecD = ecOn('chD', ecD); ecL = ecOn('chL', ecL);
+    [ecW, ecD, ecL].forEach(function (e) { if (e) e.resize(); });
+  }
+
+  /* ══ 读数 / 状态 / 导出 ═══════════════════════════════════ */
+  function readouts(c) {
+    var r = c.CUR; if (!r) return [];
+    var s = r.stat, sh = r.share, Cc = EXT.C;
+    return [
+      { sep:'修正结果' },
+      { k:'日峰荷修正量', v:sg(s.pkPct, 2), u:'%', c:s.pkPct >= 0 ? Cc.amber : Cc.mint,
+        d:'95% 置信区间 ' + sg(s.pkLo, 2) + ' ~ ' + sg(s.pkHi, 2) + ' %' },
+      { k:'全日电量修正', v:sg(s.ePct, 2), u:'%', c:Cc.cyan, d:'修正后与修正前的全日电量之比' },
+      { k:'最大修正时刻', v:r.hours[s.maxAt], u:'', c:Cc.violet,
+        d:'该时刻修正率 ' + sg(s.maxRate, 3) + ' %' },
+      { k:'超阈时数', v:String(s.hoursAbove), u:'h', c:Cc.teal,
+        d:s.hoursAbove > 0 ? ('日内最大超阈 ' + f(s.dTmax, 1) + ' ℃') : '全日气温未超过降温响应阈值' },
+      { sep:'因子贡献权重' },
+      { k:'气温', v:f(sh.temp, 1), u:'%', c:Cc.amber },
+      { k:'日历', v:f(sh.cal, 1), u:'%', c:Cc.violet },
+      { k:'电价', v:f(sh.price, 1), u:'%', c:Cc.cyan },
+      { k:'碳价', v:f(sh.carb, 1), u:'%', c:Cc.teal,
+        d:'该项灵敏度为先验取值，不进入置信带' },
+      { sep:'标定与核验' },
+      { k:'回归 R²', v:f(CAL.r2, 4), u:'', c:Cc.mint,
+        d:CAL.sample.days + ' 天样本，口径 ' + CAL.sample.caliber },
+      { k:'样本外 MAPE', v:f(CAL.oos.with_, 2), u:'%', c:Cc.mint,
+        d:'不修正 ' + f(CAL.oos.without, 2) + ' %，下降 ' + f(CAL.oos.drop, 1) + ' %' }
+    ];
+  }
+  function statusOf(c) {
+    if (!c.CUR) return [];
+    var s = c.CUR.stat;
+    return [{ k:'场景', v:c.CUR.scen.n },
+            { k:'日峰荷修正', v:sg(s.pkPct, 2) + ' %' },
+            { k:'超阈时数', v:s.hoursAbove + ' h' },
+            { k:'R²', v:f(CAL.r2, 4) }];
+  }
+  function summaryOf(c) {
+    if (!c.CUR) return {};
+    var s = c.CUR.stat, sh = c.CUR.share;
+    return { 场景:c.CUR.scen.n, 日峰荷修正:+s.pkPct.toFixed(2), 全日电量修正:+s.ePct.toFixed(2),
+             置信下界:+s.pkLo.toFixed(2), 置信上界:+s.pkHi.toFixed(2),
+             气温权重:+sh.temp.toFixed(1), 日历权重:+sh.cal.toFixed(1),
+             电价权重:+sh.price.toFixed(1), 碳价权重:+sh.carb.toFixed(1) };
+  }
+  function csvOf(c) {
+    var r = c.CUR; if (!r) return null;
+    var rows = [['时刻','气温(℃)','超阈(℃)','气温分量(%)','日历分量(%)','电价分量(%)',
+                 '碳价分量(%)','合计修正率(%)','基线(万千瓦)','修正后(万千瓦)']];
+    for (var i = 0; i < 24; i++) {
+      rows.push([r.hours[i], f(r.C.tK[i],1), f(r.C.dT[i],1),
+                 f(r.C.cT[i],3), f(r.C.cL[i],3), f(r.C.cP[i],3), f(r.C.cC[i],3),
+                 f(r.C.tot[i],3), f(r.K.base[i],1), f(r.K.corr[i],1)]);
+    }
+    rows.push([]);
+    rows.push(['因子贡献权重(%)','气温',f(r.share.temp,2),'日历',f(r.share.cal,2),
+               '电价',f(r.share.price,2),'碳价',f(r.share.carb,2)]);
+    rows.push(['日峰荷修正(%)', f(r.stat.pkPct,3), '95%CI下界', f(r.stat.pkLo,3),
+               '上界', f(r.stat.pkHi,3)]);
+    return rows;
+  }
+
+  /* ══ 预置场景 ══════════════════════════════════════════════════
+     只改日型、峰谷电价差与碳价日变动率这三项情景量。
+     降温响应阈值与斜率是省内逐日回归标定出来的系数，电价与碳价
+     灵敏度是先验取值，都不随场景变化，场景不碰。
+     基线日峰荷是每次自己填的。                                  */
+  var SCENES = [
+    { k:'hot', nm:'迎峰度夏高温日',
+      desc:'夏季连续高温、空调负荷集中上冲时选。给出修正后的日负荷曲线，用于校核错峰资源配置与晚峰保供安排。',
+      set:{ scen:'hot', ampP:0.85, ampC:2.4 } },
+    { k:'cold', nm:'寒潮低温日',
+      desc:'寒潮突袭、采暖与民生负荷抬升时选。日均气温低于降温阈值，气温项不再产生修正，日水平由日历项决定。',
+      set:{ scen:'cold', ampP:0.85, ampC:2.4 } },
+    { k:'hol', nm:'节假日低谷',
+      desc:'法定节假日工商业停产时选。用于判断低谷深度与代理购电偏差风险，便于提前与客户沟通。',
+      set:{ scen:'hol', ampP:0.60, ampC:1.5 } },
+    { k:'spr', nm:'春节',
+      desc:'春节前后返乡与复工节奏错位、曲线形态特殊时选。用于研判除夕低谷与返程爬坡。',
+      set:{ scen:'spr', ampP:0.60, ampC:1.5 } },
+    { k:'carbon', nm:'碳价大幅波动日',
+      desc:'碳市场波动明显、高耗能客户用电行为易受影响时选。把碳价日变动率抬到区间上沿，观察碳价项能造成多大偏移。',
+      set:{ scen:'norm', ampP:0.85, ampC:8.0 } }
+  ];
+
+  /* 分地市标定对照：把各地市的斜率、置信区间、解释力与样本量摆在一起。
+     不摆出来，"按地市算"在页面上就只表现为一个系数变了，没有依据可看。 */
+  function vCity(c) {
+    var cur = c.OPT.region || '全省';
+    var rows = [['全省', CAL.temp.s, CAL.temp.lo, CAL.temp.hi, CAL.r2, CAL.sample.days, 1.000]];
+    W.CITIES.forEach(function (n) {
+      var x = W.CITY_CAL[n];
+      rows.push([n, x.s, x.lo, x.hi, x.r2, null, x.share]);
+    });
+    var h = '<table class="ltb"><thead><tr><th class="l">范围</th><th>降温响应斜率<br>%/℃</th>'
+      + '<th>95% 置信区间</th><th>解释力 R²</th><th>日峰荷占比</th>'
+      + '<th class="l">说明</th></tr></thead><tbody>';
+    rows.forEach(function (r) {
+      var nm = r[0], s = r[1], lo = r[2], hi = r[3], r2 = r[4], sh = r[6];
+      var sel = (nm === cur);
+      var note = '';
+      if (s == null) note = '无气象观测序列，按全省标定值参与';
+      else if (nm !== '全省' && r2 < 0.25) note = '解释力偏低，该地市斜率仅作参考';
+      else if (nm !== '全省') {
+        var d = (s / CAL.temp.s - 1) * 100;
+        note = (d >= 0 ? '高于' : '低于') + '全省 ' + Math.abs(d).toFixed(0) + '%';
+      } else note = '阈值 ' + CAL.temp.t0 + ' ℃ 由全省样本回归确定，各地市统一沿用';
+      h += '<tr' + (sel ? ' class="hl"' : '') + '><td class="l">' + (sel ? '<b>' + nm + '</b>' : nm)
+        + '</td><td>' + (s == null ? '—' : c.f(s, 3)) + '</td>'
+        + '<td>' + (lo == null ? '—' : c.f(lo, 3) + ' ~ ' + c.f(hi, 3)) + '</td>'
+        + '<td>' + (r2 == null ? '—' : c.f(r2, 3)) + '</td>'
+        + '<td>' + (sh === 1 ? '100.0%' : c.f(sh * 100, 1) + '%') + '</td>'
+        + '<td class="l src">' + note + '</td></tr>';
+    });
+    h += '</tbody></table>';
+    return c.blk('各范围的降温响应标定值', h
+      + c.note('样本区间 ' + CAL.sample.from + ' 至 ' + CAL.sample.to
+        + '，口径为' + CAL.sample.caliber + '，仅取工作日样本并含年度增长项；'
+        + '阈值各范围统一取 ' + CAL.temp.t0 + ' ℃，阈值统一各地市斜率之间才可比。'
+        + '日峰荷占比用于把全省基线峰荷折算到地市。'));
+  }
+
+  /* ══ 装载 ═════════════════════════════════════════════════ */
+  LABTOOL.mount({
+    algo:'weight',
+    title:'多因子修正权重解算',
+    sub:'某一天的负荷曲线会是什么样？在基线曲线上算出气温、日历、电价、碳价各带来多少变化，'
+      + '合成一条预测曲线，并说明这四项各占多大比重。',
+    solver:'分段线性回归标定 + 分量叠加 + 置信带传播',
+    anchor:CAL.sample.from + ' — ' + CAL.sample.to + ' · ' + CAL.sample.days + ' 天',
+    residLabel:'日峰荷修正 95%CI',
+    seed:SEED,
+    sceneLabel:'日型',
+    scenes:W.SCEN.map(function (s) { return s.n; }),
+    PARAMS:PARAMS,
+    buildOpt:buildOpt,
+    linked:linked,
+    sceneOf:function (V) { return SCNM[V.scen] || ''; },
+    SCENES:SCENES,
+    sceneWord:'测算预设',
+    paramForm:true,
+    planCount:function () { return F.length; },
+    STEPS:STEPS,
+    run:run,
+    dims:[{ k:'all', nm:'全部结果' }],
+    views:[
+      { id:'v1', nm:'结果曲线', render:vCurve },
+      { id:'v7', nm:'分地市标定', render:vCity },
+      { id:'v2', nm:'结果明细', render:vDetail },
+      { id:'v3', nm:'数据核对', render:vCalib },
+      { id:'v4', nm:'校验',     render:vSens },
+      { id:'v5', nm:'算法说明',     render:vDoc },
+      { id:'v6', nm:'应用说明',     render:vUse }
+    ],
+    afterViews:afterViews,
+    onResize:function () { [ecW, ecD, ecL].forEach(function (e) { if (e) e.resize(); }); },
+    readouts:readouts,
+    statusOf:statusOf,
+    summaryOf:summaryOf,
+    csvOf:csvOf
+  });
+});
+</script>
+</body>
+</html>

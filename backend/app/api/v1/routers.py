@@ -4,11 +4,13 @@ from fastapi import APIRouter
 
 from app.modules.ai.chat.controller import ChatRouter
 from app.modules.common.file.controller import FileRouter
+from app.modules.ops.dbconsole.controller import DbConsoleRouter
 from app.modules.generator.gencode.controller import GenRouter
 from app.modules.monitor.cache.controller import CacheRouter
 from app.modules.monitor.health.controller import HealthRouter
 from app.modules.monitor.online.controller import OnlineRouter
 from app.modules.monitor.server.controller import ServerRouter
+from app.modules.ops.ssh.controller import SshRouter
 from app.modules.system.auth.controller import AuthRouter
 from app.modules.system.dept.controller import DeptRouter
 from app.modules.system.dict.controller import DictRouter
@@ -23,7 +25,13 @@ from app.modules.system.user.controller import UserRouter
 from app.modules.system.versions.controller import VersionRouter
 from app.modules.task.cronjob.job.controller import CronJobRouter
 from app.modules.task.cronjob.node.controller import CronJobNodeRouter
-from app.modules.task.orchestration.controller import OrchestrationRouter
+from app.modules.task.storage.browse.controller import StorageBrowseRouter
+from app.modules.task.storage.node.controller import StorageNodeRouter
+from app.modules.task.storage.transfer.controller import StorageTransferRouter
+from app.modules.task.storage.workflow.controller import StorageWorkflowRouter
+from app.modules.wxmp.content.controller import ContentRouter
+from app.modules.wxmp.material.controller import MaterialRouter
+from app.modules.wxmp.wechat.controller import WechatRouter
 
 # 域前缀 → 该域 controller 清单（唯一路由事实来源）
 DOMAIN_CONTROLLERS: dict[str, list[APIRouter]] = {
@@ -50,11 +58,16 @@ DOMAIN_CONTROLLERS: dict[str, list[APIRouter]] = {
     "/task": [
         CronJobRouter,
         CronJobNodeRouter,
-        OrchestrationRouter,
+        StorageBrowseRouter,
+        StorageNodeRouter,
+        StorageTransferRouter,
+        StorageWorkflowRouter,
     ],
     "/ai": [ChatRouter],
     "/generator": [GenRouter],
     "/common": [FileRouter],
+    "/ops": [SshRouter, DbConsoleRouter],
+    "/wxmp": [MaterialRouter, ContentRouter, WechatRouter],
 }
 
 api_v1 = APIRouter()

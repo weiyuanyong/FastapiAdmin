@@ -3,9 +3,13 @@ import type { SwiperItem } from '@wot-ui/ui/components/wd-swiper/types'
 import type { DashboardStats, LoginTrendItem } from '@/api/module_monitor/dashboard'
 import type { NoticeItem } from '@/api/module_system/notice'
 import { onPullDownRefresh, onReady } from '@dcloudio/uni-app'
+import { LineChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import * as echarts from 'echarts/core'
+import { LegacyGridContainLabel } from 'echarts/features'
+import { CanvasRenderer } from 'echarts/renderers'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { formatMessage } from '@/locales/format'
 import { DashboardAPI } from '@/api/module_monitor/dashboard'
 import { NoticeAPI } from '@/api/module_system/notice'
 import { TicketAPI } from '@/api/module_system/ticket'
@@ -19,7 +23,7 @@ const { t, locale } = useI18n()
 const userStore = useUserStore()
 const themeStore = useThemeStore()
 
-/** 主题主色（primary6）→ rgba，供通知栏背景使用 */
+/** 主题主色（primary6）→ rgba，供 echarts 面积渐变使用（echarts 无法直接消费 CSS 变量） */
 function hexToRgba(hex: string, alpha: number): string {
   const r = Number.parseInt(hex.slice(1, 3), 16)
   const g = Number.parseInt(hex.slice(3, 5), 16)
@@ -28,10 +32,18 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 useShare(() => ({
-  title: formatMessage(t, 'index.shareTitle', { greeting: t(`index.${getGreeting()}`), name: userStore.userInfo?.name || t('common.admin') }),
+  title: t('index.shareTitle', { greeting: t(`index.${getGreeting()}`), name: userStore.userInfo?.name || t('common.admin') }),
   path: '/pages/index/index',
 }))
 
+echarts.use([
+  GridComponent,
+  LegendComponent,
+  TooltipComponent,
+  LegacyGridContainLabel,
+  LineChart,
+  CanvasRenderer,
+])
 
 definePage({
   name: 'home',
@@ -52,8 +64,6 @@ function getRouter() {
 }
 
 const loading = ref(false)
-const statsError = ref(false)
-const bannerPaused = ref(false)
 const dashboardStats = ref<DashboardStats | null>(null)
 const pendingTickets = ref(0)
 const recentNotices = ref<NoticeItem[]>([])
@@ -62,27 +72,26 @@ const recentNotices = ref<NoticeItem[]>([])
 const latestNotice = computed(() => recentNotices.value[0]?.notice_title || t('index.welcomeDefault'))
 
 /** 通知栏背景/文字跟随主题色（CSS 变量无法直接取主色透明值，用 JS 计算） */
-const noticeBarColors = computed(() => {
+const noticeBarStyle = computed(() => {
   const shades = themeStore.currentThemeColor.primaryShades
   const main = themeStore.isDark ? shades.primary5 : shades.primary6
   return {
-    color: main,
-    background: hexToRgba(main, themeStore.isDark ? 0.16 : 0.1),
+    '--wot-notice-bar-info-bg': hexToRgba(main, themeStore.isDark ? 0.16 : 0.1),
+    '--wot-notice-bar-info-color': main,
   }
 })
 
 /** 页面滚动距离（供 wd-backtop 判断显示） */
 const scrollTop = ref(0)
-
 onPageScroll((e) => {
   scrollTop.value = e.scrollTop
 })
 
 const NAV_LIST = [
-  { icon: 'notification', titleKey: 'common.nav.notices', name: 'work-notices', color: 'var(--fa-icon-blue)', soft: 'fa-soft' },
-  { icon: 'message', titleKey: 'common.nav.tickets', name: 'work-tickets', color: 'var(--fa-icon-violet)', soft: 'fa-soft-violet' },
-  { icon: 'interaction', titleKey: 'common.nav.aiChat', name: 'work-chat', color: 'var(--fa-icon-blue)', soft: 'fa-soft' },
-  { icon: 'robot', titleKey: 'common.nav.aiModels', name: 'work-ai-models', color: 'var(--fa-icon-violet)', soft: 'fa-soft-violet' },
+  { icon: 'notification', titleKey: 'common.nav.notices', name: 'work-notices', color: 'var(--fa-brand-blue)', soft: 'wot-bg-primary-1' },
+  { icon: 'message', titleKey: 'common.nav.tickets', name: 'work-tickets', color: 'var(--fa-brand-violet)', soft: 'wot-bg-purple-1' },
+  { icon: 'interaction', titleKey: 'common.nav.aiChat', name: 'work-chat', color: 'var(--fa-brand-blue)', soft: 'wot-bg-primary-1' },
+  { icon: 'robot', titleKey: 'common.nav.aiModels', name: 'work-ai-models', color: 'var(--fa-brand-violet)', soft: 'wot-bg-purple-1' },
 ]
 
 /** 轮播 Banner 条目 */
@@ -116,7 +125,7 @@ const banners = computed<BannerItem[]>(() => [
     key: 'ticket',
     tag: t('index.todo'),
     cls: pendingTickets.value > 0 ? 'banner-slide--ticket' : 'banner-slide--ticket-empty',
-    title: pendingTickets.value > 0 ? formatMessage(t, 'index.pendingCount', { count: pendingTickets.value }) : t('index.allDone'),
+    title: pendingTickets.value > 0 ? t('index.pendingCount', { count: pendingTickets.value }) : t('index.allDone'),
     subtitle: pendingTickets.value > 0 ? t('index.todoSubtitle') : t('index.doneSubtitle'),
     desc: t('index.ticketDesc'),
     cta: pendingTickets.value > 0 ? t('index.goHandle') : t('index.viewTickets'),
@@ -128,7 +137,7 @@ const banners = computed<BannerItem[]>(() => [
     cls: 'banner-slide--stats',
     title: t('index.dataTitle'),
     subtitle: t('index.dataSubtitle'),
-    desc: formatMessage(t, 'index.dataDesc', {
+    desc: t('index.dataDesc', {
       total: dashboardStats.value?.total_users ?? '-',
       online: dashboardStats.value?.online_users ?? '-',
       today: dashboardStats.value?.today_login_count ?? '-',
@@ -149,21 +158,98 @@ function navigateTo(name: string) {
 /** 近7天登录趋势（后端 monitor/online/stats 返回，含今日） */
 const loginTrend = ref<LoginTrendItem[]>([])
 
-/** 三条趋势分别按各自最大值归一化，避免登录量级过大把访客/新增压成一条线 */
-const trendSeries = computed(() => [
-  { key: 'login', label: t('index.loginCount'), values: loginTrend.value.map(i => i.logins) },
-  { key: 'visitor', label: t('index.visitor'), values: loginTrend.value.map(i => i.unique_users) },
-  { key: 'new', label: t('index.newUser'), values: loginTrend.value.map(i => i.new_users) },
-])
-
-function seriesHeight(values: number[], value: number) {
-  const max = Math.max(1, ...values)
-  return `${Math.max(6, Math.round((value / max) * 100))}%`
-}
-
-function seriesTotal(values: number[]) {
-  return values.reduce((sum, v) => sum + v, 0)
-}
+/** 登录趋势折线图（真实数据：登录次数 / 独立访客 / 新增用户） */
+const loginTrendOption = computed(() => {
+  const days = loginTrend.value.length > 0
+    ? loginTrend.value.map(i => i.day.slice(5)) // 仅显示 MM-DD
+    : []
+  const logins = loginTrend.value.map(i => i.logins)
+  const uniques = loginTrend.value.map(i => i.unique_users)
+  const news = loginTrend.value.map(i => i.new_users)
+  /** 主题主色（跟随主题色切换），图表品牌感与全局换肤一致 */
+  const primaryColor = themeStore.currentThemeColor.primaryShades.primary6
+  /** 暗色模式下图表文字/网格线换亮色，保证深色卡片上可读 */
+  const isDark = themeStore.isDark
+  const axisTextColor = isDark ? '#8A94A6' : '#999'
+  const legendTextColor = isDark ? '#B0B8C4' : '#909399'
+  const splitLineColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(128, 128, 128, 0.12)'
+  return {
+    tooltip: {
+      trigger: 'axis',
+      textStyle: { fontSize: 12 },
+    },
+    legend: {
+      top: 0,
+      right: 0,
+      itemWidth: 10,
+      itemHeight: 10,
+      itemGap: 8,
+      textStyle: { fontSize: 10, color: legendTextColor },
+      data: [t('index.loginCount'), t('index.visitor'), t('index.newUser')],
+    },
+    grid: { left: 8, right: 8, top: 34, bottom: 0, containLabel: true },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: days,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { fontSize: 10, color: axisTextColor },
+    },
+    yAxis: {
+      type: 'value',
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { fontSize: 10, color: axisTextColor },
+      splitLine: { lineStyle: { color: splitLineColor, type: 'dashed' } },
+    },
+    series: [
+      {
+        name: t('index.loginCount'),
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 5,
+        data: logins,
+        lineStyle: { width: 3, color: primaryColor },
+        itemStyle: { color: primaryColor },
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: hexToRgba(primaryColor, 0.28) },
+              { offset: 1, color: hexToRgba(primaryColor, 0.02) },
+            ],
+          },
+        },
+      },
+      {
+        name: t('index.visitor'),
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 5,
+        data: uniques,
+        lineStyle: { width: 2.5, color: '#10B981' },
+        itemStyle: { color: '#10B981' },
+      },
+      {
+        name: t('index.newUser'),
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 5,
+        data: news,
+        lineStyle: { width: 2.5, color: '#F59E0B' },
+        itemStyle: { color: '#F59E0B' },
+      },
+    ],
+  }
+})
 
 /** 滚动定位到系统监控区块（dashboard 合并后无独立页面，Banner 点击改为页内定位） */
 function scrollToMonitor() {
@@ -187,7 +273,6 @@ async function loadData() {
       DashboardAPI.getStats(),
       TicketAPI.getPage({ page_no: 1, page_size: 1, status: '0' }),
     ])
-    statsError.value = statsRes.status === 'rejected'
     if (statsRes.status === 'fulfilled') {
       dashboardStats.value = statsRes.value
       loginTrend.value = statsRes.value.login_trend || []
@@ -213,9 +298,8 @@ onReady(() => {
   Promise.all([loadData(), loadNotices()])
 })
 
-onPullDownRefresh(async () => {
-  await Promise.all([loadData(), loadNotices()])
-  uni.stopPullDownRefresh()
+onPullDownRefresh(() => {
+  Promise.all([loadData(), loadNotices()])
 })
 
 useTabbarActive('pages/index/index', 'index')
@@ -251,39 +335,35 @@ function getGreeting() {
 </script>
 
 <template>
-  <view class="tabbar-wraper pt-3">
+  <view class="tabbar-wraper">
     <!-- 顶部通知栏：接入最新一条公告（无公告自动隐藏），点击进入公告列表 -->
-    <view class="mx-4">
-      <wd-notice-bar
-        :text="latestNotice"
-        closable
-        type="info"
-        prefix="notification"
-        custom-class="home-notice"
-        custom-style="margin-bottom: 24px; border-radius: 12px;"
-        :color="noticeBarColors.color"
-        :background-color="noticeBarColors.background"
-        @click="navigateTo('work-notices')"
-      />
-    </view>
+    <wd-notice-bar
+      :text="latestNotice"
+      closable
+      type="info"
+      prefix="notification"
+      custom-class="home-notice"
+      class="mb-4"
+      :style="noticeBarStyle"
+      @click="navigateTo('work-notices')"
+    />
 
     <!-- 轮播 Banner -->
-    <view class="mx-4 mb-6">
+    <view class="mx-4 mb-4">
       <wd-swiper
         :list="banners"
         height="120"
-        radius="16"
+        radius="14"
         :interval="4500"
-        :autoplay="!bannerPaused"
+        :autoplay="true"
         :loop="true"
         adjust-height="none"
       >
         <template #default="{ index }">
-          <view class="banner-slide" :class="banners[index].cls" aria-role="button" :aria-label="banners[index].title" @click="banners[index].onClick">
-            <view class="banner-slide__scrim" />
+          <view class="banner-slide" :class="banners[index].cls" @click="banners[index].onClick">
             <view class="banner-slide__body">
               <view class="banner-slide__tag">
-                <wd-tag size="small" round bg-color="rgba(15, 23, 42, 0.38)" color="#FFFFFF">
+                <wd-tag size="small" round bg-color="rgba(255, 255, 255, 0.22)" color="#FFFFFF">
                   {{ banners[index].tag }}
                 </wd-tag>
               </view>
@@ -316,20 +396,12 @@ function getGreeting() {
               :class="{ 'is-active': i === current + 1 }"
             />
           </view>
-          <view
-            class="banner-pause"
-            aria-role="button"
-            :aria-label="bannerPaused ? t('index.playBanner') : t('index.pauseBanner')"
-            @click.stop="bannerPaused = !bannerPaused"
-          >
-            <wd-icon :name="bannerPaused ? 'play' : 'pause'" size="14px" color="#FFFFFF" />
-          </view>
         </template>
       </wd-swiper>
     </view>
 
     <!-- 快捷入口 -->
-    <view class="wot-bg-filled-oppo mx-4 mb-6 rounded-4 p-3">
+    <view class="wot-bg-filled-oppo mx-4 mb-4 rounded-3 p-2">
       <wd-grid :column="4" :border="false" clickable>
         <wd-grid-item
           v-for="item in NAV_LIST"
@@ -343,7 +415,7 @@ function getGreeting() {
             >
               <wd-icon :name="item.icon" size="20px" :color="item.color" />
             </view>
-            <view class="wot-text-text-secondary mt-1 w-full text-center text-3">
+            <view class="wot-text-text-secondary mt-1 w-full text-center text-2.5">
               {{ t(item.titleKey) }}
             </view>
           </view>
@@ -352,74 +424,61 @@ function getGreeting() {
     </view>
 
     <!-- 运营概览 -->
-    <view class="section-head">
-      <view class="section-head__bar" />
-      <text class="section-head__title">{{ t('index.opsOverview') }}</text>
-    </view>
-    <view v-if="statsError" class="home-error mx-4 mb-6">
-      <text class="home-error__text">
-        {{ t('index.loadFailed') }}
-      </text>
-      <view
-        class="home-error__action tap-target"
-        aria-role="button"
-        :aria-label="t('common.retry')"
-        @click="loadData"
-      >
-        {{ t('common.retry') }}
-      </view>
+    <view class="mb-2 mt-4 flex items-center gap-2 px-3">
+      <view class="wot-bg-primary-6 h-3.5 w-1 rounded-full" />
+      <wd-text class="wot-text-text-main text-3.5" :text="t('index.opsOverview')" bold />
     </view>
     <SkeletonPage v-if="loading && !dashboardStats" :rows="3" />
-    <view v-else-if="dashboardStats" class="mx-4">
+    <view v-else class="mx-4">
       <wd-row :gutter="12">
         <wd-col :span="8">
           <view class="stat-card wot-bg-filled-oppo">
-            <view class="stat-card__icon fa-soft">
-              <wd-icon name="user-group" size="20px" color="var(--wot-primary-6)" />
+            <view class="stat-card__icon wot-bg-primary-6">
+              <wd-icon name="user-group" size="18px" color="#FFFFFF" />
             </view>
-            <text v-if="dashboardStats?.total_users != null" class="stat-count wot-text-primary-6">{{ dashboardStats.total_users }}</text>
+            <wd-count-to v-if="dashboardStats?.total_users != null" :end-val="dashboardStats.total_users" type="primary" custom-class="stat-count" />
             <view v-else class="wot-text-text-main text-5 font-bold">
               -
             </view>
             <view class="wot-text-text-secondary mt-1 text-3">
               {{ t('index.registered') }}
             </view>
-            <view class="wot-text-text-auxiliary mt-0.5 text-3">
-              {{ formatMessage(t, 'index.weekNew', { count: dashboardStats?.week_user_created ?? 0 }) }}
+            <view class="wot-text-text-auxiliary mt-0.5 text-2.5">
+              {{ t('index.weekNew', { count: dashboardStats?.week_user_created ?? 0 }) }}
             </view>
           </view>
         </wd-col>
         <wd-col :span="8">
           <view class="stat-card wot-bg-filled-oppo">
-            <view class="stat-card__icon wot-bg-success-surface">
-              <wd-icon name="eye" size="20px" color="var(--fa-success-text)" />
+            <view class="stat-card__icon wot-bg-success-main">
+              <wd-icon name="eye" size="18px" color="#FFFFFF" />
             </view>
-            <text v-if="dashboardStats?.online_users != null" class="stat-count fa-text-success">{{ dashboardStats.online_users }}</text>
+            <wd-count-to v-if="dashboardStats?.online_users != null" :end-val="dashboardStats.online_users" type="success" custom-class="stat-count" />
             <view v-else class="wot-text-text-main text-5 font-bold">
               -
             </view>
             <view class="wot-text-text-secondary mt-1 text-3">
               {{ t('index.online') }}
             </view>
-            <view class="wot-text-text-auxiliary mt-0.5 text-3">
+            <view class="wot-text-text-auxiliary mt-0.5 text-2.5">
               {{ t('index.currentOnline') }}
             </view>
           </view>
         </wd-col>
         <wd-col :span="8">
           <view class="stat-card wot-bg-filled-oppo">
-            <view class="stat-card__icon wot-bg-warning-surface">
-              <wd-icon name="clock-circle" size="20px" color="var(--fa-warning-text)" />
+            <view class="stat-card__icon wot-bg-warning-main">
+              <wd-icon name="clock-circle" size="18px" color="#FFFFFF" />
             </view>
-            <text v-if="dashboardStats?.today_login_count != null" class="stat-count fa-text-warning">{{ dashboardStats.today_login_count }}</text>
+            <wd-count-to v-if="dashboardStats?.today_login_count != null" :end-val="dashboardStats.today_login_count" type="warning" custom-class="stat-count" />
             <view v-else class="wot-text-text-main text-5 font-bold">
               -
             </view>
             <view class="wot-text-text-secondary mt-1 text-3">
               {{ t('index.todayLogin') }}
             </view>
-            <view class="wot-text-text-auxiliary mt-0.5 text-3">
-              {{ formatMessage(t, 'index.independentUser', { count: dashboardStats?.today_unique_users ?? 0 }) }}
+            <view class="wot-text-text-auxiliary mt-0.5 text-2.5">
+              {{ t('index.independentUser', { count: dashboardStats?.today_unique_users ?? 0 }) }}
             </view>
           </view>
         </wd-col>
@@ -427,63 +486,31 @@ function getGreeting() {
     </view>
 
     <!-- 系统监控（原数据概览 dashboard 合并，Banner 点击可滚动到此区块） -->
-    <view v-if="loginTrend.length" id="monitor-section" class="mt-2">
-      <view class="section-head">
-        <view class="section-head__bar" />
-        <text class="section-head__title">{{ t('index.sysMonitor') }}</text>
+    <view id="monitor-section" class="mt-4">
+      <view class="mb-2 flex items-center gap-2 px-3">
+        <view class="wot-bg-danger-main h-3.5 w-1 rounded-full" />
+        <wd-text class="wot-text-text-main text-3.5" :text="t('index.sysMonitor')" bold />
       </view>
 
       <!-- 登录趋势折线图 -->
-      <view class="wot-bg-filled-oppo mx-4 mb-6 rounded-4 p-4">
+      <view class="wot-bg-filled-oppo mx-4 mb-4 rounded-3 p-4">
         <view class="mb-4 flex items-center gap-2">
           <wd-text class="wot-text-text-main text-3.5" :text="t('index.loginTrend')" bold />
         </view>
-        <view class="trend-rows">
-          <view
-            v-for="series in trendSeries"
-            :key="series.key"
-            class="trend-row"
-            :aria-label="`${series.label}：${seriesTotal(series.values)}`"
-          >
-            <view class="trend-row__label">
-              <view class="trend-dot" :class="`trend-dot--${series.key}`" />
-              <text class="trend-row__name">{{ series.label }}</text>
-            </view>
-            <view class="trend-row__bars">
-              <view
-                v-for="(value, idx) in series.values"
-                :key="idx"
-                class="trend-row__bar"
-                :class="`trend-row__bar--${series.key}`"
-                :style="{ height: seriesHeight(series.values, value) }"
-              />
-            </view>
-            <text class="trend-row__total">{{ seriesTotal(series.values) }}</text>
-          </view>
-        </view>
-        <view class="trend-days">
-          <text v-for="item in loginTrend" :key="item.day">{{ item.day.slice(5) }}</text>
-        </view>
+        <uni-echarts custom-class="h-52 w-full" :option="loginTrendOption" />
       </view>
     </view>
 
     <!-- 最新公告 -->
-    <view v-if="recentNotices.length > 0" class="section-head section-head--between">
-      <view class="flex min-w-0 items-center gap-2">
-        <view class="section-head__bar" />
-        <text class="section-head__title">{{ t('index.latestNotice') }}</text>
+    <view v-if="recentNotices.length > 0" class="mb-2 mt-4 flex items-center justify-between px-3">
+      <view class="flex items-center gap-2">
+        <view class="wot-bg-success-main h-3.5 w-1 rounded-full" />
+        <wd-text class="wot-text-text-main text-3.5" :text="t('index.latestNotice')" bold />
       </view>
-      <view
-        class="tap-target"
-        aria-role="button"
-        :aria-label="t('common.all')"
-        @click="navigateTo('work-notices')"
-      >
-        <wd-text class="text-3" :text="t('common.all')" type="primary" />
-      </view>
+      <wd-text class="text-3" :text="t('common.all')" type="primary" @click="navigateTo('work-notices')" />
     </view>
     <view v-if="recentNotices.length > 0" class="mx-4">
-      <wd-cell-group border custom-class="rounded-4! overflow-hidden">
+      <wd-cell-group border custom-class="rounded-3! overflow-hidden">
         <wd-cell
           v-for="item in recentNotices"
           :key="item.id"
@@ -492,9 +519,7 @@ function getGreeting() {
           @click="navigateTo('work-notices')"
         >
           <template #label>
-            <view class="wot-text-text-auxiliary mt-1 text-3">
-              {{ item.created_time || '' }}
-            </view>
+            <wd-text class="wot-text-text-auxiliary text-2.5" :text="item.created_time || ''" />
           </template>
         </wd-cell>
       </wd-cell-group>
@@ -505,36 +530,14 @@ function getGreeting() {
 </template>
 
 <style lang="scss" scoped>
-.home-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 16px;
-  border-radius: var(--fa-radius-md, 12px);
-  background: var(--wot-danger-surface, #FFF0EE);
-  color: #B42318;
-  font-size: 12px;
-}
-
-.wot-theme-dark .home-error {
-  background: rgba(241, 70, 70, 0.18);
-  color: #FFB4AC;
-}
-
-.home-error__action {
-  font-weight: 500;
-}
-
 /* ===== 运营概览指标卡片（图标徽章 + 数据层级） ===== */
 .stat-card {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  box-sizing: border-box;
-  padding: 16px;
-  border-radius: var(--fa-radius-lg, 16px);
+  padding: 24rpx;
+  border-radius: var(--fa-radius-md, 24rpx);
   overflow: hidden;
 
   /* 图标徽章 */
@@ -542,18 +545,31 @@ function getGreeting() {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-    margin-bottom: 12px;
+    width: 56rpx;
+    height: 56rpx;
+    border-radius: 16rpx;
+    margin-bottom: 20rpx;
     box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.08);
   }
 
-  /* 数字区域（直接输出数字，避免自定义组件在 MP 下渲染异常） */
-  .stat-count {
+  /* 数字区域（count-to 输出文本，用类控制字号字重） */
+  :deep(.stat-count) {
     font-size: 40rpx;
     font-weight: 700;
     line-height: 1.2;
+  }
+
+  /* 右下角装饰浅圆（增强层次，暗黑下自动降低存在感） */
+  &::after {
+    content: '';
+    position: absolute;
+    right: -40rpx;
+    bottom: -40rpx;
+    width: 120rpx;
+    height: 120rpx;
+    border-radius: 50%;
+    @apply wot-bg-primary-6;
+    opacity: 0.06;
   }
 }
 
@@ -570,15 +586,6 @@ function getGreeting() {
   justify-content: space-between;
   color: #FFFFFF;
   overflow: hidden;
-
-  /* 深色遮罩：保证白色标题/副标题在橙、绿、浅紫渐变上仍达到 WCAG AA */
-  &__scrim {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    background: rgba(15, 23, 42, 0.58);
-    pointer-events: none;
-  }
 
   /* 装饰圆环（极光浮动动效） */
   &::before {
@@ -643,13 +650,13 @@ function getGreeting() {
 
   &__subtitle {
     font-size: 24rpx;
-    color: rgba(255, 255, 255, 0.95);
+    color: rgba(255, 255, 255, 0.88);
     margin-bottom: 8rpx;
   }
 
   &__desc {
-    font-size: 24rpx;
-    color: rgba(255, 255, 255, 0.95);
+    font-size: 20rpx;
+    color: rgba(255, 255, 255, 0.68);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -665,7 +672,7 @@ function getGreeting() {
     gap: 8rpx;
     padding: 16rpx 24rpx;
     border-radius: 9999rpx;
-    background: rgba(15, 23, 42, 0.38);
+    background: rgba(255, 255, 255, 0.22);
     border: 2rpx solid rgba(255, 255, 255, 0.35);
 
     &-text {
@@ -682,20 +689,6 @@ function getGreeting() {
       line-height: 1;
     }
   }
-}
-
-.banner-pause {
-  position: absolute;
-  right: 16rpx;
-  top: 16rpx;
-  z-index: 3;
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: rgba(15, 23, 42, 0.38);
 }
 
 .banner-dots {
@@ -720,112 +713,4 @@ function getGreeting() {
     }
   }
 }
-
-/* 纯 CSS 柱状图：不依赖原生 canvas，首屏即可完整渲染，也不会盖住 tabbar */
-.trend-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.trend-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.trend-row__label {
-  width: 58px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.trend-row__name {
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--wot-text-secondary, #4B5563);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.trend-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.trend-dot--login {
-  background: var(--wot-primary-6, #4F6BFF);
-}
-
-.trend-dot--visitor {
-  background: var(--wot-success-main, #10B981);
-}
-
-.trend-dot--new {
-  background: var(--wot-warning-main, #F59E0B);
-}
-
-.trend-row__bars {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-}
-
-.trend-row__bar {
-  flex: 1;
-  min-height: 2px;
-  border-radius: 2px 2px 1px 1px;
-  transition: height 0.35s ease;
-}
-
-.trend-row__bar--login {
-  background: linear-gradient(180deg, var(--wot-primary-6, #4F6BFF), var(--wot-primary-4, #A5B3FF));
-}
-
-.trend-row__bar--visitor {
-  background: linear-gradient(180deg, var(--wot-success-main, #10B981), var(--wot-success-4, #6EE7B7));
-}
-
-.trend-row__bar--new {
-  background: linear-gradient(180deg, var(--wot-warning-main, #F59E0B), var(--wot-warning-4, #FCD34D));
-}
-
-.trend-row__total {
-  width: 34px;
-  flex-shrink: 0;
-  text-align: right;
-  font-size: 10px;
-  line-height: 1;
-  color: var(--wot-text-auxiliary, #6B7280);
-  font-variant-numeric: tabular-nums;
-}
-
-.trend-days {
-  display: flex;
-  gap: 3px;
-  margin-top: 6px;
-  padding-left: 68px;
-  padding-right: 44px;
-}
-
-.trend-days text {
-  flex: 1;
-  min-width: 0;
-  text-align: center;
-  font-size: 9px;
-  line-height: 1.4;
-  color: var(--wot-text-auxiliary, #6B7280);
-  white-space: nowrap;
-}
-
 </style>

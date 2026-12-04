@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>平台自治 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.l1bar{display:flex;align-items:center;gap:14px;padding:13px 18px;margin-bottom:16px}
+/* 这颗胶囊是 .l1bar 这个 flex 行的子项,默认 flex-shrink:1 —— 右边那段长说明一挤,它就被压到
+   61~108px(自身需要 109px),"L1 · 影子模式"在圆角胶囊里折成 2~3 行,胶囊被撑成方块。
+   实测 ≥1920 正常、≤1600 就开始折,所以看起来是"有时候才乱"。胶囊不该参与收缩。 */
+.l1bar .shadow{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;color:var(--violet);border:1px solid rgba(155,140,250,.28);background:rgba(155,140,250,.1);padding:4px 12px;border-radius:999px;font-weight:600;flex:0 0 auto;white-space:nowrap}
+.l1bar .shadow .d{width:7px;height:7px;border-radius:50%;background:var(--violet);box-shadow:0 0 8px var(--violet)}
+.l1bar .desc{font-size:12.5px;color:var(--ink-2);line-height:1.5}
+/* 总览大卡 */
+.ovcard{padding:22px 26px;display:flex;align-items:center;gap:30px;margin-bottom:16px;overflow:hidden}
+.ovcard::after{content:"";position:absolute;right:-40px;top:-60px;width:300px;height:300px;border-radius:50%;background:radial-gradient(closest-side,rgba(52,211,153,.13),transparent 70%);pointer-events:none}
+.ovcard .big{display:flex;flex-direction:column;gap:8px;z-index:1}
+.ovcard .verdict{display:inline-flex;align-items:center;gap:9px;font-family:var(--mono);font-size:34px;font-weight:700;color:#34D399;letter-spacing:.04em}
+.ovcard .verdict .dot{width:13px;height:13px;border-radius:50%;background:#34D399;box-shadow:0 0 0 0 rgba(52,211,153,.6);animation:pl2 2s infinite}
+.ovcard .verdict.v-warn{color:#F6B83C}.ovcard .verdict.v-warn .dot{background:#F6B83C}
+.ovcard .verdict.v-fail{color:#FCA5A5}.ovcard .verdict.v-fail .dot{background:#FCA5A5}
+@keyframes pl2{70%{box-shadow:0 0 0 11px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+.ovcard .ci{font-size:12px;color:var(--ink-3)}
+.ovcard .ci b{font-family:var(--mono);color:var(--ink);letter-spacing:.04em}
+.ovcard .sp{flex:1}
+.ovcard .counts{display:flex;gap:22px;z-index:1}
+.ovcard .counts .c{text-align:center}
+.ovcard .counts .c .n{font-family:var(--mono);font-size:28px;font-weight:600;line-height:1}
+.ovcard .counts .c .l{font-size:11px;color:var(--ink-3);margin-top:6px;display:flex;align-items:center;gap:5px;justify-content:center}
+.ovcard .counts .c .l .dt{width:8px;height:8px;border-radius:50%}
+/* 检查项卡 */
+.chk{padding:15px 17px;display:flex;flex-direction:column;gap:10px;border-top:3px solid var(--c1,var(--cyan))}
+.chk .ch{display:flex;align-items:center;gap:10px}
+.chk .ci2{width:34px;height:34px;flex:0 0 34px;border-radius:10px;display:grid;place-items:center;font-size:16px;color:#04101c;background:linear-gradient(135deg,var(--c1,var(--cyan)),var(--c2,var(--teal)))}
+.chk h4{font-size:14px;font-weight:600;color:var(--ink)}
+.chk .en{font-size:9px;color:var(--ink-3);letter-spacing:.14em;text-transform:uppercase}
+.chk .rows{display:flex;flex-direction:column;gap:0}
+.chk .r{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bd-2);font-size:12px}
+.chk .r:first-child{border-top:0}
+.chk .r .tg{color:var(--ink);font-weight:500;flex:0 0 auto}
+.chk .r .dt{color:var(--ink-3);font-size:11px;flex:1;font-family:var(--mono)}
+/* 修复决策 */
+.fix{padding:14px 17px;display:flex;flex-direction:column;gap:9px;border-left:3px solid var(--violet)}
+.fix .fr{display:flex;align-items:flex-start;gap:10px;font-size:12.5px;color:var(--ink-2);line-height:1.55;padding:9px 0;border-top:1px solid var(--bd-2)}
+.fix .fr:first-of-type{border-top:0}
+/* flex 子项默认 min-width:auto —— 内容里只要有一段不可断的长串(后端真值里的 URL、哈希、
+   或 meta 表里没有的 check_name 被原样当标题),这个"0 0 150px"就顶不住,实测被撑到
+   176/225/244px,四行的左列各不相同、右边动作文字逐行错位。min-width:0 让 150px 是真的 150px,
+   anywhere 让长串在列内断行而不是把列撑开。 */
+.fix .fr .ct{color:var(--ink);font-weight:600;flex:0 0 150px;min-width:0;overflow-wrap:anywhere}
+.fix .fr .ct small{display:block;color:var(--ink-3);font-weight:400;font-family:var(--mono);font-size:10.5px;margin-top:2px}
+.fix .fr .ac{flex:1;min-width:0;overflow-wrap:anywhere}
+/* 护栏 */
+.rail{padding:15px 18px;display:flex;flex-direction:column;gap:8px;border-top:3px solid var(--c1)}
+.rail .num{font-family:var(--mono);font-size:22px;font-weight:700;color:var(--c1)}
+.rail h5{font-size:13px;font-weight:600;color:var(--ink)}
+.rail p{font-size:11.8px;color:var(--ink-2);line-height:1.6}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>平台自治</h1><span class="desc">MAPE-K 自治控制环 · 健康自检与影子修复决策</span>
+      <span class="sp"></span>
+      <span class="hbtn" id="acRefresh" style="margin-right:10px">↻ 重新自检</span>
+      <span class="badge" style="color:var(--violet);background:rgba(155,140,250,.13)">L1 观察</span>
+    </div>
+
+    <!-- L1 说明条 -->
+    <div class="glass l1bar">
+      <span class="shadow"><span class="d"></span>L1 · 影子模式</span>
+      <span class="desc">当前处于 MAPE-K 自治控制环的 <b style="color:var(--ink)">L1 观察级</b>:监控(Monitor)→分析(Analyze)→规划(Plan)→执行(Execute)闭环已运行,但 <b style="color:var(--violet)">L1 影子仅记录决策、不实际执行任何操作</b>,所有修复动作仅写入决策日志供人工复核。</span>
+    </div>
+
+    <!-- 总览大卡 -->
+    <div class="glass ovcard">
+      <div class="big">
+        <span class="verdict" id="ovVerdict"><span class="dot"></span>PASS</span>
+        <div class="ci">最近一圈 cycle <b id="ovCycle">#A1C-20260628-0431</b></div>
+        <div class="ci">更新时间 <b id="ovTime">2026-06-28 11:46:02 UTC+8</b> · 每 15 分钟一圈</div>
+      </div>
+      <span class="sp"></span>
+      <div class="counts">
+        <div class="c"><div class="n" id="ovPass" style="color:#34D399">21</div><div class="l"><span class="dt" style="background:#34D399"></span>PASS</div></div>
+        <div class="c"><div class="n" id="ovWarn" style="color:#F6B83C">2</div><div class="l"><span class="dt" style="background:#F6B83C"></span>WARN</div></div>
+        <div class="c"><div class="n" id="ovFail" style="color:#FCA5A5">0</div><div class="l"><span class="dt" style="background:#FCA5A5"></span>FAIL</div></div>
+        <div class="c"><div class="n" id="ovInfo" style="color:#38BDF8">5</div><div class="l"><span class="dt" style="background:#38BDF8"></span>INFO</div></div>
+      </div>
+    </div>
+
+    <!-- 健康趋势 -->
+    <div class="glass panel" style="margin-bottom:16px">
+      <div class="ph"><span class="bar"></span><span class="t">健康趋势 · 最近 48 圈</span><span class="en">Health Trend</span><span class="sp"></span><span class="tag">15min / 圈</span></div>
+      <div class="pb"><div class="chart" id="c_trend" style="height:210px"></div></div>
+    </div>
+
+    <!-- 5 类检查项 -->
+    <div class="ph" style="padding-left:2px"><span class="bar"></span><span class="t">检查项 · 5 类</span><span class="en">Probes</span><span class="sp"></span><span class="muted" style="font-size:12px">存活 / 响应 / 数据质量 / 前端指纹 / 算法基线</span></div>
+    <div class="grid cols-3" id="checks" style="margin:6px 0 18px"></div>
+
+    <!-- 本圈修复决策 -->
+    <div class="ph" style="padding-left:2px"><span class="bar"></span><span class="t">本圈修复决策</span><span class="en">Plan · Shadow</span><span class="sp"></span><span class="badge" style="color:var(--violet);background:rgba(155,140,250,.13)">L1 影子 · 仅记录</span></div>
+    <div class="glass fix" id="fixList" style="margin:6px 0 18px"></div>
+
+    <!-- 护栏 -->
+    <div class="ph" style="padding-left:2px"><span class="bar"></span><span class="t">自治护栏</span><span class="en">Guardrails</span></div>
+    <div class="grid cols-3" id="rails" style="margin-top:6px"></div>
+  </main>
+</div>
+
+<script>window.VPP_PAGE={page:'autonomic',crumb:['平台','平台自治']};</script>
+<script src="vpp-shell.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script>
+var AX='rgba(140,170,225,.10)', AT='#7E90B0';
+/* ── 浅色主题:图形降到与其它页同一档(白底 2.8:1)────────────────────
+   健康趋势柱的三档色写死为深色主题那一套,浅色下走图表通道归到 -700:
+     PASS #34D399→#047857 5.48 / WARN #F6B83C→#B45309 5.02 / FAIL #FCA5A5→#991B1B 7.00
+   48 根柱子铺满整块面板,FAIL 那根几乎是黑的。这里只提亮"柱子"这个图形,
+   PASS/WARN/FAIL 的文字(大写判定字、四个计数、tooltip 里的圆点说明)一律不动 —— 那是文字口径。
+   取值经 VPP_TONE 输出 hsl(),不在重着色表内,所以切主题要自己重画(见文件末尾)。 */
+function _aLight(){try{return !!(document.body&&document.body.classList.contains('light'))||localStorage.getItem('vpp_theme')==='light';}catch(e){return !!(document.body&&document.body.classList.contains('light'));}}
+function AG(c){return _aLight()?VPP_TONE(c,2.8):c;}
+function tip(o){o.backgroundColor='rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px;backdrop-filter:blur(4px)';return o;}
+/* 检查项/修复决策的文案来自 /api/health/latest(target/detail/check_name),原来是直接拼进
+   innerHTML 的。字段里只要出现「<」后面跟字母(如 "<server> 无响应"、"超时<br>已重试"),
+   浏览器就当成标签解析 —— 实测 "<server>" 整段被吞掉、文字凭空少 5 个字,结构也跟着乱。 */
+function esc(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function bd(s){return s==='PASS'?'<span class="badge ok">PASS</span>':s==='WARN'?'<span class="badge warn">WARN</span>':s==='FAIL'?'<span class="badge err">FAIL</span>':'<span class="badge info">INFO</span>';}
+function pad(n){return n<10?'0'+n:n;}
+
+/* 健康趋势图:实例只创建一次,每次自检 setOption 重渲染 */
+var trendChart=echarts.init(document.getElementById('c_trend'));
+
+/* 一圈自检:随机生成一组健康数据(只读监控语义,仅刷新展示) */
+function buildCHK(){
+  var simP95=+(1.8+Math.random()*1.5).toFixed(2);            // 1.80~3.30s
+  var simSt=simP95>2?'WARN':'PASS';
+  var wape=+(4.2+Math.random()*0.8).toFixed(1);              // 4.2~5.0%
+  var wapeSt=wape<=5?'PASS':'WARN';
+  var c96=+(99.1+Math.random()*0.8).toFixed(1);              // 99.1~99.9%
+  var aggP95=+(1.1+Math.random()*0.6).toFixed(2);
+  var drift=+(Math.random()*0.6-0.1).toFixed(1);             // -0.1~+0.5
+  function ms(){return Math.floor(6+Math.random()*12);}
+  return [
+    {ic:'❤',c:['#34D399','#2DD4BF'],t:'存活探测',en:'Liveness',rows:[
+      ['Web 服务 :28889','HTTP 200 · '+ms()+'ms','PASS'],['ClickHouse :8123','ping ok · '+ms()+'ms','PASS'],['算法服务 :9100','/healthz ok','PASS'],['ETL 调度器','last run 04:12','PASS']]},
+    {ic:'⚡',c:['#38BDF8','#22D3EE'],t:'响应时间',en:'Latency',rows:[
+      ['门户首屏','P95 '+(0.6+Math.random()*0.3).toFixed(2)+'s','PASS'],['可调能力聚合','P95 '+aggP95+'s','PASS'],['仿真执行接口','P95 '+simP95+'s',simSt],['大屏刷新',(0.38+Math.random()*0.1).toFixed(2)+'s','PASS']]},
+    {ic:'▥',c:['#2DD4BF','#34D399'],t:'数据质量',en:'Data Quality',rows:[
+      ['宽表行数','2,097 / 2,097','PASS'],['96 点完整率',c96+'%',c96>=99.5?'PASS':'WARN'],['丽水天气源','未接入','WARN'],['昨日 ETL 装载','53 列全','PASS']]},
+    {ic:'⊞',c:['#9B8CFA','#A78BFA'],t:'前端指纹',en:'FE Fingerprint',rows:[
+      ['bundle hash','a91f…比对一致','PASS'],['资源完整性','SRI ok','PASS'],['版本号','v1.4.2','INFO'],['静态资源 404','0 条','PASS']]},
+    {ic:'∿',c:['#38BDF8','#9B8CFA'],t:'算法基线',en:'Algo Baseline',rows:[
+      ['预测 WAPE',wape+'% '+(wape<=5?'≤ 5%':'> 5%'),wapeSt],['去重户数','2,097 一致','PASS'],['基线漂移',(drift>=0?'+':'')+drift+'% 在阈内','PASS'],['模型版本','lgbm-2026q2','INFO']]}
+  ];
+}
+
+var _lastCHK=null,_lastOpt=null;   /* 切主题按同一批数据重画,不能凭空造一圈新的随机演示值 */
+function paint(CHK,opt){
+  opt=opt||{};
+  _lastCHK=CHK; _lastOpt=opt;
+  /* 检查卡 */
+  document.getElementById('checks').innerHTML=CHK.map(function(k){
+    return '<div class="glass chk" style="--c1:'+k.c[0]+';--c2:'+k.c[1]+'">'+
+      '<div class="ch"><div class="ci2">'+k.ic+'</div><div><h4>'+esc(k.t)+'</h4><div class="en">'+esc(k.en)+'</div></div></div>'+
+      '<div class="rows">'+k.rows.map(function(r){return '<div class="r"><span class="tg">'+esc(r[0])+'</span><span class="dt">'+esc(r[1])+'</span>'+bd(r[2])+'</div>';}).join('')+'</div></div>';
+  }).join('');
+
+  /* 计数:从所有检查行真实统计 */
+  var cnt={PASS:0,WARN:0,FAIL:0,INFO:0},warns=[];
+  CHK.forEach(function(k){k.rows.forEach(function(r){cnt[r[2]]++;if(r[2]==='WARN')warns.push([k.t,r[0],r[1]]);});});
+  document.getElementById('ovPass').textContent=cnt.PASS;
+  document.getElementById('ovWarn').textContent=cnt.WARN;
+  document.getElementById('ovFail').textContent=cnt.FAIL;
+  document.getElementById('ovInfo').textContent=cnt.INFO;
+
+  /* 总判 + 圈号 + 时间(真值时用 opt.overall/cycleId/ts,否则临时) */
+  var vd=opt.overall||(cnt.FAIL>0?'FAIL':'PASS');
+  var vEl=document.getElementById('ovVerdict');
+  vEl.className='verdict '+(vd==='FAIL'?'v-fail':vd==='WARN'?'v-warn':'v-pass');
+  vEl.innerHTML='<span class="dot"></span>'+vd;
+  /* 原 d=new Date() 已由 VPP_TIME 取代,删去以免误用本地时区 */
+  function h4(){var s='';for(var i=0;i<4;i++)s+='0123456789ABCDEF'[Math.floor(Math.random()*16)];return s;}
+  /* 标注写的是 UTC+8,就必须真按东八区打;原来取的是浏览器本地时间,
+     部署或演示机不在东八区时,标注与数值互相打架。 */
+  var bjD=VPP_TIME.date(), bjT=VPP_TIME.clock();
+  document.getElementById('ovCycle').textContent=opt.cycleId?('#'+opt.cycleId):('#'+h4()+'-'+bjD.replace(/-/g,'')+'-'+bjT.slice(0,5).replace(':',''));
+  document.getElementById('ovTime').textContent=opt.ts?String(opt.ts):(bjD+' '+bjT+' UTC+8');
+
+  /* 修复决策(L1 影子,按本圈 WARN 项生成) */
+  var FIX=warns.map(function(w){
+    var ac;
+    if(/仿真执行接口/.test(w[1]))ac='拟扩容算法服务 worker 2→3 并预热缓存,使 P95 回落 ≤2s。';
+    else if(/丽水/.test(w[1]))ac='拟按就近地市派生与历史同期均值补齐,并通知数据接入侧补源。';
+    else if(/96 点/.test(w[1]))ac='拟对缺失时点做线性插补并标注质量档,触发补采工单。';
+    else if(/WAPE/.test(w[1]))ac='拟触发模型再训练评估,WAPE 越阈值前维持上一稳定版本。';
+    else ac='拟按既定补齐策略处置,并通知责任侧。';
+    return '<div class="fr"><div class="ct">'+esc(w[0])+'<small>'+esc(w[1])+' · '+esc(w[2])+'</small></div><div class="ac">'+ac+'<b style="color:var(--violet)">影子:仅记录,未执行。</b></div></div>';
+  });
+  FIX.push('<div class="fr"><div class="ct">存活探测<small>全部服务 200</small></div><div class="ac">无需动作,维持现状,持续观测下一圈。<b style="color:var(--violet)">影子:仅记录。</b></div></div>');
+  document.getElementById('fixList').innerHTML=FIX.join('');
+
+  /* 健康趋势:48 圈,1=PASS 2=WARN 3=FAIL。真值时用 opt.timeline,否则临时随机 */
+  var times=[],vals=[];
+  if(Array.isArray(opt.timeline)&&opt.timeline.length){
+    opt.timeline.forEach(function(x){
+      times.push(String(x.ts||'').slice(11,16));
+      vals.push(({PASS:1,WARN:2,FAIL:3})[x.overall]||1);
+    });
+  }else{
+    for(var i=0;i<48;i++){
+      var m=(i*15)%60;
+      times.push(pad((8+Math.floor(i/4))%24)+':'+pad(m));
+      var r=Math.random();vals.push(r>0.93?3:(r>0.80?2:1));
+    }
+    vals[47]=cnt.FAIL>0?3:(cnt.WARN>0?2:1);
+  }
+  trendChart.setOption({
+    tooltip:tip({trigger:'axis',formatter:function(p){var v=p[0].value;return p[0].name+'<br/>'+(v===1?'<span style="color:#34D399">● PASS</span>':v===2?'<span style="color:#F6B83C">● WARN</span>':'<span style="color:#FCA5A5">● FAIL</span>');}}),
+    grid:{left:6,right:10,top:14,bottom:6,containLabel:true},
+    xAxis:{type:'category',data:times,axisLabel:{color:AT,fontSize:9.5,interval:5},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    yAxis:{type:'value',min:0,max:3,interval:1,axisLabel:{color:AT,fontSize:10,formatter:function(v){return v===1?'PASS':v===2?'WARN':v===3?'FAIL':'';}},splitLine:{lineStyle:{color:AX}}},
+    series:[{type:'bar',barWidth:'62%',data:vals.map(function(v){var c=AG(v===1?'#34D399':v===2?'#F6B83C':'#FCA5A5');return {value:v,itemStyle:{borderRadius:[3,3,0,0],color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:c},{offset:1,color:'rgba(56,189,248,.04)'}])}};})}]
+  },true);
+}
+/* 临时演示一圈(首屏 / 无真值回落) */
+function renderCycle(){paint(buildCHK());}
+/* 切主题重画:AG() 产出的 hsl() 不在重着色表内,通道够不着。
+   注意重画之后要补一次 VPP_RECOLOR() —— 检查卡是整段 innerHTML 重建的,
+   里面 style="--c1:#34D399" 这类深色板值是新写进 DOM 的,没赶上本轮重着色扫描,
+   不补的话浅色下这五个图标会拿着深色主题的 --c1 去调色。 */
+window.addEventListener('vpp:themechange',function(){setTimeout(function(){
+  try{if(_lastCHK)paint(_lastCHK,_lastOpt);}catch(e){}
+  try{if(window.VPP_RECOLOR)VPP_RECOLOR();}catch(e){}
+},0);});
+
+/* ── 真实后端接入:/api/health/latest + /api/health/timeline ──
+   后端有数据 → 映射真实检查项/计数/总判/趋势;当前返回 NODATA/空 → 优雅保留临时演示,不报错。*/
+function realCHK(d){
+  var meta={
+    liveness:{ic:'❤',c:['#34D399','#2DD4BF'],t:'存活探测',en:'Liveness'},
+    latency:{ic:'⚡',c:['#38BDF8','#22D3EE'],t:'响应时间',en:'Latency'},
+    data_quality:{ic:'▥',c:['#2DD4BF','#34D399'],t:'数据质量',en:'Data Quality'},
+    fingerprint:{ic:'⊞',c:['#9B8CFA','#A78BFA'],t:'前端指纹',en:'FE Fingerprint'},
+    algo_baseline:{ic:'∿',c:['#38BDF8','#9B8CFA'],t:'算法基线',en:'Algo Baseline'}
+  };
+  var g={};(d.checks||[]).forEach(function(c){(g[c.check_name]=g[c.check_name]||[]).push(c);});
+  return Object.keys(g).map(function(k){
+    var m=meta[k]||{ic:'◇',c:['#38BDF8','#22D3EE'],t:k,en:k};
+    return {ic:m.ic,c:m.c,t:m.t,en:m.en,rows:g[k].map(function(r){return [String(r.target||''),String(r.detail||''),String(r.status||'INFO')];})};
+  });
+}
+function noData(on){
+  var id='nodataBanner', ex=document.getElementById(id);
+  if(on){ if(ex)return; var m=document.getElementById('main'), hd=m&&m.querySelector('.pagehd');
+    var d=document.createElement('div'); d.id=id; d.className='glass';
+    d.style.cssText='margin:0 0 16px;padding:11px 16px;border-left:3px solid var(--amber);font-size:13px;color:var(--ink-2)';
+    d.innerHTML='<b style="color:var(--amber)">⚠ 自检数据源未返回结果(health=NODATA)</b> · 当前页面不反映实时运行状态,请检查自治环健康日志采集后重试。';
+    if(hd&&hd.nextSibling)m.insertBefore(d,hd.nextSibling); else if(m)m.insertBefore(d,m.firstChild);
+  } else if(ex){ ex.remove(); }
+}
+function loadHealth(){
+  if(!(window.VPP&&VPP.api))return;
+  VPP.api('/api/health/latest').then(function(d){
+    if(d&&d.overall&&d.overall!=='NODATA'&&Array.isArray(d.checks)&&d.checks.length){
+      noData(false);
+      VPP.api('/api/health/timeline?limit=48').then(function(tl){
+        paint(realCHK(d),{overall:d.overall,cycleId:d.cycle_id,ts:d.ts,timeline:tl});
+      }).catch(function(){paint(realCHK(d),{overall:d.overall,cycleId:d.cycle_id,ts:d.ts});});
+    } else { noData(true); /* NODATA/空 → 披露:当前无真实自检数据 */ }
+  }).catch(function(){noData(true);/* 后端不可用 → 披露:当前为示意演示,非实时结论 */});
+}
+renderCycle();   // 首屏先渲染临时
+loadHealth();    // 在线且有数据则真值覆盖,NODATA 则保留临时
+
+/* 重新自检按钮 */
+var acBtn=document.getElementById('acRefresh');
+if(acBtn)acBtn.onclick=function(){
+  acBtn.style.opacity='.5';acBtn.textContent='↻ 自检中…';
+  setTimeout(function(){renderCycle();loadHealth();acBtn.style.opacity='';acBtn.textContent='↻ 重新自检';},420);
+};
+window.addEventListener('resize',function(){trendChart.resize();});
+
+/* 护栏 */
+var RAIL=[
+  {n:'①',c:'#34D399',t:'永不操作 Web 服务',p:'自治环禁止对生产 Web 服务做重启/改配/发布等任何写操作,只读探测与告警。'},
+  {n:'②',c:'#38BDF8',t:'数仓只读 · 异常只告警',p:'对 ClickHouse 仅持只读账号,数据异常只产告警,绝不改写数仓数据。'},
+  {n:'③',c:'#F6B83C',t:'30min ≥3 次熔断升人工',p:'同一动作 30 分钟内触发 ≥3 次即熔断该决策并升级为人工工单,防止抖动放大。'}
+];
+document.getElementById('rails').innerHTML=RAIL.map(function(r){
+  return '<div class="glass rail" style="--c1:'+r.c+'"><div class="num">'+r.n+'</div><h5>'+r.t+'</h5><p>'+r.p+'</p></div>';
+}).join('');
+</script>
+</body>
+</html>

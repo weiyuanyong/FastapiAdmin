@@ -253,26 +253,9 @@ export const useUserStore = defineStore(
 
       // 清除上次会话里「动态路由初始化失败」标记，避免重新登录后侧栏/菜单不注册
       resetRouteInitState();
-      Auth.setTokens(accessToken, undefined, rememberMe.value);
-      setToken(accessToken, "");
+      Auth.setTokens(accessToken, refreshToken, rememberMe.value);
+      setToken(accessToken, refreshToken);
 
-      await getUserInfo();
-      await useConfigStore().getConfig(true);
-      setLoginStatus(true);
-    }
-
-    /**
-     * 手机验证码登录
-     */
-    async function smsLogin(phone: string, code: string) {
-      const response = await AuthAPI.smsLogin(phone, code);
-      const data = response.data.data;
-      const accessToken = data?.access_token || "";
-      if (!accessToken) throw new Error("登录响应缺少 access_token");
-
-      resetRouteInitState();
-      Auth.setTokens(accessToken, undefined, rememberMe.value);
-      setToken(accessToken, "");
       await getUserInfo();
       await useConfigStore().getConfig(true);
       setLoginStatus(true);
@@ -291,13 +274,6 @@ export const useUserStore = defineStore(
       }
 
       let apiError: unknown;
-      if (!Auth.getAccessToken() && Auth.hasSession()) {
-        try {
-          await refreshTokenFn();
-        } catch {
-          // 无法刷新时仍继续清理本地状态
-        }
-      }
       const token = Auth.getAccessToken();
       if (token) {
         try {
@@ -364,24 +340,17 @@ export const useUserStore = defineStore(
      * 刷新token
      */
     async function refreshTokenFn() {
-      // Web 依赖 HttpOnly Cookie；body 参数仅为 H5 兼容保留
-      const response = await AuthAPI.refreshToken();
-      const data = response.data.data;
-      Auth.setTokens(data.access_token, undefined, Auth.getRememberMe());
-      setToken(data.access_token, "");
-    }
+      const currentRefreshToken = Auth.getRefreshToken();
 
-    /** 页面刷新后 access 内存丢失：用 HttpOnly Cookie 静默恢复会话。 */
-    async function restoreSession(): Promise<boolean> {
-      if (Auth.isLoggedIn()) return true;
-      if (!Auth.hasSession()) return false;
-      try {
-        await refreshTokenFn();
-        return true;
-      } catch {
-        Auth.clearAuth();
-        return false;
+      if (!currentRefreshToken) {
+        throw new Error("没有有效的刷新令牌");
       }
+
+      const response = await AuthAPI.refreshToken(currentRefreshToken);
+      const data = response.data.data;
+      // 更新令牌，保持当前记住我状态
+      Auth.setTokens(data.access_token, data.refresh_token, Auth.getRememberMe());
+      setToken(data.access_token, data.refresh_token);
     }
 
     /**
@@ -425,12 +394,10 @@ export const useUserStore = defineStore(
       setRoute,
       setPermissions,
       login,
-      smsLogin,
       logout,
       checkAndClearWorktabs,
       clearUserInfo,
       refreshTokenFn,
-      restoreSession,
       resetAllState,
       fullResetAllState,
     };

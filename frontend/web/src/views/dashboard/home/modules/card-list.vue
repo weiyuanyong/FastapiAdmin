@@ -4,12 +4,9 @@
       <div class="fa-card relative flex flex-col justify-center h-30 px-5">
         <div class="flex items-center justify-between">
           <span class="text-sm text-g-600">{{ item.des }}</span>
-          <FaStatusTag
-            v-if="item.tag"
-            :type="item.tagType || 'danger'"
-            size="small"
-            :label="item.tag"
-          />
+          <ElTag v-if="item.tag" :type="item.tagType || 'danger'" size="small">
+            {{ item.tag }}
+          </ElTag>
         </div>
 
         <div class="flex items-center justify-between mt-2">
@@ -59,9 +56,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, markRaw, type Component } from "vue";
+import { ref, onMounted, markRaw, type Component } from "vue";
 import { Connection } from "@element-plus/icons-vue";
-import { useHomeData } from "../composables/useHomeData";
+import { checkPerm } from "@/utils/checkPerm";
+import DashboardAPI from "@/api/module_monitor/dashboard";
+import type { DashboardStats } from "@/api/module_monitor/dashboard";
 
 interface CardDataItem {
   des: string;
@@ -127,26 +126,41 @@ const dataList = ref<CardDataItem[]>([
   },
 ]);
 
-const { state } = useHomeData();
+async function loadStats() {
+  // 无权限则跳过 API 调用，避免 403 错误
+  if (!checkPerm("module_monitor:dashboard:query")) return;
 
-watch(
-  () => state.stats,
-  (stats) => {
+  try {
+    const { data: res } = await DashboardAPI.getStats();
+    const stats = res?.data as DashboardStats | undefined;
     if (!stats) return;
+
     const now2 = new Date();
     const ts = `${now2.getFullYear()}-${pad(now2.getMonth() + 1)}-${pad(now2.getDate())} ${pad(now2.getHours())}:${pad(now2.getMinutes())}:${pad(now2.getSeconds())}`;
+
+    // 在线用户（第1个卡片）
     dataList.value[0]!.num = stats.online_users;
     dataList.value[0]!.updateTime = ts;
+
+    // 注册用户（第2个卡片）
     dataList.value[1]!.num = stats.total_users;
     dataList.value[1]!.totalValue = `本周 +${stats.week_user_created}`;
     dataList.value[1]!.animatedCount = stats.total_users;
+
+    // 今日登录（第3个卡片）
     dataList.value[2]!.num = stats.today_login_count;
     dataList.value[2]!.totalValue = stats.today_unique_users;
     dataList.value[2]!.animatedCount = stats.today_login_count;
-  },
-  { immediate: true }
-);
+  } catch {
+    // 接口错误不影响页面渲染
+  }
+}
+
+onMounted(() => {
+  loadStats();
+});
 </script>
+
 <style scoped>
 .card-row {
   row-gap: 16px;

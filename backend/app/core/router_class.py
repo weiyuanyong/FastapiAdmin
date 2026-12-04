@@ -3,8 +3,9 @@ import time
 from collections.abc import Callable, Coroutine
 from typing import Any, TypedDict
 
-from fastapi import BackgroundTasks, Request, Response
+from fastapi import Request, Response
 from fastapi.routing import APIRoute
+from starlette.background import BackgroundTask
 
 from app.config.setting import settings
 from app.core.database import async_db_session
@@ -125,12 +126,7 @@ class OperationLogRoute(APIRoute):
                     "description": (route.summary or "") if route else "",
                     "request_ip": get_client_ip(request),
                 }
-                # 保留控制器已设置的后台任务，再追加操作日志任务，避免覆盖
-                background_tasks = BackgroundTasks()
-                if response.background is not None:
-                    background_tasks.add_task(response.background)
-                background_tasks.add_task(_write_operation_log_async, log_data)
-                response.background = background_tasks
+                response.background = BackgroundTask(_write_operation_log_async, log_data)
             except Exception:
                 logger.warning("操作日志采集异常: {}", request.url.path, exc_info=True)
             return response

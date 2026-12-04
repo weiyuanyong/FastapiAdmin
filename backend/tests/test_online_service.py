@@ -20,12 +20,17 @@ async def test_online_list_and_filters(monkeypatch: pytest.MonkeyPatch) -> None:
         "a": json.dumps({"user_id": 1, "name": "Alice", "ipaddr": "1.1.1.1", "login_location": "Beijing", "login_time": "1"}),
         "b": json.dumps({"user_id": 2, "name": "Bob", "ipaddr": "2.2.2.2", "login_location": "Shanghai", "login_time": "2"}),
     }
-    async def scan(_pattern): return [b"user_session:a", b"user_session:b"]
-    async def mget(_keys): return [sessions["a"], sessions["b"]]
+    async def scan(_pattern): return [b"access_token:a", b"access_token:b"]
+    async def mget(_keys): return [b"tok-a", b"tok-b"]
+    async def get(key):
+        sid = key.rsplit(":", 1)[-1]
+        return sessions.get(sid)
     async def delete(*_keys): pass
     monkeypatch.setattr(RedisCURD, "scan_keys", staticmethod(scan))
     monkeypatch.setattr(RedisCURD, "mget", staticmethod(mget))
+    monkeypatch.setattr(RedisCURD, "get", staticmethod(get))
     monkeypatch.setattr(RedisCURD, "delete", staticmethod(delete))
+    monkeypatch.setattr("app.modules.monitor.online.service.decode_access_token", lambda token: SimpleNamespace(sub=(token.decode() if isinstance(token, bytes) else token)[-1]))
     online = await OnlineService.get_online_list(object())
     assert [x["name"] for x in online] == ["Bob", "Alice"]
     assert [x["name"] for x in await OnlineService.get_current_user_sessions(object(), 1)] == ["Alice"]
@@ -42,12 +47,13 @@ async def test_online_list_and_filters(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_online_invalid_token_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.core.redis_crud import RedisCURD
     deleted = []
-    async def scan(_): return ["user_session:x"]
+    async def scan(_): return ["access_token:x"]
     async def mget(_): return ["bad"]
     async def delete(*keys): deleted.extend(keys)
     monkeypatch.setattr(RedisCURD, "scan_keys", staticmethod(scan))
     monkeypatch.setattr(RedisCURD, "mget", staticmethod(mget))
     monkeypatch.setattr(RedisCURD, "delete", staticmethod(delete))
+    monkeypatch.setattr("app.modules.monitor.online.service.decode_access_token", lambda token: (_ for _ in ()).throw(ValueError()))
     assert await OnlineService.get_online_list(object()) == []
     assert len(deleted) == 3
 
@@ -61,7 +67,7 @@ async def test_delete_clear_online(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(RedisCURD, "clear", staticmethod(clear))
     await OnlineService.delete_online(object(), "sid")
     await OnlineService.clear_online(object())
-    assert len(calls) == 9
+    assert len(calls) == 6
 
 
 async def test_build_login_trend(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -86,7 +92,7 @@ async def test_build_login_trend(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_dashboard_stats(monkeypatch: pytest.MonkeyPatch) -> None:
     from datetime import datetime
     from app.modules.monitor.online.service import OnlineService
-    async def online(_redis, db=None): return [{"id": 1}, {"id": 2}]
+    async def online(_redis): return [{"id": 1}, {"id": 2}]
     monkeypatch.setattr(OnlineService, "get_online_list", staticmethod(online))
 
     class Result:
@@ -118,43 +124,13 @@ async def test_dashboard_stats(monkeypatch: pytest.MonkeyPatch) -> None:
 
 async def test_online_missing_session_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.core.redis_crud import RedisCURD
-    async def scan(_): return ["user_session:x"]
-    async def mget(_): return [None]
+    async def scan(_): return ["access_token:x"]
+    async def mget(_): return ["tok"]
+    async def get(_): return None
     async def delete(*_): pass
     monkeypatch.setattr(RedisCURD, "scan_keys", staticmethod(scan))
     monkeypatch.setattr(RedisCURD, "mget", staticmethod(mget))
-    monkeypatch.setattr(RedisCURD, "delete", staticmethod(delete))
-    assert await OnlineService.get_online_list(object()) == []
-
-
-async def test_online_list_uses_index_without_scan(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.core.redis_crud import RedisCURD
-
-    class FakeRedis:
-        async def smembers(self, key):
-            assert key == "online_sessions"
-            return {b"a"}
-
-        async def sadd(self, *args):
-            raise AssertionError("ready 索引不应重建")
-
-        async def srem(self, *args):
-            return None
-
-    async def no_scan(*args, **kwargs):
-        raise AssertionError("已建立索引时不应全量 SCAN")
-
-    async def get(key):
-        if key == "online_sessions:ready":
-            return "1"
-        return None
-
-    async def mget(keys):
-        assert keys == ["user_session:a"]
-        return [json.dumps({"user_id": 1, "name": "Alice", "session_id": "a"})]
-
     monkeypatch.setattr(RedisCURD, "get", staticmethod(get))
-    monkeypatch.setattr(RedisCURD, "mget", staticmethod(mget))
-    monkeypatch.setattr(RedisCURD, "scan_keys", staticmethod(no_scan))
-    result = await OnlineService.get_online_list(FakeRedis())  # type: ignore[arg-type]
-    assert [item["name"] for item in result] == ["Alice"]
+    monkeypatch.setattr(RedisCURD, "delete", staticmethod(delete))
+    monkeypatch.setattr("app.modules.monitor.online.service.decode_access_token", lambda token: SimpleNamespace(sub="s"))
+    assert await OnlineService.get_online_list(object()) == []

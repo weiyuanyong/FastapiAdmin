@@ -1,5 +1,4 @@
 import json
-import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -86,9 +85,6 @@ class NodeService:
             raise CustomException(msg="创建失败，该节点已存在")
 
         _validate_node_plan(data.trigger, data.trigger_args)
-        if not data.code:
-            # code 是模型必填且唯一；未填写时生成稳定可读的任务编码
-            data.code = f"job_{uuid.uuid4().hex[:12]}"
         obj = await NodeCRUD(self.auth, self.db).create_obj_crud(data=data)
         if not obj:
             raise CustomException(msg="创建失败")
@@ -182,8 +178,7 @@ class NodeService:
             node_id = str(item.id) if item.id is not None else ""
             job = jobs.get(node_id)
             if job:
-                next_run = getattr(job, "next_run_time", None)
-                item.next_run_time = next_run.strftime("%Y-%m-%d %H:%M:%S") if next_run else None
+                item.next_run_time = str(job.next_run_time) if getattr(job, "next_run_time", None) else None
 
             # 可调度状态（t15）：区分「已启用且可执行」与「已启用但当前不会执行」，
             # 并把后者以 WARN 打出（带节点标识），避免升级/开关调整后的静默失效

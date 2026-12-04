@@ -107,7 +107,7 @@ export function useTheme() {
     followSystem: computed(() => store.followSystem),
     hasUserSet: computed(() => store.hasUserSet),
     currentThemeColor: computed(() => store.currentThemeColor),
-    themeVars: computed(() => ({ ...store.currentThemeColor.primaryShades })),
+    themeVars: computed(() => store.themeVars),
     showThemeColorSheet,
 
     // 常量

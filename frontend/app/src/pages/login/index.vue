@@ -1,150 +1,123 @@
 <script lang="ts" setup>
-import type { FormSchema } from "@wot-ui/ui/components/wd-form/types";
-import type {
-  CaptchaInfo,
-  LoginFormData,
-  OAuthProvider,
-} from "@/api/module_system/auth";
-import { onLoad, onShow } from "@dcloudio/uni-app";
-import { computed, nextTick, reactive, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
-import AuthAPI from "@/api/module_system/auth";
-import { useI18nNavTitle } from "@/composables/useI18nNavTitle";
-import { useWxLogin } from "@/composables/useWxLogin";
-import { REMEMBER_ME_KEY } from "@/constants";
-import { useConfigStore } from "@/store/configStore";
-import { useUserStore } from "@/store/userStore";
-import { Storage } from "@/utils/storage";
+import type { FormSchema } from '@wot-ui/ui/components/wd-form/types'
+import type { CaptchaInfo, LoginFormData, OAuthProvider } from '@/api/module_system/auth'
+import { onLoad } from '@dcloudio/uni-app'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import AuthAPI from '@/api/module_system/auth'
+import { useI18nNavTitle } from '@/composables/useI18nNavTitle'
+import { REMEMBER_ME_KEY } from '@/constants'
+import { useConfigStore } from '@/store/configStore'
+import { useUserStore } from '@/store/userStore'
+import { Storage } from '@/utils/storage'
 
-definePage({
-  name: "login",
-  style: {
-    navigationBarTitleText: "登录",
-    navigationBarTextStyle: "white",
-    navigationStyle: "custom",
-  },
-});
-useI18nNavTitle("login.navTitle");
+definePage({ name: 'login', style: { navigationBarTitleText: '登录' } })
+useI18nNavTitle('login.navTitle')
 
-const { t } = useI18n();
-const loginFormRef = ref();
-const sliderCaptchaRef = ref<{ reset?: () => void }>();
-const captchaVisible = ref(false);
-const loading = ref(false);
-const userStore = useUserStore();
-const { wxLogin } = useWxLogin();
-const configStore = useConfigStore();
-const redirect = ref("/pages/index/index");
+const { t } = useI18n()
+const loginFormRef = ref()
+const sliderCaptchaRef = ref<{ reset?: () => void }>()
+const loading = ref(false)
+const userStore = useUserStore()
+const configStore = useConfigStore()
+const redirect = ref('/pages/index/index')
 
 /** 规范化 BASE_URL（保证以 / 结尾），用于拼接静态资源路径：H5 下避免 base '/app' 拼出 /appstatic/xxx */
-const BASE_PATH = import.meta.env.BASE_URL.endsWith("/")
-  ? import.meta.env.BASE_URL
-  : `${import.meta.env.BASE_URL}/`;
+const BASE_PATH = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`
 
 /** 品牌区参数（来自后端系统参数，带默认值兜底；web 端消费方式：configData?.[key]?.config_value） */
 // 官方默认 Logo 统一使用内置新品牌标识；管理员自定义上传的 Logo 仍优先
-const OFFICIAL_LOGO_HOST = "service.fastapiadmin.com";
+const OFFICIAL_LOGO_HOST = 'service.fastapiadmin.com'
 const brandLogo = computed(() => {
-  const custom = configStore.configData?.logo_url?.config_value?.trim();
-  if (!custom || custom.includes(OFFICIAL_LOGO_HOST))
-    return `${BASE_PATH}static/logo.png`;
-  return custom;
-});
+  const custom = configStore.configData?.logo_url?.config_value?.trim()
+  if (!custom || custom.includes(OFFICIAL_LOGO_HOST)) return `${BASE_PATH}static/logo.png`
+  return custom
+})
 const brandTitle = computed(() => {
-  const raw = configStore.configData?.sys_name?.config_value?.trim();
-  if (!raw) return "FastapiAdmin";
-  return /^fastapiadmin\s*系统$/i.test(raw) ? "FastapiAdmin" : raw;
-});
-const brandSubtitle = computed(
-  () =>
-    configStore.configData?.login_title?.config_value?.trim() ||
-    t("login.brandSubtitle"),
-);
+  const raw = configStore.configData?.sys_name?.config_value?.trim()
+  if (!raw) return 'FastapiAdmin'
+  return /^fastapiadmin\s*系统$/i.test(raw) ? 'FastapiAdmin' : raw
+})
+const brandSubtitle = computed(() => configStore.configData?.login_title?.config_value?.trim() || t('login.brandSubtitle'))
 
 /** 表单验证 schema — 用户名/密码字段级错误提示（wot-ui 函数式校验） */
 const loginSchema: FormSchema = {
   validate: (model) => {
-    const errors: Array<{ path: Array<string | number>; message: string }> = [];
-    const username = String(model.username ?? "");
-    const password = String(model.password ?? "");
+    const errors: Array<{ path: Array<string | number>, message: string }> = []
+    const username = String(model.username ?? '')
+    const password = String(model.password ?? '')
     if (!username)
-      errors.push({
-        path: ["username"],
-        message: t("common.form.usernameRequired"),
-      });
+      errors.push({ path: ['username'], message: t('common.form.usernameRequired') })
     else if (username.length < 3 || username.length > 20)
-      errors.push({ path: ["username"], message: t("login.usernameLength") });
+      errors.push({ path: ['username'], message: t('login.usernameLength') })
     if (!password)
-      errors.push({
-        path: ["password"],
-        message: t("common.form.passwordRequired"),
-      });
+      errors.push({ path: ['password'], message: t('common.form.passwordRequired') })
     else if (password.length < 6 || password.length > 20)
-      errors.push({ path: ["password"], message: t("login.passwordLength") });
-    return errors;
+      errors.push({ path: ['password'], message: t('login.passwordLength') })
+    return errors
   },
-};
+}
 
 const loginFormData = reactive<LoginFormData>({
-  username: "",
-  password: "",
-  captcha: "",
-  captcha_key: "",
+  username: '',
+  password: '',
+  captcha: '',
+  captcha_key: '',
   remember: true,
-  login_type: "移动端",
-});
+  login_type: '移动端',
+})
 
 const captchaState = reactive<CaptchaInfo>({
   enable: false,
-  key: "",
-  img_base: "",
-  piece_base: "",
+  key: '',
+  img_base: '',
+  piece_base: '',
   piece_y: 0,
   piece_width: 55,
   piece_height: 48,
   bg_width: 320,
   bg_height: 160,
-});
+})
 
 /** 滑块验证是否已通过（后端返回 verified=true 后置位） */
-const sliderPassed = ref(false);
+const sliderPassed = ref(false)
 
 /** 从本地存储恢复记住的用户名（仅用户名，不存储密码） */
 function restoreRememberedUser() {
-  const remembered = Storage.get<{ username: string; remember: boolean }>(
-    REMEMBER_ME_KEY,
-  );
+  const remembered = Storage.get<{ username: string, remember: boolean }>(REMEMBER_ME_KEY)
   if (remembered) {
-    loginFormData.username = remembered.username || "";
-    loginFormData.remember = remembered.remember ?? true;
+    loginFormData.username = remembered.username || ''
+    loginFormData.remember = remembered.remember ?? true
   }
 }
 
 async function getLoginCaptcha() {
   try {
-    const result = await AuthAPI.getCaptcha();
-    if (result && typeof result === "object") {
-      captchaState.enable = Boolean(result.enable);
-      captchaState.key = result.key || "";
-      captchaState.img_base = result.img_base || "";
-      captchaState.piece_base = result.piece_base || "";
-      captchaState.piece_y = result.piece_y ?? 0;
-      captchaState.piece_width = result.piece_width ?? 55;
-      captchaState.piece_height = result.piece_height ?? 48;
-      captchaState.bg_width = result.bg_width ?? 320;
-      captchaState.bg_height = result.bg_height ?? 160;
-      sliderPassed.value = false;
+    const result = await AuthAPI.getCaptcha()
+    if (result && typeof result === 'object') {
+      captchaState.enable = Boolean(result.enable)
+      captchaState.key = result.key || ''
+      captchaState.img_base = result.img_base || ''
+      captchaState.piece_base = result.piece_base || ''
+      captchaState.piece_y = result.piece_y ?? 0
+      captchaState.piece_width = result.piece_width ?? 55
+      captchaState.piece_height = result.piece_height ?? 48
+      captchaState.bg_width = result.bg_width ?? 320
+      captchaState.bg_height = result.bg_height ?? 160
+      sliderPassed.value = false
       if (captchaState.enable) {
-        loginFormData.captcha_key = captchaState.key;
+        loginFormData.captcha_key = captchaState.key
         // 重置滑块到初始状态
-        resetSliderCaptcha();
+        resetSliderCaptcha()
       }
-    } else {
-      captchaState.enable = false;
     }
-  } catch (e) {
-    console.error("验证码获取失败", e);
-    captchaState.enable = false;
+    else {
+      captchaState.enable = false
+    }
+  }
+  catch (e) {
+    console.error('验证码获取失败', e)
+    captchaState.enable = false
   }
 }
 
@@ -154,901 +127,497 @@ async function getLoginCaptcha() {
  */
 async function handleSliderSuccess(position: number) {
   if (!captchaState.key) {
-    uni.showToast({ title: t("login.captchaExpired"), icon: "none" });
-    sliderCaptchaRef.value?.reset?.();
-    return;
+    uni.showToast({ title: t('login.captchaExpired'), icon: 'none' })
+    sliderCaptchaRef.value?.reset?.()
+    return
   }
 
   try {
     const result = await AuthAPI.completeSliderCaptcha({
       captcha_key: captchaState.key,
       position,
-    });
+    })
     if (result?.verified) {
-      sliderPassed.value = true;
-      loginFormData.captcha = "verified"; // 占位值，后端只校验 captcha_key 状态
-      captchaVisible.value = false;
-      await doLogin();
-    } else {
-      uni.showToast({ title: t("login.sliderFailed"), icon: "none" });
-      sliderCaptchaRef.value?.reset?.();
+      sliderPassed.value = true
+      loginFormData.captcha = 'verified' // 占位值，后端只校验 captcha_key 状态
     }
-  } catch (e) {
-    console.error("滑块验证失败", e);
-    uni.showToast({ title: t("login.sliderFailed"), icon: "none" });
-    sliderCaptchaRef.value?.reset?.();
-    void getLoginCaptcha();
+    else {
+      uni.showToast({ title: t('login.sliderFailed'), icon: 'none' })
+      sliderCaptchaRef.value?.reset?.()
+    }
+  }
+  catch (e) {
+    console.error('滑块验证失败', e)
+    uni.showToast({ title: t('login.sliderFailed'), icon: 'none' })
+    sliderCaptchaRef.value?.reset?.()
+    void getLoginCaptcha()
   }
 }
 
 /** 重置滑块验证状态并清空占位验证值（验证码刷新 / 拖动未到终点触发 fail 时） */
 function resetSliderCaptcha() {
-  sliderPassed.value = false;
-  loginFormData.captcha = "";
-  sliderCaptchaRef.value?.reset?.();
+  sliderPassed.value = false
+  loginFormData.captcha = ''
+  sliderCaptchaRef.value?.reset?.()
 }
 
 onLoad((options) => {
-  const from = options?.redirect ? decodeURIComponent(options.redirect) : "";
+  const from = options?.redirect ? decodeURIComponent(options.redirect) : ''
   // 安全验证：仅允许本地页面路径，防止开放重定向攻击
-  if (from && from !== "/pages/login/index" && from.startsWith("/pages/")) {
-    redirect.value = from;
+  if (from && from !== '/pages/login/index' && from.startsWith('/pages/')) {
+    redirect.value = from
   }
-  restoreRememberedUser();
-  getLoginCaptcha();
+  restoreRememberedUser()
+  getLoginCaptcha()
   // 拉取系统参数（品牌区 logo/标题/副标题），幂等 + 本地持久化缓存
-  configStore.getConfig();
-});
+  configStore.getConfig()
+})
 
-/**
- * 自定义导航栏由页面承接状态栏：根组件 onShow 会按浅色主题把状态栏前景写成黑色，
- * 这里在页面 onShow 再拉回白色，避免深色品牌区顶部出现黑字状态栏。
- */
-onShow(() => {
-  // #ifndef H5
-  uni.setNavigationBarColor({
-    frontColor: "#ffffff",
-    backgroundColor: "#3548C8",
-  });
-  // #endif
-});
-
-/** 登录提交 — 字段验证 → 需要时弹出安全验证 → 自动登录 */
+/** 登录提交 — 防抖 + 字段验证 + 滑块校验 + 错误提示 + 记住密码 */
 async function handleSubmit() {
-  if (loading.value) return;
+  if (loading.value)
+    return
 
-  const { valid } = await loginFormRef.value.validate();
-  if (!valid) return;
-
+  // 滑块验证前置校验
   if (captchaState.enable && !sliderPassed.value) {
-    openCaptcha();
-    return;
+    uni.showToast({ title: t('login.sliderRequired'), icon: 'none' })
+    return
   }
 
-  await doLogin();
-}
-
-/** 打开安全验证：每次打开都取一张新验证码，避免 60 秒过期 */
-async function openCaptcha() {
-  captchaVisible.value = true;
-  await getLoginCaptcha();
-}
-
-/** 实际登录请求 */
-async function doLogin() {
-  loading.value = true;
+  loading.value = true
   try {
-    await userStore.login(loginFormData);
+    const { valid } = await loginFormRef.value.validate()
+    if (!valid) {
+      loading.value = false
+      return
+    }
+    await userStore.login(loginFormData)
     // 登录成功后处理记住密码：仅存储用户名，不存储密码
     if (loginFormData.remember) {
-      Storage.set(REMEMBER_ME_KEY, {
-        username: loginFormData.username,
-        remember: true,
-      });
-    } else {
-      Storage.remove(REMEMBER_ME_KEY);
+      Storage.set(REMEMBER_ME_KEY, { username: loginFormData.username, remember: true })
     }
-    uni.reLaunch({ url: redirect.value });
-  } catch {
-    uni.showToast({
-      title: t("login.loginFailed"),
-      icon: "none",
-      duration: 2500,
-    });
+    else {
+      Storage.remove(REMEMBER_ME_KEY)
+    }
+    uni.reLaunch({ url: redirect.value })
+  }
+  catch {
+    uni.showToast({ title: t('login.loginFailed'), icon: 'none', duration: 2500 })
     // 登录失败后自动刷新验证码并重置滑块
-    if (captchaState.enable) {
-      void getLoginCaptcha();
-      captchaVisible.value = true;
-    }
-  } finally {
-    loading.value = false;
+    if (captchaState.enable)
+      getLoginCaptcha()
+  }
+  finally {
+    loading.value = false
   }
 }
 
 /** 跳转注册页 */
 function goRegister() {
-  uni.navigateTo({ url: "/pages/login/register/index" });
+  uni.navigateTo({ url: '/pages/login/register/index' })
 }
 
 /** 跳转忘记密码页 */
 function goForget() {
-  uni.navigateTo({ url: "/pages/login/forget/index" });
+  uni.navigateTo({ url: '/pages/login/forget/index' })
 }
 
 /** 第三方 OAuth 登录 */
 async function handleOAuth(provider: OAuthProvider) {
-  // #ifdef MP-WEIXIN
-  if (provider === "wechat") {
-    loading.value = true;
-    try {
-      await wxLogin();
-      uni.reLaunch({ url: redirect.value });
-    } catch {
-      uni.showToast({ title: t("login.oauthFailed"), icon: "none" });
-    } finally {
-      loading.value = false;
-    }
-    return;
-  }
-  // #endif
   try {
-    const result = await AuthAPI.getOAuthLoginUrl(provider);
+    const result = await AuthAPI.getOAuthLoginUrl(provider)
     if (result?.url) {
       // #ifdef H5
-      window.location.href = result.url;
+      window.location.href = result.url
       // #endif
       // #ifdef MP-WEIXIN
       uni.setClipboardData({
         data: result.url,
         success: () => {
-          uni.showToast({ title: t("login.oauthCopyTip"), icon: "none" });
+          uni.showToast({ title: t('login.oauthCopyTip'), icon: 'none' })
         },
-      });
+      })
       // #endif
     }
-  } catch {
-    uni.showToast({ title: t("login.oauthFailed"), icon: "none" });
+  }
+  catch {
+    uni.showToast({ title: t('login.oauthFailed'), icon: 'none' })
   }
 }
 </script>
 
 <template>
   <view class="login-page">
-    <!-- 品牌头部：从导航栏延续下来的满幅渐变，作为整页的构图起点 -->
-    <view class="login-hero">
-      <text class="login-hero__monogram" aria-hidden="true">F</text>
-      <view class="login-hero__brand">
-        <view class="brand-mark" aria-hidden="true">
-          <image class="brand-mark__logo" :src="brandLogo" mode="aspectFit" />
-        </view>
-        <view class="brand-copy">
-          <text class="brand-copy__name">{{ brandTitle }}</text>
-          <text class="brand-copy__line">{{ brandSubtitle }}</text>
-        </view>
-      </view>
+    <!-- Brand area -->
+    <view class="login-brand">
+      <image class="brand-logo" :src="brandLogo" mode="aspectFit" />
+      <text class="brand-title">
+        {{ brandTitle }}
+      </text>
+      <wd-text class="brand-subtitle" :text="brandSubtitle" />
     </view>
 
-    <!-- 表单面板：白色圆角上沿轻轻叠在品牌区上，成为页面下半部的“纸面” -->
-    <view class="login-panel">
-      <view class="login-panel__head">
-        <text class="login-panel__title" aria-role="heading" aria-level="1">{{
-          t("login.cardTitle")
-        }}</text>
-        <text class="login-panel__subtitle">{{ t("login.cardSubtitle") }}</text>
-      </view>
+    <!-- Form card -->
+    <view class="login-card">
+      <text class="login-card__title">
+        {{ t('login.cardTitle') }}
+      </text>
 
-      <wd-form
-        ref="loginFormRef"
-        :model="loginFormData"
-        :schema="loginSchema"
-        class="login-form"
-      >
-        <view class="form-field">
-          <text class="form-field__label">{{ t("common.form.username") }}</text>
-          <wd-form-item
-            prop="username"
-            title-width="0"
-            custom-style="margin: 0; padding: 0;"
-          >
-            <wd-input
-              v-model="loginFormData.username"
-              :aria-label="t('common.form.username')"
-              :placeholder="t('common.form.usernamePlaceholder')"
-              clearable
-              confirm-type="next"
-              :compact="false"
-              prefix-icon="user"
-              @confirm="handleSubmit"
-            />
-          </wd-form-item>
+      <wd-form ref="loginFormRef" :model="loginFormData" :schema="loginSchema">
+        <!-- Username — wot 原生 wd-input，前缀图标走 prefix-icon 属性 -->
+        <wd-form-item prop="username" custom-style="margin-bottom: 14rpx; padding-left: 0; padding-right: 0;">
+          <wd-input
+            v-model="loginFormData.username"
+            :placeholder="t('common.form.usernamePlaceholder')"
+            clearable
+            confirm-type="next"
+            :compact="false"
+            prefix-icon="user"
+            @confirm="handleSubmit"
+          />
+        </wd-form-item>
+
+        <!-- Password — show-password 自动启用密码可见性切换 -->
+        <wd-form-item prop="password" custom-style="margin-bottom: 14rpx; padding-left: 0; padding-right: 0;">
+          <wd-input
+            v-model="loginFormData.password"
+            :placeholder="t('common.form.passwordPlaceholder')"
+            clearable
+            show-password
+            confirm-type="go"
+            :compact="false"
+            prefix-icon="lock"
+            @confirm="handleSubmit"
+          />
+        </wd-form-item>
+
+        <!-- Slider Captcha — wd-slide-verify 滑块拖动验证（条件显示） -->
+        <wd-form-item v-if="captchaState.enable" custom-style="margin-bottom: 14rpx; padding-left: 0; padding-right: 0;">
+          <FaPuzzleCaptcha
+            ref="sliderCaptchaRef"
+            :bg-image="captchaState.img_base"
+            :piece-image="captchaState.piece_base"
+            :piece-y="captchaState.piece_y"
+            :piece-width="captchaState.piece_width"
+            :piece-height="captchaState.piece_height"
+            :bg-width="captchaState.bg_width"
+            :bg-height="captchaState.bg_height"
+            :passed="sliderPassed"
+            :loading="loading"
+            :text="t('login.puzzleText')"
+            :success-text="t('login.sliderSuccessText')"
+            @verify="handleSliderSuccess"
+            @refresh="getLoginCaptcha"
+          />
+        </wd-form-item>
+
+        <!-- 记住密码 + 忘记密码 -->
+        <view class="login-options">
+          <wd-checkbox v-model="loginFormData.remember" size="18px">
+            {{ t('login.remember') }}
+          </wd-checkbox>
+          <wd-text class="forgot-link" :text="t('login.forgot')" type="primary" @click="goForget" />
         </view>
 
-        <view class="form-field form-field--last">
-          <text class="form-field__label">{{ t("common.form.password") }}</text>
-          <wd-form-item
-            prop="password"
-            title-width="0"
-            custom-style="margin: 0; padding: 0;"
-          >
-            <wd-input
-              v-model="loginFormData.password"
-              :aria-label="t('common.form.password')"
-              :placeholder="t('common.form.passwordPlaceholder')"
-              clearable
-              show-password
-              confirm-type="go"
-              :compact="false"
-              prefix-icon="lock"
-              @confirm="handleSubmit"
-            />
-          </wd-form-item>
-        </view>
-      </wd-form>
-
-      <!-- 记住密码 + 忘记密码 -->
-      <view class="login-options">
-        <wd-checkbox v-model="loginFormData.remember" size="18px">
-          {{ t("login.remember") }}
-        </wd-checkbox>
-        <view
-          class="tap-target login-forgot"
-          aria-role="button"
-          :aria-label="t('login.forgot')"
-          tabindex="0"
-          @click="goForget"
-          @keyup.enter="goForget"
-        >
-          <text class="login-forgot__text">{{ t("login.forgot") }}</text>
-        </view>
-      </view>
-
-      <!-- 唯一主 CTA -->
-      <wd-button
-        class="login-submit"
-        type="primary"
-        :loading="loading"
-        block
-        @click="handleSubmit"
-      >
-        <text
-          class="login-submit__text"
-          style="
-            color: #ffffff !important;
-            -webkit-text-fill-color: #ffffff !important;
-          "
-          >{{ loading ? t("login.submitting") : t("login.submit") }}</text
-        >
-      </wd-button>
-
-      <!-- 第三方登录：低饱和，不与主 CTA 抢层级 -->
-      <view class="login-oauth">
-        <view class="login-oauth__head">
-          <view class="login-oauth__rule" />
-          <text class="login-oauth__title">{{ t("login.thirdParty") }}</text>
-          <view class="login-oauth__rule" />
-        </view>
-        <view class="login-oauth__row">
-          <view
-            class="oauth-item"
-            hover-class="oauth-item--pressed"
-            aria-role="button"
-            :aria-label="t('login.wechat')"
-            tabindex="0"
-            @click="handleOAuth('wechat')"
-            @keyup.enter="handleOAuth('wechat')"
-          >
-            <view class="oauth-item__icon" style="background-color: #07c160">
-              <image
-                class="oauth-item__img"
-                src="/static/icons/wechat.svg"
-                mode="aspectFit"
-              />
-            </view>
-            <text class="oauth-item__label">{{ t("login.wechat") }}</text>
-          </view>
-          <view
-            class="oauth-item"
-            hover-class="oauth-item--pressed"
-            aria-role="button"
-            :aria-label="t('login.qq')"
-            tabindex="0"
-            @click="handleOAuth('qq')"
-            @keyup.enter="handleOAuth('qq')"
-          >
-            <view class="oauth-item__icon" style="background-color: #12b7f5">
-              <image
-                class="oauth-item__img"
-                src="/static/icons/qq.svg"
-                mode="aspectFit"
-              />
-            </view>
-            <text class="oauth-item__label">{{ t("login.qq") }}</text>
-          </view>
-          <view
-            class="oauth-item"
-            hover-class="oauth-item--pressed"
-            aria-role="button"
-            :aria-label="t('login.gitee')"
-            tabindex="0"
-            @click="handleOAuth('gitee')"
-            @keyup.enter="handleOAuth('gitee')"
-          >
-            <view class="oauth-item__icon" style="background-color: #c71d23">
-              <image
-                class="oauth-item__img"
-                src="/static/icons/gitee.svg"
-                mode="aspectFit"
-              />
-            </view>
-            <text class="oauth-item__label">{{ t("login.gitee") }}</text>
-          </view>
-          <view
-            class="oauth-item"
-            hover-class="oauth-item--pressed"
-            aria-role="button"
-            :aria-label="t('login.github')"
-            tabindex="0"
-            @click="handleOAuth('github')"
-            @keyup.enter="handleOAuth('github')"
-          >
-            <view class="oauth-item__icon" style="background-color: #24292f">
-              <image
-                class="oauth-item__img"
-                src="/static/icons/github.svg"
-                mode="aspectFit"
-              />
-            </view>
-            <text class="oauth-item__label">{{ t("login.github") }}</text>
-          </view>
-        </view>
-      </view>
-
-      <view class="login-footer">
-        <text class="login-footer__text">{{ t("login.noAccount") }}</text>
-        <view
-          class="tap-target login-footer__link"
-          aria-role="button"
-          :aria-label="t('login.toRegister')"
-          tabindex="0"
-          @click="goRegister"
-          @keyup.enter="goRegister"
-        >
-          <text class="login-footer__link-text">{{
-            t("login.toRegister")
-          }}</text>
-        </view>
-      </view>
-    </view>
-
-    <!-- 安全验证弹层：点击登录后出现，验证码按需生成，避免长时间未操作过期 -->
-    <wd-popup
-      v-model="captchaVisible"
-      position="bottom"
-      :safe-area-inset-bottom="true"
-      custom-style="border-radius: 28rpx 28rpx 0 0; padding: 28rpx 32rpx calc(28rpx + env(safe-area-inset-bottom)); background: var(--wot-bg-filled-content, #FFFFFF);"
-    >
-      <view class="captcha-popup">
-        <view class="captcha-popup__grabber" aria-hidden="true" />
-        <view class="captcha-popup__head">
-          <view class="captcha-popup__titles">
-            <text class="captcha-popup__title">{{
-              t("login.securityVerify")
-            }}</text>
-            <text class="captcha-popup__tip">{{
-              t("login.securityVerifyTip")
-            }}</text>
-          </view>
-          <view
-            class="tap-target captcha-popup__close"
-            aria-role="button"
-            :aria-label="t('common.close')"
-            @click="captchaVisible = false"
-          >
-            <wd-icon name="close" size="20px" />
-          </view>
-        </view>
-        <FaPuzzleCaptcha
-          ref="sliderCaptchaRef"
-          :bg-image="captchaState.img_base"
-          :piece-image="captchaState.piece_base"
-          :piece-y="captchaState.piece_y"
-          :piece-width="captchaState.piece_width"
-          :piece-height="captchaState.piece_height"
-          :bg-width="captchaState.bg_width"
-          :bg-height="captchaState.bg_height"
-          :passed="sliderPassed"
+        <!-- Submit -->
+        <wd-button
+          class="login-submit"
+          type="primary"
           :loading="loading"
-          :text="t('login.puzzleText')"
-          :success-text="t('login.sliderSuccessText')"
-          @verify="handleSliderSuccess"
-          @refresh="getLoginCaptcha"
-        />
-      </view>
-    </wd-popup>
+          block
+          @click="handleSubmit"
+        >
+          {{ loading ? t('login.submitting') : t('login.submit') }}
+        </wd-button>
+      </wd-form>
+    </view>
+
+    <!-- OAuth Login -->
+    <view class="oauth-section">
+      <wd-divider>{{ t('login.thirdParty') }}</wd-divider>
+      <wd-grid :column="4" clickable :gutter="10">
+        <!-- WeChat -->
+        <wd-grid-item @click="handleOAuth('wechat')">
+          <view class="oauth-btn__icon" style="background: #07C160">
+            <image class="oauth-btn__iconify" src="/static/icons/wechat.svg" />
+          </view>
+          <wd-text class="oauth-btn__label" :text="t('login.wechat')" />
+        </wd-grid-item>
+
+        <!-- QQ -->
+        <wd-grid-item @click="handleOAuth('qq')">
+          <view class="oauth-btn__icon" style="background: #12B7F5">
+            <image class="oauth-btn__iconify" src="/static/icons/qq.svg" />
+          </view>
+          <wd-text class="oauth-btn__label" :text="t('login.qq')" />
+        </wd-grid-item>
+
+        <!-- Gitee -->
+        <wd-grid-item @click="handleOAuth('gitee')">
+          <view class="oauth-btn__icon" style="background: #C71D23">
+            <image class="oauth-btn__iconify" src="/static/icons/gitee.svg" />
+          </view>
+          <wd-text class="oauth-btn__label" :text="t('login.gitee')" />
+        </wd-grid-item>
+
+        <!-- GitHub -->
+        <wd-grid-item @click="handleOAuth('github')">
+          <view class="oauth-btn__icon" style="background: #24292F">
+            <image class="oauth-btn__iconify" src="/static/icons/github.svg" />
+          </view>
+          <wd-text class="oauth-btn__label" :text="t('login.github')" />
+        </wd-grid-item>
+      </wd-grid>
+    </view>
+
+    <!-- Footer -->
+    <view class="login-footer">
+      <wd-text class="login-footer__text" :text="t('login.noAccount')" />
+      <wd-text class="login-footer__link" :text="t('login.toRegister')" type="primary" @click="goRegister" />
+    </view>
   </view>
 </template>
 
 <style lang="scss" scoped>
-/* ============================================================
-   登录页构图：品牌渐变头部（与导航栏同色，满幅） + 上叠的白色表单面板
-   所有高度预算按 390×844（自定义导航，整页 844px）校准，
-   一屏不滚动；小屏用 max-height 断点收紧，极矮屏才允许滚动。
-   ============================================================ */
 .login-page {
-  position: relative;
   display: flex;
   flex-direction: column;
-  width: 100%;
-  /* 自定义导航栏：页面从屏幕最顶部开始，品牌区直接承接状态栏氛围 */
+  align-items: center;
+  /* H5 下 100vh 包含导航栏，使用uni-app的可用视口高度变量避免溢出 */
   /* #ifdef H5 */
-  height: 100vh;
-  height: 100dvh;
+  height: calc(100vh - 44px);
   /* #endif */
   /* #ifndef H5 */
   height: 100vh;
   /* #endif */
+  padding: 40rpx 64rpx 0;
+  padding-bottom: calc(32rpx + env(safe-area-inset-bottom));
+  /* 接入全局水滴渐变（--drop-bg 由 App.vue 按主题色定义，暗色回退纯色由下方规则接管） */
+  background: var(--drop-bg, #F9F9F9);
   overflow-x: hidden;
   overflow-y: auto;
-  background: #ffffff;
   box-sizing: border-box;
-  -webkit-tap-highlight-color: transparent;
-
-  &::-webkit-scrollbar {
-    width: 0;
-    height: 0;
-  }
 }
 
-/* ===== Brand hero ===== */
-.login-hero {
-  position: relative;
-  z-index: 1;
-  flex: 0 0 276px;
-  width: 100%;
-  padding: 32px 24px 0;
-  overflow: hidden;
-  box-sizing: border-box;
-  color: #ffffff;
-  background-color: #3548c8;
-  background-image:
-    radial-gradient(
-      70% 52% at 92% 88%,
-      rgb(255 255 255 / 14%) 0%,
-      rgb(255 255 255 / 0%) 66%
-    ),
-    linear-gradient(180deg, #3548c8 0%, #4155de 62%, #6d5bff 100%);
-
-  /* 品牌字母水印：只作为氛围，不承载信息 */
-  &__monogram {
-    position: absolute;
-    top: -18px;
-    right: -10px;
-    z-index: 0;
-    font-family: Inter, "SF Pro Display", system-ui, sans-serif;
-    font-size: 212px;
-    font-weight: 800;
-    line-height: 1;
-    letter-spacing: -0.08em;
-    color: rgb(255 255 255 / 7%);
-    pointer-events: none;
-    user-select: none;
-  }
-
-  &__brand {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 16px;
-    max-width: 100%;
-    margin-top: 96px;
-    animation: login-brand-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  }
+/* 暗黑模式下整页背景变深，消除白色断层（wot 根类为 wot-theme-dark） */
+.wot-theme-dark .login-page {
+  @apply wot-bg-filled-bottom;
 }
 
-.brand-mark {
+/* ===== Brand ===== */
+.login-brand {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  width: 66px;
-  height: 66px;
-  padding: 4px;
+  padding-top: 48rpx;
+  padding-bottom: 32rpx;
+  gap: 10rpx;
   flex-shrink: 0;
-  box-sizing: border-box;
-  background: #ffffff;
-  border-radius: 20px;
-  box-shadow: 0 12px 26px rgb(23 32 90 / 28%);
 
-  &__logo {
-    display: block;
-    width: 58px;
-    height: 58px;
-    border-radius: 17px;
+  .brand-logo {
+    width: 104rpx;
+    height: 104rpx;
   }
-}
 
-.brand-copy {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-
-  &__name {
-    display: block;
-    overflow: hidden;
-    font-size: 24px;
+  .brand-title {
+    font-size: var(--font-3xl, 48rpx);
     font-weight: 700;
-    line-height: 1.2;
-    letter-spacing: -0.015em;
-    color: #ffffff;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    /* 亮色下使用主题色渐变文字，品牌识别度更高（background-clip 不生效时回退主题主色） */
+    background: linear-gradient(135deg, var(--fa-brand-blue, #4F6BFF) 0%, var(--fa-brand-violet, #6D5BFF) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: var(--wot-primary-6, #1C64FD);
+
+    /* 暗黑模式下使用纯白，提升品牌标题醒目度 */
+    .wot-theme-dark & {
+      background: none;
+      -webkit-background-clip: initial;
+      background-clip: initial;
+      -webkit-text-fill-color: initial;
+      color: #FFFFFF;
+    }
   }
 
-  &__line {
-    display: -webkit-box;
-    overflow: hidden;
-    max-width: 244px;
-    margin-top: 5px;
-    font-size: 12px;
-    font-weight: 400;
-    line-height: 1.45;
-    color: rgb(255 255 255 / 92%);
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    word-break: break-word;
+  .brand-subtitle {
+    font-size: var(--font-md, 28rpx);
+    @apply wot-text-text-auxiliary;
+
+    /* 暗黑下提亮到 --text-color-2，避免 #9CA3AF 在深底上偏暗 */
+    .wot-theme-dark & {
+      @apply wot-text-text-secondary;
+    }
   }
 }
 
-/* ===== Form sheet ===== */
-.login-panel {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
+/* ===== Card（不再是毛玻璃，使用纯色背景 + 与页面背景形成层级差） ===== */
+.login-card {
   width: 100%;
-  min-height: 0;
-  margin-top: -24px;
-  padding: 24px 24px calc(16px + env(safe-area-inset-bottom));
-  box-sizing: border-box;
-  background: #ffffff;
-  border-radius: 24px 24px 0 0;
-  box-shadow: 0 -12px 34px rgb(24 34 92 / 16%);
-  animation: login-panel-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  /* 亮色下默认带主题色最浅阶，避免一片纯白；--card-bg-color 可被外部覆盖 */
+  background: var(--card-bg-color, var(--wot-bg-filled-content, #FFFFFF));
+  border-radius: var(--fa-radius-md, 24rpx);
+  padding: 32rpx;
+  /* 与 Web 卡片一致：中性描边，不跟随主题色 */
+  border: 2rpx solid var(--fa-border, #E6E8EC);
+  box-shadow: var(--shadow-md, 0 8rpx 32rpx rgba(15, 23, 42, 0.04));
+  margin-bottom: 12rpx;
+  flex-shrink: 0;
 
-  &__head {
-    flex-shrink: 0;
-    margin-bottom: 24px;
+  /* 暗黑模式：卡片用深色 2 级，页面背景用深色 1 级，形成细微层级差 */
+  .wot-theme-dark & {
+    @apply wot-bg-filled-content;
+    border-color: var(--border-color, #2C2C2E);
+    box-shadow: 0 8rpx 32rpx rgba(0, 0, 0, 0.2);
   }
 
   &__title {
     display: block;
-    font-size: 26px;
-    font-weight: 700;
-    line-height: 1.2;
-    letter-spacing: -0.02em;
-    color: #111827;
-  }
-
-  &__subtitle {
-    display: block;
-    margin-top: 8px;
-    font-size: 13px;
-    line-height: 1.45;
-    color: #5b6472;
-  }
-}
-
-/* 入场只做一次轻微上浮，避免登录页的第一帧是一次硬切换 */
-@keyframes login-brand-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes login-panel-in {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* ===== Form fields ===== */
-.login-form {
-  flex-shrink: 0;
-}
-
-.form-field {
-  margin-bottom: 16px;
-
-  &--last {
-    margin-bottom: 0;
-  }
-
-  &__label {
-    display: block;
-    margin: 0 0 8px;
-    font-size: 12px;
+    font-size: var(--font-xl, 36rpx);
     font-weight: 600;
-    line-height: 1.5;
-    letter-spacing: 0.01em;
-    color: #4b5563;
+    @apply wot-text-text-main;
+    margin-bottom: 18rpx;
+
+    /* 暗黑模式下使用纯白，提升卡片标题醒目度 */
+    .wot-theme-dark & {
+      color: #FFFFFF;
+    }
   }
 }
 
-/* 去掉 wd-form-item 的 cell 外壳，让输入框直接落在面板网格上 */
-.login-form :deep(.wd-form-item) {
-  margin: 0;
-  padding: 0;
+.login-submit :deep(.wd-button) {
+  border-radius: var(--fa-radius-sm, 16rpx);
 }
 
-.login-form :deep(.wd-form-item .wd-cell) {
-  --wot-cell-bg: transparent;
-
-  padding: 0;
+.login-submit {
+  border-radius: var(--fa-radius-sm, 16rpx);
 }
 
-/* MP 端插槽静态判定会渲染空 left 列，隐藏后输入框才能满宽 */
-.login-form :deep(.wd-form-item .wd-cell__left) {
-  display: none;
+/* 输入框微调 — 圆角加大 + 主题色边框 + 轻阴影，从"方方正正"变"圆润悬浮" */
+:deep(.wd-input) {
+  border-radius: var(--fa-radius-sm, 16rpx);
+  /* 亮色下主题色浅阶边框与卡片边框呼应，白色底在淡色卡片上形成浮层 */
+  border: 2rpx solid var(--wot-primary-2, var(--wot-border-main, #EAECF0));
+  box-shadow: 0 4rpx 16rpx rgba(15, 23, 42, 0.05);
 }
 
-.login-form :deep(.wd-form-item .wd-cell__right) {
-  flex: 1;
-  min-width: 0;
-}
-
-.login-form :deep(.wd-form-item .wd-cell__value) {
-  width: 100%;
-}
-
-.login-form :deep(.wd-form-item__error-message) {
-  margin: 8px 0 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: #d92d20;
-}
-
-/* 输入框：软色块 + 无边框，聚焦时出现品牌描边，触控高度 50px */
-.login-form :deep(.wd-input) {
-  --wot-input-bg: transparent;
-  --wot-input-inner-height: 24px;
-  --wot-input-inner-font-size: 15px;
-  --wot-input-inner-color: #111827;
-  --wot-input-inner-placeholder-color: #5b6472;
-  --wot-input-icon-color: #6b7280;
-  --wot-input-icon-font-size: 18px;
-  --wot-input-icon-margin: 10px;
-
-  height: 50px;
-  padding: 0 16px;
-  box-sizing: border-box;
-  background: #f4f6fb;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  transition:
-    background-color 0.18s ease,
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
-}
-
-.login-form :deep(.wd-input__prefix) {
-  color: #4f6bff;
-}
-
-.login-form :deep(.wd-input__prefix .wd-input__icon) {
-  color: #4f6bff;
-}
-
-.login-form :deep(.wd-input__inner) {
-  caret-color: #4f6bff;
-}
-
-/* 密码可见 / 清空图标：视觉保持 18px，点击热区扩到 44px；
-   -8px 让图标视觉中心仍贴近输入框右侧，不因热区变大而显得内缩 */
-.login-form :deep(.wd-input__suffix) {
-  display: flex;
-  align-items: center;
-  height: 44px;
-  min-height: 44px;
-  margin-right: -8px;
-}
-
-.login-form :deep(.wd-input__suffix .wd-input__icon),
-.login-form :deep(.wd-input__clear) {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  box-sizing: border-box;
-}
-
+/* H5 聚焦态：主题色描边 + 淡色光晕（MP 端不支持 :focus-within，跳过） */
 /* #ifdef H5 */
-.login-form :deep(.wd-input:focus-within) {
-  background: #ffffff;
-  border-color: #4f6bff;
-  box-shadow: 0 0 0 3px rgb(79 107 255 / 12%);
+:deep(.wd-input:focus-within) {
+  border-color: var(--wot-primary-6, #1C64FD);
+  box-shadow: 0 0 0 4rpx var(--wot-primary-1, #F5F8FF);
 }
 /* #endif */
 
-/* ===== Remember / Forgot ===== */
+/* cell 容器回归透明：亮色下消除输入框外围的白色方形区域，暗色下消除纯黑块，
+   让自带圆角+边框的输入框直接显示在卡片上 */
+:deep(.wd-cell) {
+  --wot-cell-bg: transparent;
+}
+
+/* 滑块验证 — 滑块按钮默认纯白（filled-oppo）在浅灰轨道上不明显；同时整个滑块行
+   默认浅灰底在淡主题色卡片上也几乎隐形，只有拖动时才变色。
+   统一改为与输入框一致的"白底 + 主题色边框 + 轻阴影"浮层语言，静态即可见 */
+:deep(.wd-slide-verify) {
+  /* 整行容器：白底替代浅灰轨道，静态可见 */
+  --wot-slide-verify-bg: #FFFFFF;
+  /* 滑块按钮：主题色描边 + 图标，白底保留 */
+  --wot-slide-verify-button-bg: #FFFFFF;
+  --wot-slide-verify-button-border-color: var(--wot-primary-6, #1C64FD);
+  --wot-slide-verify-button-color: var(--wot-primary-6, #1C64FD);
+  --wot-slide-verify-button-shadow: 0 4rpx 12rpx rgba(15, 23, 42, 0.12);
+  /* 与输入框呼应的边框 + 浮层阴影 */
+  overflow: hidden;
+  border: 2rpx solid var(--wot-primary-2, var(--wot-border-main, #EAECF0));
+  border-radius: var(--fa-radius-sm, 16rpx);
+  box-shadow: 0 4rpx 16rpx rgba(15, 23, 42, 0.05);
+}
+
+/* 成功文案默认隐藏：Wot 初始轨道宽度不为 0 时会从滑块两侧漏出 */
+:deep(.wd-slide-verify__track-text) {
+  opacity: 0;
+}
+
+:deep(.wd-slide-verify.is-success .wd-slide-verify__track-text) {
+  opacity: 1;
+}
+
+.wot-theme-dark .login-page :deep(.wd-input) {
+  /* 比卡片背景（filled-content）亮一档，输入框在暗色卡片上凸起有层次 */
+  --wot-input-bg: var(--wot-coolgrey-8, var(--wot-filled-content));
+  border-color: var(--wot-border-main, #2C2C2E);
+  box-shadow: none;
+}
+
+.wot-theme-dark .login-page :deep(.wd-slide-verify) {
+  /* 滑块行与按钮：默认纯黑（filled-oppo）/纯黑轨道在暗色下均不可见，
+     统一改亮一档底色 + 主题色描边/图标，与输入框的暗色浮层语言一致 */
+  --wot-slide-verify-bg: var(--wot-coolgrey-8, var(--wot-filled-content));
+  --wot-slide-verify-button-bg: var(--wot-coolgrey-8, var(--wot-filled-content));
+  --wot-slide-verify-button-border-color: var(--wot-primary-5, #4480FF);
+  --wot-slide-verify-button-color: var(--wot-primary-5, #4480FF);
+  --wot-slide-verify-button-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.4);
+  border-color: var(--wot-border-main, #2C2C2E);
+  box-shadow: none;
+}
+
+:deep(.wd-form-item) {
+  margin-bottom: 14rpx;
+  /* 去掉 wd-cell 自带左右内边距，使输入框/滑块与登录按钮同宽 */
+  padding-left: 0;
+  padding-right: 0;
+}
+
+/* ===== 记住密码 + 忘记密码 ===== */
 .login-options {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 44px;
-  margin: 2px 0 14px;
-  flex-shrink: 0;
-
-  :deep(.wd-checkbox) {
-    --wot-checkbox-icon-size: 18px;
-    --wot-checkbox-label-font-size: 13px;
-    --wot-checkbox-label-color: #4b5563;
-    --wot-checkbox-label-margin: 8px;
-    --wot-checkbox-unchecked-color: #6b7280;
-
-    min-height: 44px;
-  }
+  margin-bottom: 16rpx;
 }
 
-.login-forgot {
-  margin-right: -8px;
-
-  &__text {
-    font-size: 13px;
-    font-weight: 600;
-    color: #3d55e0;
-  }
+.forgot-link {
+  font-size: var(--font-md, 28rpx);
 }
 
-/* ===== Primary CTA ===== */
-.login-submit {
-  flex-shrink: 0;
-  margin-bottom: 24px;
+/* ===== OAuth Section ===== */
+.oauth-section {
   width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 52px;
-  padding: 0 20px;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: #ffffff;
-  background: linear-gradient(135deg, #4055e6 0%, #5a49e0 100%);
-  border: none;
-  border-radius: 12px;
-  box-shadow: 0 10px 24px rgb(64 85 230 / 26%);
-}
-
-.login-submit__text {
-  color: #ffffff;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.login-submit.wd-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 52px;
-  padding: 0 20px;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: #ffffff;
-  background: linear-gradient(135deg, #4055e6 0%, #5a49e0 100%);
-  border: none;
-  border-radius: 12px;
-  box-shadow: 0 10px 24px rgb(64 85 230 / 26%);
-}
-
-.login-submit:active {
-  background: linear-gradient(135deg, #3448d0 0%, #4b3bc8 100%);
-  box-shadow: 0 6px 16px rgb(64 85 230 / 22%);
-}
-
-/* H5 键盘焦点：登录页的辅助入口也要有可见焦点 */
-/* #ifdef H5 */
-.login-submit:focus-visible {
-  outline: 2px solid #1b2559;
-  outline-offset: 3px;
-}
-
-.tap-target:focus-visible,
-.oauth-item:focus-visible {
-  outline: 2px solid var(--fa-brand-blue, #4f6bff);
-  outline-offset: 2px;
-}
-/* #endif */
-
-/* ===== Third-party ===== */
-.login-oauth {
+  margin-top: 8rpx;
   flex-shrink: 0;
-  margin-top: 8px;
 
-  &__head {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  &__rule {
-    flex: 1;
-    height: 1px;
-    background: #eceef3;
-  }
-
-  &__title {
-    flex-shrink: 0;
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 16px;
-    letter-spacing: 0.04em;
-    color: #5b6472;
-  }
-
-  &__row {
-    display: flex;
-    flex-direction: row;
-    align-items: flex-start;
-    justify-content: space-between;
-    margin-top: 12px;
+  /* 去掉宫格项默认填充背景，仅保留图标/文字与轻量点击反馈 */
+  :deep(.wd-grid-item) {
+    --wot-grid-item-bg: transparent;
   }
 }
 
-.oauth-item {
+/* ===== 微信一键登录区域 ===== */
+.wx-login-section {
+  margin-bottom: 16rpx;
+
+  :deep(.wd-button) {
+    height: 88rpx;
+    font-size: 30rpx;
+  }
+}
+
+.oauth-btn__icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 36rpx;
   display: flex;
-  flex: 1;
-  flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 2px;
-  box-sizing: border-box;
-  border-radius: 12px;
-  transition: opacity 0.15s ease;
+  justify-content: center;
+}
 
-  &--pressed {
-    opacity: 0.62;
-  }
+.oauth-btn__iconify {
+  width: 40rpx;
+  height: 40rpx;
+}
 
-  &__icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-  }
-
-  &__img {
-    display: block;
-    width: 22px;
-    height: 22px;
-  }
-
-  &__label {
-    margin-top: 8px;
-    font-size: 12px;
-    line-height: 16px;
-    color: #5b6472;
-  }
+.oauth-btn__label {
+  font-size: var(--font-xs, 20rpx);
+  @apply wot-text-text-auxiliary;
 }
 
 /* ===== Footer ===== */
@@ -1057,347 +626,24 @@ async function handleOAuth(provider: OAuthProvider) {
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-height: 44px;
-  margin-top: auto;
+  gap: 8rpx;
+  padding: 12rpx 0 0;
   flex-shrink: 0;
 
   &__text {
-    font-size: 13px;
-    line-height: 1.4;
-    color: #5b6472;
+    font-size: var(--font-md, 28rpx);
+    @apply wot-text-text-auxiliary;
   }
 
   &__link {
-    margin-right: -8px;
-
-    &-text {
-      font-size: 13px;
-      font-weight: 600;
-      line-height: 1.4;
-      color: #3d55e0;
-    }
+    font-size: var(--font-md, 28rpx);
   }
 }
 
-/* ===== Dark mode ===== */
-.wot-theme-dark .login-page {
-  background: #101216;
-}
-
-.wot-theme-dark .login-panel {
-  background: #15181e;
-  box-shadow: 0 -12px 34px rgb(0 0 0 / 42%);
-
-  .login-panel__title {
-    color: #f3f4f6;
-  }
-
-  .login-panel__subtitle {
-    color: #a3aab8;
-  }
-}
-
-.wot-theme-dark .form-field__label {
-  color: #a3aab8;
-}
-
-.wot-theme-dark .login-form :deep(.wd-input) {
-  --wot-input-inner-color: #f3f4f6;
-  --wot-input-inner-placeholder-color: #8b93a1;
-
-  background: #1d222b;
-  border-color: #262b34;
-}
-
-/* #ifdef H5 */
-.wot-theme-dark .login-form :deep(.wd-input:focus-within) {
-  background: #1a2029;
-  border-color: #6d8bff;
-  box-shadow: 0 0 0 3px rgb(109 139 255 / 16%);
-}
-/* #endif */
-
-.wot-theme-dark .login-options :deep(.wd-checkbox) {
-  --wot-checkbox-label-color: #a3aab8;
-  --wot-checkbox-unchecked-color: #8a94a6;
-}
-
-/* 暗色下默认错误红 #D92D20 在 #15181E 上只有 3.68:1，提到 AA */
-.wot-theme-dark .login-form :deep(.wd-form-item__error-message) {
-  color: #ff8a80;
-}
-
-.wot-theme-dark .login-forgot__text,
-.wot-theme-dark .login-footer__link-text {
-  color: #9bb0ff;
-}
-
-.wot-theme-dark .login-oauth__rule {
-  background: #262b34;
-}
-
-.wot-theme-dark .login-oauth__title,
-.wot-theme-dark .oauth-item__label,
-.wot-theme-dark .login-footer__text {
-  color: #a3aab8;
-}
-
-/* GitHub 的深色圆在暗色面板上容易和背景融在一起，加一圈极淡的内描边 */
-.wot-theme-dark .oauth-item__icon {
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
-}
-
-/* ===== 小屏收紧（高度断点，不改横向布局） ===== */
-@media (max-width: 360px) {
-  .brand-copy__line {
-    max-width: 190px;
-  }
-}
-
-@media (max-height: 820px) {
-  .login-hero {
-    flex-basis: 246px;
-    padding-top: 28px;
-  }
-
-  .login-hero__brand {
-    margin-top: 84px;
-  }
-
-  .login-hero__monogram {
-    font-size: 188px;
-  }
-
-  .login-panel {
-    margin-top: -22px;
-    padding-top: 22px;
-    border-radius: 24px 24px 0 0;
-  }
-
-  .login-panel__head {
-    margin-bottom: 24px;
-  }
-
-  .login-panel__title {
-    font-size: 24px;
-  }
-
-  .form-field {
-    margin-bottom: 10px;
-  }
-
-  .login-form :deep(.wd-input) {
-    height: 48px;
-  }
-
-  .login-options {
-    margin-bottom: 10px;
-  }
-
-  .login-submit {
-    margin-bottom: 16px;
-  }
-
-  .login-oauth__row {
-    margin-top: 8px;
-  }
-
-  .oauth-item__icon {
-    width: 36px;
-    height: 36px;
-  }
-}
-
-@media (max-height: 800px) {
-  .login-hero {
-    flex-basis: 208px;
-    padding-top: 20px;
-  }
-
-  .login-hero__brand {
-    margin-top: 60px;
-  }
-
-  .brand-mark {
-    width: 56px;
-    height: 56px;
-    border-radius: 17px;
-  }
-
-  .brand-mark__logo {
-    width: 42px;
-    height: 42px;
-    border-radius: 12px;
-  }
-
-  .brand-copy__name {
-    font-size: 21px;
-  }
-
-  .login-panel {
-    margin-top: -20px;
-    padding-top: 20px;
-    padding-bottom: calc(10px + env(safe-area-inset-bottom));
-  }
-
-  .login-panel__title {
-    font-size: 23px;
-  }
-
-  .login-panel__head {
-    margin-bottom: 12px;
-  }
-
-  .login-panel__subtitle {
-    margin-top: 4px;
-    font-size: 12px;
-  }
-
-  .login-form :deep(.wd-input) {
-    height: 46px;
-  }
-
-  .login-options {
-    margin-bottom: 8px;
-  }
-
-  .login-submit {
-    margin-bottom: 12px;
-  }
-
-  .login-submit.wd-button {
-    height: 50px;
-  }
-
-  .login-oauth__row {
-    margin-top: 8px;
-  }
-
-  .login-oauth__head {
-    gap: 10px;
-  }
-
-  .oauth-item__icon {
-    width: 34px;
-    height: 34px;
-  }
-
-  .oauth-item__label {
-    margin-top: 4px;
-  }
-}
-
-/* 极矮屏（<600px）不再硬挤：允许页面自然滚动，保证元素不被压扁 */
-@media (max-height: 600px) {
-  .login-page {
-    height: auto;
-    min-height: 100vh;
-    overflow-y: auto;
-  }
-
-  .login-hero {
-    flex: 0 0 198px;
-  }
-}
-
-/* H5 桌面/平板：保留移动端构图，不把 390 的纸面拉成整屏表单 */
-@media (min-width: 600px) {
-  .login-page {
-    width: 430px;
-    height: 844px;
-    max-height: 100vh;
-    /* 用 top 位移而不是上下 margin：避免 margin 折叠把 body 整体顶下去，产生 28px 多余滚动 */
-    margin: 0 auto;
-    top: max(0px, calc((100vh - 844px) / 2));
-    border-radius: 28px;
-    box-shadow:
-      0 0 0 1px rgb(17 24 39 / 6%),
-      0 0 0 100vmax #eef2fb;
-  }
-
-  .login-hero {
-    border-radius: 24px 24px 0 0;
-  }
-
-  .wot-theme-dark .login-page {
-    box-shadow:
-      0 0 0 1px rgb(255 255 255 / 8%),
-      0 0 0 100vmax #090b0f;
-  }
-}
-
-/* 动效尊重系统偏好；关闭后页面仍以最终态直接出现 */
-@media (prefers-reduced-motion: reduce) {
-  .login-hero__brand,
-  .login-panel {
-    animation: none;
-  }
-}
-
-/* 安全验证弹层 */
-.captcha-popup {
-  width: 100%;
-  padding-top: 2px;
-
-  &__grabber {
-    width: 36px;
-    height: 4px;
-    margin: 0 auto 16px;
-    background: #e6e8ec;
-    border-radius: 999px;
-  }
-
-  &__head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 12px;
-  }
-
-  &__titles {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  &__title {
-    font-size: 19px;
-    font-weight: 600;
-    line-height: 1.35;
-    color: #111827;
-  }
-
-  &__tip {
-    font-size: 12px;
-    line-height: 1.5;
-    color: #5b6472;
-  }
-
-  &__close {
-    margin: -10px -8px 0 0;
-    color: #5b6472;
-  }
-
-  :deep(.fa-puzzle) {
-    margin: 4px auto 0;
-  }
-}
-
-.wot-theme-dark .captcha-popup {
-  &__grabber {
-    background: #2c313a;
-  }
-
-  &__title {
-    color: #f3f4f6;
-  }
-
-  &__tip,
-  &__close {
-    color: #a3aab8;
-  }
+/* MP 端兼容：wd-form-item 内部 wd-cell 因 uni-app 插槽静态声明（u-s）误判 label/title 插槽被使用，
+   showLeft=true 渲染空 left 区域（flex:1 占半宽），H5 端运行时插槽判定无此问题。
+   本页 form-item 无 title/label/prefix 内容，隐藏 left 安全，保证输入框与登录按钮同宽 */
+.login-card .wd-form-item .wd-cell__left {
+  display: none;
 }
 </style>

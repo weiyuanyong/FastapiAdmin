@@ -223,9 +223,8 @@ def traversal_to_tree(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     parent_node["children"] = []
                 if node not in parent_node["children"]:
                     parent_node["children"].append(node)
-            # 父节点不存在说明是历史脏数据（例如父菜单已删除、按钮子节点残留）。
-            # 不能把孤儿节点提升为根节点，否则菜单管理页会把按钮显示在最外层。
-            # 数据层由迁移清理，这里保证即使库里暂时还有脏数据也不会污染树。
+            elif node not in tree:
+                tree.append(node)
 
     # 确保所有节点都有children字段
     for node in tree:
@@ -486,13 +485,3 @@ class SnakeCaseUtil:
         - Any: 下划线键名的序列化结果。
         """
         return SqlalchemyUtil.serialize_result(result=result, transform_case="camel_to_snake")
-
-
-def format_bound_names(names: list[str] | set[str] | tuple[str, ...], limit: int = 5) -> str:
-    """格式化绑定对象名称，超出 limit 时显示“等 N 个”。"""
-    values = [str(name) for name in names if name not in (None, "")]
-    if not values:
-        return ""
-    shown = values[:limit]
-    suffix = f" 等 {len(values)} 个" if len(values) > limit else ""
-    return "、".join(shown) + suffix

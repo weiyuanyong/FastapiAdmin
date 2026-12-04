@@ -1,0 +1,141 @@
+/* VPP 浅色主题(源网荷储浅色风,参照紧水滩)—— body.light 激活。独立文件,不改 plat 的 vpp-ui.css。 */
+body.light{
+  /* 强调色对齐 validated 深色板:当小字用时白底≥4.5:1(原值当小字看不清);与图表色一致 */
+  --cyan:#0369A1; --teal:#0F766E; --amber:#B45309; --violet:#6D28D9; --mint:#047857; --rose:#BE185D;
+  --bg:#EEF2F8; --bg-2:#F4F7FC; --bg-side:rgba(255,255,255,.88);
+  --glass:rgba(255,255,255,.78); --glass-2:rgba(255,255,255,.86);
+  /* 下沉底转浅:白底上用极淡的冷灰做凹陷,与 .seg 的浅色底同一口径 */
+  --sunken:rgba(15,30,55,.04); --sunken-2:rgba(15,30,55,.05);
+  --bd:rgba(30,41,59,.13); --bd-2:rgba(30,41,59,.06);
+  --ink:#1E293B; --ink-2:#475569; --ink-3:#5D6B7D;  /* ink-3 由 #94A3B8 加深:白底达 WCAG AA(约4.8:1),原值仅~2.3:1看不清 */
+  --accent:var(--cyan);
+  --shadow:0 16px 40px -22px rgba(30,55,100,.20);
+}
+body.light{ background:
+  radial-gradient(1200px 700px at 80% -10%, rgba(14,165,233,.08), transparent 56%),
+  radial-gradient(1000px 640px at 2% 110%, rgba(13,148,136,.06), transparent 55%),
+  var(--bg); }
+/* 原硬编码 #fff 的文字,在浅底改深 */
+body.light .side .brand .bt,
+body.light .navitem.active,
+body.light .pagehd h1,
+body.light .hero h1,
+body.light .head .clock,
+body.light .kpi .val,
+body.light .taskcard .tt,
+body.light .modcard h3,
+body.light .head .user,
+body.light .hero .big,
+body.light .hstats .s .n,
+body.light .big{ color:#0F2238 !important; }
+body.light .navitem.active{ background:linear-gradient(90deg,rgba(14,165,233,.14),rgba(14,165,233,.02)); }
+body.light .head{ background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(245,248,252,.72)); }
+body.light .seg{ background:rgba(15,30,55,.05); }
+/* .btn.primary 的底色是 rgba(56,189,248,.9)→rgba(45,212,191,.85) —— 这是个「两个主题下
+   都一样亮」的青绿渐变(rgba 不在重着色表内),vpp-ui.css 里配的近黑字本来就是对的。
+   这里原先强制翻白,浅色下就成了「亮青底 + 白字」,实测约 2:1,按钮文字读不出。
+   去掉这条,让 vpp-ui.css 的 #04101c 生效(约 9:1)。全站 7 个页面的主按钮同此。 */
+body.light .glass,body.light .kpi,body.light .card,body.light .modcard{ background:var(--glass); border-color:var(--bd); }
+body.light ::-webkit-scrollbar-thumb{ background:rgba(30,41,59,.20); }
+/* 大屏(dashboard-screen):渐变文字标题在浅底冲淡 → 实色深字;时钟白字 → 深字 */
+body.light .title h1{ background:none !important; -webkit-text-fill-color:#0E3A56 !important; color:#0E3A56 !important; animation:none !important; }
+body.light .clock{ color:#0F2238 !important; }
+/* 下拉框(地市/行业/每页等 <select>):原 option 硬编码深底 #0A1424,浅色下整片黑、文字仅悬停可见 → 改白底深字 */
+body.light select,
+body.light .fld select{ background:#FFFFFF !important; color:#1E293B !important; }
+body.light select option,
+body.light .fld select option{ background:#FFFFFF !important; color:#1E293B !important; }
+body.light select:focus,
+body.light .fld select:focus{ background:#FFFFFF !important; }
+/* ── KPI / 模块卡开头的图标块 ────────────────────────────────────
+   深色主题下这是「亮色渐变实心块 + 近黑字符」。切到浅色后 --c1/--c2 被
+   theme-persist 归到 -700 深阶(#0369A1 / #0F766E 这类),而字符色 #04101c 是
+   写死在 vpp-ui.css 里的 —— link 进来的样式表不参与重着色,于是成了
+   「深底 + 近黑字」:实测字符压在最深一端只有 2.70:1,整块看着就是一坨黑。
+   先试过把渐变两端各向白提亮 20%,底色仍是实心中深色块,还是偏重。
+   这里改成浅色主题惯用的「淡底轻胶囊」——与本文件里 .intp-no 同一口径:
+     底 = --c1 13% 兑白(白底 1.19~1.24:1,是一块看得见的淡色,不是灰面)
+     字 = --c1 65% 兑深(字/底 4.28~8.52:1,最低那张是 --c1:#60A5FA 那张卡,
+          该值不在 TOKENS 表内、浅色下原样保留,直接拿来当字色只有 2.29:1,
+          兑深之后才够;其余六色都在 7:1 以上)
+     inset 细描边 = --c1 26% 兑白,给胶囊一道边,不然淡底会飘在白卡上
+   渐变不再用,深浅两端在这么淡的底上本来也看不出差别。深色主题一字未改。
+   收进来的判据是「同一页里已经有淡胶囊、再留深实心就自相矛盾」:
+   .hero .ht .ic(可调能力总览)、.userhd .uav(用户详情)、
+   .fcard .fi / .tcard .ti / .layer .lv(能力全景)都属于这种。
+   仍在列外的是 .ai-card .aih .ic / .banner .ic —— 它们是单个点缀图标、不成阵列,
+   「深底 + 白字」自洽,先不动。
+   这些图标的字色被 recolorStyles 翻成了近白,本规则里的 color 声明特指度更高,压得回来。 */
+body.light .kpi .lab .ic,
+body.light .modcard .mi,
+body.light .hero .ht .ic,   /* 可调能力总览的两张 hero 大卡:同页 KPI 已是淡胶囊,它却还是深实心块,一页两个样 */
+body.light .userhd .uav,    /* 用户详情的 54px 头像块:同理,深实心 + 白字,是这页最重的一块色 */
+body.light .fcard .fi,      /* 能力全景:15 张功能卡 */
+body.light .tcard .ti,      /* 能力全景:5 张关键技术卡 */
+body.light .layer .lv,      /* 能力全景:四层架构 L1–L4 —— 这三家和同页已是淡胶囊的 KPI 图标并排,
+                               实测底/白 5.02~7.10 对 1.19~1.24,一页两套,差了五倍 */
+body.light .chk .ci2,       /* 平台自治:5 张检查项卡的图标,底/白 5.47~7.10 */
+body.light .head .user .av{ /* 顶栏右上角的用户头像「A」——它连 --c1 都没有,直接吃 var(--cyan) 兜底。
+                               这块是全站最典型的一例:规则写在 vpp-ui.css(link 进来的表不参与重着色),
+                               所以 #04101c 原样留成近黑,而底被换成 -700 的 #0369A1→#0F766E(白底 5.93),
+                               实测「A」压在上面只有 3.23:1 —— 深底近黑字,基本读不出。
+                               走同一条淡胶囊后:底 1.19、字/底 7.43。 */
+  background:color-mix(in srgb, var(--c1,var(--cyan)) 13%, #fff);
+  color:color-mix(in srgb, var(--c1,var(--cyan)) 65%, #0A1B2E);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--c1,var(--cyan)) 26%, #fff);
+}
+/* 分页当前页码(用户详情):底色是亮青→亮青绿的 rgba,两个主题下都不变(rgba 不在重着色表内),
+   而字色 #04101c 写在页内 <style> 里、会被 recolorStyles 在浅色下翻成近白 —— 亮底压白字,
+   实测只有约 2:1,页码几乎读不出。这条规则必须放在本文件(link 进来的表不参与重着色),
+   写在页内会被一并翻白、白改了等于没改。底色一点不动,只把字按回近黑,与峰/谷气泡同一处理。 */
+body.light .pg.on{ color:#04101c !important; }
+/* 推演流程条上的序号圆点。四个页面各自的 <style> 里写的都是
+   .stepbar .step.cur .dot{background:linear-gradient(var(--cyan),var(--teal));color:#04101c}
+   浅色下 var() 解析成 #0369A1→#0F766E(白底 5.93:1),26px 的实心圆是一坨深藏蓝;
+   而那个 #04101c 又被 recolorStyles 翻成近白 —— 成了"深底白字",跟同一条上
+   其余几个淡圆点(未到达 1.10、已完成 1.86)完全不是一个量级,当前步反而最重。
+   这里把底提到与全站图形同档的 2.8:1,数字按回近黑(压在亮底上约 7:1)。
+   规则必须落在本文件:写进页内 <style> 的话 #04101c 会被一并翻白,等于没改。
+   覆盖参数配置/计算执行/结果总览/策略报告四页的第 1/2/3/4 个圆点。 */
+body.light .stepbar .step.cur .dot{
+  background:linear-gradient(135deg,hsl(198,93%,47.3%),hsl(172,66%,40.8%));
+  color:#04101c;
+}
+/* 结果总览的用户明细分页:当前页码用亮底 + 近黑字。这条写在页内会被 recolorStyles 翻白 */
+body.light .upg.on{ color:#04101c; }
+/* 用户下拉面板里的同款头像:底本来就是淡的(rgba(56,189,248,.16)),但字直接用 var(--cyan),
+   浅色下字/底只有 2.77:1。与上面顶栏那颗统一成同一个取色公式,两颗并排看着才是一套。 */
+body.light .vmav{ color:color-mix(in srgb, var(--cyan) 65%, #0A1B2E); }
+/* p06 协议转换页:报文/规约面板深底在浅色模式转浅底(否则深字深底看不清) */
+body.light .proto-tab{ background:#EEF2F8 !important; }
+body.light .proto-tab.on,body.light .proto-tab.active{ background:rgba(3,105,161,.12) !important; }
+body.light .xbox{ background:#F1F5F9 !important; border-color:var(--bd) !important; }
+/* 韦恩图(capacity-overview):screen混合仅深底有效→浅色白底圆圈隐形,改multiply;标签/计数白字改深字 */
+body.light .venn circle{ mix-blend-mode:multiply; }
+body.light .venn text{ fill:#0F2238 !important; }
+body.light .legtable .n{ color:#0F2238 !important; }
+/* 深度解读(智能分析引擎):小节标题与折叠条原是淡青 #9FE3F5(为深底调的),白底上约 2:1、
+   看着像浮在背景上没落地 → 改用浅色板的深青 var(--cyan)=#0369A1,白底约 5.6:1 */
+body.light .intp-h{ color:var(--cyan); }
+body.light .intp-fold{ color:var(--cyan); background:rgba(3,105,161,.06); }
+body.light .intp-fold:hover{ background:rgba(3,105,161,.11); }
+/* 小节序号 01/02/03:深色板是「深青→墨绿实心渐变 + 近黑字」,白底上是一坨重色块,
+   与浅色整体的淡底轻描风格不搭 → 改成淡青底 + 深青字的轻胶囊,与 .intp-fold 同一口径
+   (padding 由 1px 6px 收到 0 5px,补回 1px 边框占的位,徽章尺寸不变) */
+body.light .intp-no{
+  background:rgba(3,105,161,.09);
+  color:var(--cyan);
+  border:1px solid rgba(3,105,161,.20);
+  padding:0 5px;
+}
+
+/* ── 可调能力 · 用户明细:三处沿用了深色主题浅前景色的地方 ──────────────
+   用户编号 / 右上「共 N 户合规纳入」/ 参与场景标签,浅色下实测 1.15~1.32:1。
+   文本走 -700 档;场景标签走站内既有的淡胶囊(浅底 + 强字),--c1 由页面样式随主题给出。 */
+body.light #total,
+body.light #tbl tbody td.uno{ color:#0369A1; }
+body.light #tbl tbody .tag-pill.sc{
+  background:color-mix(in srgb, var(--c1) 14%, #fff);
+  color:color-mix(in srgb, var(--c1) 74%, #0A1B2E);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--c1) 28%, #fff);
+}

@@ -1,138 +1,135 @@
 <template>
-  <FaTablePage
-    v-model:show-search-bar="showSearchBar"
-    v-model:columns="columnChecks"
-    :loading="loading"
-    @refresh="refreshData"
-  >
-    <template #search>
-      <FaSearchBar
-        v-show="showSearchBar"
-        ref="searchBarRef"
-        v-model="searchForm"
-        :items="gencodeSearchItems"
-        :rules="searchBarRules"
-        :is-expand="false"
-        :show-expand="true"
-        :show-reset="true"
-        :show-search="true"
-        :disabled-search="false"
-        include-audit
-        :audit-item-options="{ showCreatedBy: false, showUpdatedBy: false }"
-        :default-expanded="false"
-        @search="handleSearchBarSearch"
-        @reset="onResetSearch"
-      />
-    </template>
-
-    <template #header-left>
-      <ElSpace wrap>
-        <ElButton
-          v-hasPerm="['module_generator:gencode:create']"
-          type="primary"
-          plain
-          :icon="Plus"
-          @click="createTableVisible = true"
-        >
-          创建
-        </ElButton>
-        <ElButton
-          v-hasPerm="['module_generator:gencode:import']"
-          type="success"
-          plain
-          :icon="Upload"
-          @click="handleImportClick"
-        >
-          导入
-        </ElButton>
-        <ElButton
-          v-hasPerm="['module_generator:gencode:delete']"
-          type="danger"
-          plain
-          :icon="Delete"
-          :disabled="ids.length === 0"
-          @click="handleDelete()"
-        >
-          批量删除
-        </ElButton>
-        <ElButton
-          v-hasPerm="['module_generator:gencode:operate']"
-          type="warning"
-          plain
-          :icon="Download"
-          :disabled="tableNames.length === 0"
-          @click="handleGenTable('0')"
-        >
-          批量生成
-        </ElButton>
-      </ElSpace>
-    </template>
-
-    <FaTable
-      mobile-cards
-      ref="faTableRef"
-      row-key="id"
-      :loading="tableLoading"
-      :data="tableListData"
-      :columns="columns"
-      :pagination="pagination"
-      @selection-change="handleTableSelectionChange"
-      @pagination:size-change="handleSizeChange"
-      @pagination:current-change="handleCurrentChange"
-      :error="tableError"
-      @retry="getData"
+  <div class="fa-full-height">
+    <FaSearchBar
+      v-show="showSearchBar"
+      ref="searchBarRef"
+      v-model="searchForm"
+      :items="gencodeSearchItems"
+      :rules="searchBarRules"
+      :is-expand="false"
+      :show-expand="true"
+      :show-reset="true"
+      :show-search="true"
+      :disabled-search="false"
+      :default-expanded="false"
+      include-audit
+      @search="handleSearchBarSearch"
+      @reset="onResetSearch"
     />
 
-    <template #dialogs>
-      <FaCreateTableDialog
-        v-model="createTableVisible"
-        :loading="loading"
-        @submit="handleCreateTableSubmit"
-      />
+    <ElCard class="fa-table-card" :style="{ 'margin-top': showSearchBar ? '12px' : '0' }">
+      <FaTableHeader
+        v-model:columns="columnChecks"
+        v-model:showSearchBar="showSearchBar"
+        :loading="tableLoading"
+        @refresh="refreshData"
+      >
+        <template #left>
+          <ElSpace wrap>
+            <ElButton
+              v-hasPerm="['module_generator:gencode:create']"
+              type="primary"
+              plain
+              :icon="Plus"
+              @click="createTableVisible = true"
+            >
+              创建
+            </ElButton>
+            <ElButton
+              v-hasPerm="['module_generator:gencode:import']"
+              type="success"
+              plain
+              :icon="Upload"
+              @click="handleImportClick"
+            >
+              导入
+            </ElButton>
+            <ElButton
+              v-hasPerm="['module_generator:gencode:delete']"
+              type="danger"
+              plain
+              :icon="Delete"
+              :disabled="ids.length === 0"
+              @click="handleDelete()"
+            >
+              批量删除
+            </ElButton>
+            <ElButton
+              v-hasPerm="['module_generator:gencode:operate']"
+              type="warning"
+              plain
+              :icon="Download"
+              :disabled="tableNames.length === 0"
+              @click="handleGenTable('0')"
+            >
+              批量生成
+            </ElButton>
+          </ElSpace>
+        </template>
+      </FaTableHeader>
 
-      <FaImportDbTableDialog
-        ref="importDbDialogRef"
-        v-model="importVisible"
-        v-model:query="formData"
-        :data="dbTableList"
-        :total="importTotal"
-        :confirm-loading="importLoading"
-        @query="handleImportQuery"
-        @reset="handleImportReset"
-        @confirm="handleImportTable"
-        @fetch="getDbList"
-        @selection-change="handleImportTableSelectionChange"
+      <FaTable
+        mobile-cards
+        ref="faTableRef"
+        row-key="id"
+        :loading="tableLoading"
+        :data="tableListData"
+        :columns="columns"
+        :pagination="pagination"
+        @selection-change="handleTableSelectionChange"
+        @pagination:size-change="handleSizeChange"
+        @pagination:current-change="handleCurrentChange"
       />
+    </ElCard>
 
-      <FaGenCodeDrawer
-        v-model="editVisible"
-        v-model:preview-scope="previewScope"
-        v-model:preview-types="previewTypes"
-        v-model:code="code"
-        v-model:info="info"
-        :rules="rules"
-        :active-step="activeStep"
-        :menu-options="menuOptions"
-        :dict-options="dictOptions"
-        :loading="loading"
-        :next-step-loading="nextStepLoading"
-        :preview-loading="previewLoading"
-        :preview-type-options="previewTypeOptions"
-        :filtered-tree-data="filteredTreeData"
-        :cm-options="cmOptions"
-        :bulk-set="bulkSet"
-        @close="handleClose"
-        @prev-step="prevStep"
-        @next-step="nextStep"
-        @gen-download="handleGenTable('0', info)"
-        @gen-write="handleGenTable('1', info)"
-        @clear-master-sub="clearMasterSub"
-        @master-sub-blur="onMasterSubFieldBlur"
-        @file-click="handleFileTreeNodeClick"
-        @copy-code="handleCopyCode"
-      />
-    </template>
-  </FaTablePage>
+    <FaCreateTableDialog
+      v-model="createTableVisible"
+      :loading="loading"
+      @submit="handleCreateTableSubmit"
+    />
+
+    <FaImportDbTableDialog
+      ref="importDbDialogRef"
+      v-model="importVisible"
+      v-model:query="formData"
+      :data="dbTableList"
+      :total="importTotal"
+      :confirm-loading="importLoading"
+      @query="handleImportQuery"
+      @reset="handleImportReset"
+      @confirm="handleImportTable"
+      @fetch="getDbList"
+      @selection-change="handleImportTableSelectionChange"
+    />
+
+    <FaGenCodeDrawer
+      v-model="editVisible"
+      v-model:preview-scope="previewScope"
+      v-model:preview-types="previewTypes"
+      v-model:code="code"
+      v-model:info="info"
+      :rules="rules"
+      :active-step="activeStep"
+      :menu-options="menuOptions"
+      :dict-options="dictOptions"
+      :loading="loading"
+      :next-step-loading="nextStepLoading"
+      :preview-loading="previewLoading"
+      :preview-type-options="previewTypeOptions"
+      :filtered-tree-data="filteredTreeData"
+      :cm-options="cmOptions"
+      :bulk-set="bulkSet"
+      @close="handleClose"
+      @prev-step="prevStep"
+      @next-step="nextStep"
+      @gen-download="handleGenTable('0', info)"
+      @gen-write="handleGenTable('1', info)"
+      @clear-master-sub="clearMasterSub"
+      @master-sub-blur="onMasterSubFieldBlur"
+      @file-click="handleFileTreeNodeClick"
+      @copy-code="handleCopyCode"
+    />
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -167,6 +164,7 @@ import { GENCODE_BASIC_FORM_KEY, GENCODE_CM_KEY } from "./gencodeInjectionKeys";
 import { formatDateTime, renderTableOperationCell, type TableOperationAction } from "@utils";
 import type { TreeNode } from "./types";
 import type { ColumnOption } from "@/types/component";
+import FaTableHeader from "@/components/tables/fa-table-header/index.vue";
 
 // 文件数据接口
 interface FileData {
@@ -723,7 +721,7 @@ function buildGencodeRowActions(row: GenTableSchema): TableOperationAction[] {
       label: "代码生成",
       artType: "edit",
       icon: "ri:magic-line",
-      tone: "primary",
+      iconColor: "var(--el-color-primary)",
       perm: "module_generator:gencode:update",
       run: () => void handlePreviewTable(row),
     },
@@ -740,7 +738,7 @@ function buildGencodeRowActions(row: GenTableSchema): TableOperationAction[] {
       label: "同步",
       artType: "view",
       icon: "ri:refresh-line",
-      tone: "primary",
+      iconColor: "var(--el-color-primary)",
       perm: "module_generator:db:sync",
       run: () => void handleSynchDb(row),
     },
@@ -750,8 +748,7 @@ function buildGencodeRowActions(row: GenTableSchema): TableOperationAction[] {
 
 function formatGencodeOperationCell(row: GenTableSchema) {
   return renderTableOperationCell(buildGencodeRowActions(row), {
-    wrapperClass:
-      "inline-flex items-center justify-center gap-1 whitespace-nowrap gencode-table-actions",
+    wrapperClass: "inline-flex flex-wrap items-center justify-end gap-1 gencode-table-actions",
   });
 }
 
@@ -862,7 +859,6 @@ const columns = useTableResult.columns as ComputedRef<ColumnOption[]>;
 const columnChecks = useTableResult.columnChecks as Ref<ColumnOption[]>;
 const {
   data: tableListData,
-  error: tableError,
   loading: tableLoading,
   pagination,
   getData,

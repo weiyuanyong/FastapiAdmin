@@ -2,7 +2,7 @@
      <p align="center">
           <img src="./frontend/web/public/logo.png" width="150" height="150" alt="logo" />
      </p>
-     <h1>FastApiAdmin <sup style="background-color: #28a745; color: white; padding: 2px 6px; border-radius: 3px; font-size: 0.4em; vertical-align: super; margin-left: 5px;">v3.4.1</sup></h1>
+     <h1>FastApiAdmin <sup style="background-color: #28a745; color: white; padding: 2px 6px; border-radius: 3px; font-size: 0.4em; vertical-align: super; margin-left: 5px;">v3.0.0</sup></h1>
      <h3>🚀 一套代码交付 Web / H5 / 小程序，AI 代码生成 + RBAC + Docker 开箱即用</h3>
      <p>基于 <b>FastAPI + Vue3 + TypeScript</b> 的企业级全栈底座：类型共享、权限完整、三端同源</p>
      <p align="center">
@@ -38,21 +38,9 @@
 
 </div>
 
-<p align="center">
-  <img src="./skills/fastapiadmin-dev/assets/docs/demo.gif" alt="30 秒演示：一张表生成 Web / H5 / 小程序三端 CRUD" width="880" />
-</p>
-<p align="center">
-  <b>30 秒看懂：一张表 → 前后端代码 → Web / H5 / 小程序</b><br/>
-  <a href="https://service.fastapiadmin.com/web">在线体验</a> ·
-  <a href="https://service.fastapiadmin.com">官方文档</a> ·
-  <a href="https://github.com/fastapiadmin/FastapiAdmin">GitHub</a>
-</p>
-
-> 如果这个项目帮你节省了时间，点一个 ⭐ Star，让更多人看到。
-
 ## 🤖 让 AI 在这个项目里干活
 
-把这个仓库交给 AI 时，先让它读 [`AI 快速上手`](./skills/fastapiadmin-dev/references/AI-QUICKSTART.md)，再按任务查 [`SKILL.md`](./skills/fastapiadmin-dev/SKILL.md)：
+把这个仓库交给 AI 时，先让它读根目录的 [`SKILL.md`](./SKILL.md)：
 
 - 工程地图与前后端约定；
 - 本地启动、测试、构建命令；
@@ -61,21 +49,13 @@
 - 生产部署、备份和不可逆操作边界；
 - 当前已统一的账号/角色编码契约。
 
-环境自检：`node skills/fastapiadmin-dev/scripts/validate-skill.mjs` / `node skills/fastapiadmin-dev/scripts/doctor.mjs`；快速上手：`skills/fastapiadmin-dev/references/AI-QUICKSTART.md`。
-
-测试覆盖与执行记录见 [`skills/fastapiadmin-dev/references/COVERAGE-PLAN.md`](./skills/fastapiadmin-dev/references/COVERAGE-PLAN.md)。AI 不应只凭“页面能打开”判断功能通过，写操作必须真实执行并清理测试数据。
+测试覆盖与执行记录见 [`docs/COVERAGE-PLAN.md`](./docs/COVERAGE-PLAN.md)。AI 不应只凭“页面能打开”判断功能通过，写操作必须真实执行并清理测试数据。
 
 ## 🖥️ 界面一览
-
 
 **Web 端**
 
 ![仪表盘](frontend/web/public/dashboard.png)
-
-**流程编排（录屏）**：画布、条件分支、节点配置与运行面板
-
-![Workflow orchestration](./skills/fastapiadmin-dev/assets/docs/workflow-demo.gif)
-
 
 **移动端（H5 / 小程序 / App 同一套代码）**
 
@@ -136,10 +116,10 @@ cd backend && uv sync && uv run main.py run --env=dev
 # 4. 启动前端
 cd ../frontend/web && pnpm install && pnpm run dev
 
-# ✅ 浏览器打开 http://127.0.0.1:5180，用 admin/123456 登录
+# ✅ 浏览器打开 http://127.0.0.1:5173，用 admin/123456 登录
 ```
 
-> 首次启动会自动建表并写入演示数据；后端默认 `8001`，前端默认 `5180`。生产环境请使用 Alembic 迁移与独立密钥。
+> 首次启动会自动建表并写入演示数据；后端默认 `8001`，前端默认 `5173`。生产环境请使用 Alembic 迁移与独立密钥。
 
 | 环境要求 | |
 |---------|------|
@@ -163,11 +143,9 @@ FastapiAdmin/            # Monorepo 全栈工程
 ├─ frontend/
 │   ├── web/             # Vue3 Web 前端（Element Plus + TypeScript）
 │   ├── app/             # UniApp 移动端（H5 + 小程序 + App）
-│   └── docs/            # VitePress 官网/文档站
+│   └── docs/            # VitePress 文档网站
 ├─ docker/               # Docker Compose 一键部署（Nginx + SSL）
 ├─ deploy.sh             # 一键部署脚本
-├─ skills/
-│  └─ fastapiadmin-dev/                    # AI 技能、设计 token、文档与维护脚本
 └─ LICENSE               # MIT 开源协议
 ```
 
@@ -183,7 +161,7 @@ FastapiAdmin/            # Monorepo 全栈工程
 
 ## 📌 内置功能
 
-> **200+ REST 接口** · MySQL / PostgreSQL / SQLite 三方言 · 模块化插件发现
+> **200+ REST 接口** · MySQL / PostgreSQL / SQLite 三方言 · SFTP / S3 / OSS / COS / OBS 五种存储协议 · `ENABLED_MODULES` 一行开关裁剪模块
 
 ### 核心模块（始终启用，不可裁剪）
 
@@ -195,18 +173,28 @@ FastapiAdmin/            # Monorepo 全栈工程
 | 📝 日志管理 | 操作日志审计 |
 | 🧰 开发工具 | 接口文档 |
 
-### 扩展模块
+### 扩展模块（默认启用，可用 `ENABLED_MODULES` 裁剪）
 
-| 模块 | 包含能力 |
-|------|---------|
-| 🧩 任务管理 | 定时任务调度 + 可视化工作流编排（内置业务节点） |
-| 🔧 代码生成器 | 选表 → 生成前后端全量代码 |
-| 🤖 AI 对话 | 基于 Agno 的智能体对话 |
-| 💬 内部聊天 | 系统内用户**纯文字**私聊 / 群聊（WebSocket 实时推送 + 未读角标） |
+| 模块 | 包含能力 | 裁剪开关 |
+|------|---------|---------|
+| 🧩 任务管理 | 定时任务调度 + 可视化工作流编排（内置业务节点） | `task` |
+| 🔧 代码生成器 | 选表 → 生成前后端全量代码 | `generator` |
+| 📁 数据存储 | 统一文件 / 对象存储（SFTP / S3 / OSS / COS / OBS） | `storage` |
+| 🤖 AI 对话 | 基于 Agno 的智能体对话 | `ai` |
+| 💬 内部聊天 | 系统内用户**纯文字**私聊 / 群聊（WebSocket 实时推送 + 未读角标） | `chat` |
+
+## 🔧 模块裁剪
+
+扩展模块可通过 `backend/app/config/setting.py` 中的 `ENABLED_MODULES` 按需启用 / 停用——**移除列表项即可，无需删除任何代码或菜单**，对应的 REST 接口、WebSocket 端点与初始化逻辑将自动不加载：
+
+```python
+# 例如：停用内部聊天与 AI 对话，保留其余扩展模块
+ENABLED_MODULES = ["generator", "task", "storage"]
+```
 
 ## 🚦 部署说明
 
-- **聊天边界**：内部聊天定位为**轻量内部沟通**，仅支持纯文字消息，**不含文件传输、撤回、已读回执、多端同步等 IM 能力**；如有强 IM 需求，请对接企业微信 / 钉钉 / 飞书等成熟产品。
+- **聊天边界**：内部聊天定位为**轻量内部沟通**，仅支持纯文字消息，**不含文件传输、撤回、已读回执、多端同步等 IM 能力**；如有强 IM 需求，请对接企业微信 / 钉钉 / 飞书等成熟产品。随时可在 `ENABLED_MODULES` 中移除 `chat` 停用。
 - **单实例部署**：实时功能（内部聊天 WebSocket、定时任务调度器）基于单实例内存连接与本地调度实现，请以**单实例方式**部署。如需水平扩展，请自行引入 Redis Pub/Sub 或消息队列。
 - **密钥安全**：所有第三方密钥（AI、云存储等）请配置在 `backend/env/.env.*` 环境变量中，**切勿提交到仓库或写入数据库**。
 - **数据库迁移**：正式环境请使用 Alembic 迁移（`uv run alembic upgrade head`）管理表结构变更，`create_all` 仅用于首次初始化的兜底。
@@ -369,12 +357,13 @@ docker compose up -d --force-recreate backend
 
 ## 8. 已知遗留问题
 
-当前覆盖基线与剩余缺口见 [`skills/fastapiadmin-dev/references/COVERAGE-PLAN.md`](skills/fastapiadmin-dev/references/COVERAGE-PLAN.md)。仍需关注：
+当前覆盖基线与剩余缺口见 [`docs/COVERAGE-PLAN.md`](docs/COVERAGE-PLAN.md)。仍需关注：
 
-1. 会话失效机制：停用/改密/收回权限已在下一个请求生效；
+1. 会话失效机制：停用/删除/改密后旧会话仍有效（最长 7 天），需应用侧继续改造；
 2. 数据权限注入完整性：删除/清空/改状态等路径需继续核验；
 3. 前端 i18n、通知状态枚举与后端语义一致性；
 4. 后端覆盖仍为约 63%，`gencode` 生成写入/同步、OAuth/微信登录、AI 主流程、调度器对账和前端全源码仍未完成；
+5. 外部存储仅验证 MinIO/S3；FTP/SFTP/OBS/OSS/COS 当前无测试服务，未纳入本轮验收。
 
 </details>
 
@@ -393,6 +382,9 @@ A：确认后端 Redis 正常，并完成页面拼图验证；开发环境账号
 
 **Q：可以只用 Web 端吗？**  
 A：可以。`frontend/web` 可独立启动；移动端工程独立，不影响 Web。
+
+**Q：如何裁剪模块？**  
+A：修改 `backend/app/config/setting.py` 的 `ENABLED_MODULES`，接口与初始化逻辑会自动卸载。
 
 **Q：生产环境数据库怎么初始化？**  
 A：使用 `uv run alembic upgrade head`，不要依赖 `create_all`。

@@ -474,8 +474,6 @@ export const createErrorHandler = (
 
 export const DEFAULT_MAX_INLINE_TABLE_OPERATIONS = 3;
 
-export type OperationTone = "primary" | "success" | "warning" | "danger" | "info" | "secondary";
-
 export interface TableOperationAction {
   key: string | number;
   label: string;
@@ -483,8 +481,8 @@ export interface TableOperationAction {
   icon?: string;
   perm?: string;
   disabled?: boolean;
-  /** 语义色；不传时按 artType 使用统一默认色 */
-  tone?: OperationTone;
+  iconColor?: string;
+  color?: string;
   run: () => void;
 }
 
@@ -506,30 +504,22 @@ function iconForOperation(a: TableOperationAction): string {
   return a.icon ?? ART_TYPE_DEFAULT_ICONS[a.artType];
 }
 
-// 操作语义色：全系统表格统一，页面不再单独传 iconColor 覆盖
 const ART_TYPE_ICON_COLORS: Record<TableOperationAction["artType"], string> = {
   add: "var(--el-color-primary)",
-  edit: "var(--el-color-primary)",
+  edit: "var(--el-text-color-regular)",
   delete: "var(--el-color-danger)",
-  view: "var(--el-color-info)",
+  view: "var(--el-text-color-regular)",
   more: "var(--el-text-color-regular)",
 };
 
-const TONE_COLORS: Record<OperationTone, string> = {
-  primary: "var(--el-color-primary)",
-  success: "var(--el-color-success)",
-  warning: "var(--el-color-warning)",
-  danger: "var(--el-color-danger)",
-  info: "var(--el-color-info)",
-  secondary: "var(--el-text-color-regular)",
-};
-
-function iconColorForOperation(a: TableOperationAction): string {
-  return a.tone ? TONE_COLORS[a.tone] : ART_TYPE_ICON_COLORS[a.artType];
+function iconColorForOperation(a: TableOperationAction): string | undefined {
+  if (a.iconColor != null) return a.iconColor;
+  return ART_TYPE_ICON_COLORS[a.artType];
 }
 
-function defaultMoreItemColor(a: TableOperationAction): string {
-  return a.tone ? TONE_COLORS[a.tone] : ART_TYPE_ICON_COLORS[a.artType];
+function defaultMoreItemColor(a: TableOperationAction): string | undefined {
+  if (a.color != null) return a.color;
+  return String(a.key) === "delete" ? "var(--el-color-danger)" : undefined;
 }
 
 export function renderTableOperationCell(
@@ -543,7 +533,7 @@ export function renderTableOperationCell(
   const isMobile = typeof window !== "undefined" && window.innerWidth < MOBILE_BREAKPOINT;
   const maxInline = isMobile ? 0 : (options?.maxInline ?? DEFAULT_MAX_INLINE_TABLE_OPERATIONS);
   const wrapperClass =
-    options?.wrapperClass ?? "inline-flex items-center justify-center gap-1 whitespace-nowrap";
+    options?.wrapperClass ?? "inline-flex flex-wrap items-center justify-end gap-1";
   const emptyText = options?.emptyText ?? "—";
 
   if (permittedActions.length === 0) return h("span", { class: "text-g-400" }, emptyText);

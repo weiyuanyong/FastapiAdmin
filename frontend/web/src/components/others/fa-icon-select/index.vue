@@ -57,21 +57,6 @@
               </ul>
             </ElScrollbar>
           </ElTabPane>
-          <ElTabPane label="Remix 图标" name="remix">
-            <ElScrollbar height="300px">
-              <ul class="flex flex-wrap">
-                <li
-                  v-for="icon in filteredRemixIcons"
-                  :key="'remix-' + icon"
-                  :title="icon"
-                  class="flex-cc p-2 m-1 cursor-pointer border border-(--el-border-color) rounded transition-all duration-300 hover:border-(--el-color-primary) hover:scale-120"
-                  @click="selectIcon(icon)"
-                >
-                  <FaSvgIcon :icon="icon" />
-                </li>
-              </ul>
-            </ElScrollbar>
-          </ElTabPane>
           <ElTabPane label="Element 图标" name="element">
             <ElScrollbar height="300px">
               <ul class="flex flex-wrap">
@@ -136,17 +121,6 @@ async function loadElementIcons() {
   elementPlusIconsVue.value = icons;
   elementIcons.value = Object.keys(icons);
 }
-async function loadRemixIcons() {
-  if (remixIcons.value.length > 0) return;
-  const mod = (await import("@iconify-json/ri/icons.json")) as {
-    icons?: Record<string, unknown>;
-    default?: { icons?: Record<string, unknown> };
-  };
-  const data = mod.icons ?? mod.default?.icons ?? {};
-  remixIcons.value = Object.keys(data).map((name) => `ri:${name}`);
-  filteredRemixIcons.value = remixIcons.value;
-}
-
 const selectedIcon = defineModel<string | undefined>("modelValue", {
   default: "",
 });
@@ -154,8 +128,6 @@ const selectedIcon = defineModel<string | undefined>("modelValue", {
 const filterText = ref("");
 const filteredSvgIcons = ref<string[]>([]);
 const filteredElementIcons = ref<string[]>(elementIcons.value);
-const remixIcons = ref<string[]>([]);
-const filteredRemixIcons = ref<string[]>([]);
 
 const elementIconComp = computed(() => resolveElementPlusIconComponent(selectedIcon.value));
 
@@ -169,9 +141,6 @@ async function handleTabClick(tabPane: any) {
   if (tabPane.props.name === "element") {
     await loadElementIcons();
   }
-  if (tabPane.props.name === "remix") {
-    await loadRemixIcons();
-  }
   filterIcons();
 }
 
@@ -180,12 +149,6 @@ function filterIcons() {
     filteredSvgIcons.value = filterText.value
       ? svgIcons.value.filter((icon) => icon.toLowerCase().includes(filterText.value.toLowerCase()))
       : svgIcons.value;
-  } else if (activeTab.value === "remix") {
-    filteredRemixIcons.value = filterText.value
-      ? remixIcons.value.filter((icon) =>
-          icon.toLowerCase().includes(filterText.value.toLowerCase())
-        )
-      : remixIcons.value;
   } else {
     filteredElementIcons.value = filterText.value
       ? elementIcons.value.filter((icon) =>
@@ -196,8 +159,7 @@ function filterIcons() {
 }
 
 function selectIcon(icon: string) {
-  const iconName =
-    activeTab.value === "remix" ? icon : activeTab.value === "element" ? "el-icon-" + icon : icon;
+  const iconName = activeTab.value === "element" ? "el-icon-" + icon : icon;
   emit("update:modelValue", iconName);
   popoverVisible.value = false;
 }
@@ -229,9 +191,6 @@ onMounted(async () => {
       } else {
         activeTab.value = "svg";
       }
-    } else if (raw.startsWith("ri:")) {
-      activeTab.value = "remix";
-      await loadRemixIcons();
     } else if (isIconifyStoredIcon(raw)) {
       activeTab.value = "svg";
     } else {

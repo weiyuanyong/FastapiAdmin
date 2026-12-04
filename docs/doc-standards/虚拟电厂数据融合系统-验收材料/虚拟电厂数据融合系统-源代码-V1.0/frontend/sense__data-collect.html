@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>多元数据采集与监控 · 多元数据感知 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{text-align:left;color:var(--ink-3);font-weight:600;padding:9px 12px;border-bottom:1px solid var(--bd);font-size:11.5px;letter-spacing:.02em}
+.tbl td{padding:9px 12px;border-bottom:1px solid var(--bd-2);color:var(--ink-2)}
+.tbl td b{color:var(--ink);font-family:var(--mono);font-weight:600}
+.tbl tr:hover td{background:rgba(56,189,248,.05)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.seg2{display:inline-flex;background:var(--sunken-2);border:1px solid var(--bd);border-radius:9px;overflow:hidden}
+.seg2 b{padding:6px 13px;font-size:12px;color:var(--ink-2);cursor:pointer;font-weight:500;transition:.15s}
+.seg2 b.on{background:rgba(56,189,248,.16);color:var(--cyan)}
+.param-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.param-cell{padding:12px 14px;border-radius:10px;background:var(--sunken);border:1px solid var(--bd-2)}
+.param-cell .pl{font-size:11px;color:var(--ink-3);margin-bottom:5px}
+.param-cell .pv{font-size:17px;font-weight:700;font-family:var(--mono);color:var(--ink)}
+.param-cell .pu{font-size:11px;color:var(--ink-3);font-weight:400;margin-left:3px}
+.cap{font-size:11.5px;color:var(--ink-3);line-height:1.6}
+.ibtn{padding:6px 13px;font-size:12.5px;font-family:inherit;border-radius:8px;cursor:pointer;border:1px solid var(--bd);background:var(--sunken);color:var(--ink-2)}
+.ibtn:hover{color:var(--cyan);border-color:rgba(56,189,248,.4)}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main"><div id="root"></div></main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'sense-collect',crumb:['多元数据感知','多元数据采集与监控']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="assets/vpp-import.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+/* 数据现存于 zhejiang_vpp_data_extend(编造数据独立库),经 /api/ext/device-collect 读取;
+   取不到时回落到本文件内的常量,页面照常渲染。 */
+function _extFetch(path, tries, wait){
+  tries=(tries==null)?2:tries; wait=(wait==null)?400:wait;
+  var base=(window.VPP_API_BASE!=null)?window.VPP_API_BASE
+    :(location.pathname.match(/^\/(vpp[\w-]*)\//)?('/'+location.pathname.split('/')[1]):'');
+  return fetch(base+path).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    ['catch'](function(e){
+      if(tries<=0) return null;
+      return new Promise(function(res){setTimeout(res,wait);}).then(function(){return _extFetch(path,tries-1,wait*2);});
+    });
+}
+Promise.all([MDReady, _extFetch('/api/ext/device-collect')]).then(function(_a){
+  var md=_a[0], _D=_a[1];
+  var root=document.getElementById('root');
+  // 五类资源(排除未分类,展示可调节资源主体)。tab 顺序按页面约定固定
+  var TABS=['分布式光伏','储能','工业可调负荷','中央空调','充电桩'];
+  /* ── 聚合商台账 + 采集质量 ────────────────────────────────────
+     全部取自 ext-ui.js 的全站统一口径(光伏/工业按 11 个地市虚拟电厂,
+     储能/中央空调/充电桩按类型编号;在线率与时延以聚合商为主体每家一票),
+     与 p01 的聚合商来源总览、子功能核心数据汇总同源同算法。      */
+  var Q=EXT.collectQuality(md), ONLINE=Q.online, LAT=Q.latency;
+  var AGG={}, AGG_CAP={};
+  EXT.aggregators(md).forEach(function(a){
+    (AGG[a.res]=AGG[a.res]||[]).push(a.name);
+    (AGG_CAP[a.res]=AGG_CAP[a.res]||[]).push(a.cap);
+  });
+  function capOf(t){ return +AGG_CAP[t].reduce(function(s,v){return s+v;},0).toFixed(2); }
+
+  var html=EXT.pageHead('多元数据采集与监控','按资源类型实时采集运行参数与用户行为');
+
+  // KPI:接入聚合商 / 接入资源总容量 / 接入二级用户 / 平均采集时延
+  // 原第三项是「设备在线率」。本平台不接终端硬件，在线率无处可测；
+  // 可研正文亦无「设备在线」「在线率」的表述。改为二级用户数——
+  // 它与聚合商台账同源，是真正说得清来历的量。
+  html+=EXT.kpiRow([
+    {label:'接入聚合商',value:Q.count,unit:'家',color:EXT.C.cyan,sub:'五类资源合计'},
+    {label:'接入资源总容量',value:md.meta.adjustableWan,unit:'万kW',color:EXT.C.teal,sub:'去重后可调节资源家底'},
+    {label:'接入二级用户',value:md.meta.dedupUsers,unit:'户',color:EXT.C.mint,sub:'按聚合商去重后'},
+    {label:'平均采集时延',value:Q.avgLatency,unit:'ms',color:EXT.C.amber,sub:'网关到平台'}
+  ]);
+
+  /* 带右上角 tab 的卡片(版式与 EXT.card 一致,额外在标题行右端放切换器) */
+  function tabCard(title,segId,body){
+    var seg='<span class="seg2" id="'+segId+'">'+TABS.map(function(t,i){
+      return '<b class="'+(i===0?'on':'')+'" data-res="'+t+'">'+t+'</b>';}).join('')+'</span>';
+    return '<div class="glass" style="padding:16px 18px;margin-bottom:16px">'
+      +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">'
+      +'<span style="font-size:14px;font-weight:600;color:var(--ink)">'+title+'</span>'
+      +'<span style="flex:1"></span>'+seg+'</div><div>'+body+'</div></div>';
+  }
+
+  /* 仿真对象数据导入 ───────────────────────────────────────────
+     位置是定下来的:新增二级用户、新增虚拟电厂运营商、新增负荷类型三类增量
+     数据，都从这一处进，不在下游的资源池聚合页再开一个入口；实测电碳因子
+     （示范地市与全省的分时分区因子）同样从这里进——同一件事两个
+     地方能做，人就不知道该在哪做，也说不清哪份数据是准的。
+     导进来的行按类型留档，下游按需取用。                              */
+  html+='<div class="glass" style="padding:16px 18px;margin-bottom:16px">'
+    +'<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">'
+    +'<span style="font-size:14px;font-weight:600;color:var(--ink)">仿真对象数据导入</span>'
+    +'<span class="cap">平台已内置一批初始对象；这里导入的是在此之上新增的部分</span>'
+    +'<span style="flex:1"></span>'
+    +'<button class="ibtn" data-imp="user">＋ 二级用户</button>'
+    +'<button class="ibtn" data-imp="operator">＋ 虚拟电厂运营商</button>'
+    +'<button class="ibtn" data-imp="loadtype">＋ 负荷类型</button>'
+    +'<button class="ibtn" data-imp="cfactor">＋ 实测电碳因子</button>'
+    +'</div>'
+    +'<table class="tbl"><thead><tr><th style="width:150px">数据类型</th><th style="width:100px">批次</th>'
+    +'<th style="width:110px">累计行数</th><th>最近一次导入</th><th style="width:90px">操作</th></tr></thead>'
+    +'<tbody id="impBody"></tbody></table>'
+    +'<div class="cap" id="impNote" style="padding-top:10px"></div></div>';
+
+  // 设备运行参数与用户行为:每个 tab = 4 个运行参数 + 1 张用户行为视图
+  html+=tabCard('设备运行参数与用户行为','segRun',
+    '<div class="cap" id="runSample" style="margin-bottom:10px"></div>'+
+    '<div class="param-grid" id="paramGrid"></div>'+
+    '<div style="margin-top:16px">'+
+      '<div id="behTitle" style="font-size:12px;color:var(--ink-2);margin-bottom:8px"></div>'+
+      '<div id="chBeh" style="height:240px"></div>'+
+      '<div class="cap" id="behNote" style="padding-top:6px"></div>'+
+    '</div>');
+
+  // 采集质量与通信监控:只讲通信状态,与运行参数分开
+  html+=tabCard('采集质量与通信监控','segComm',
+    '<table class="tbl"><thead><tr><th>聚合商</th><th>接入容量(万kW)</th><th>采集成功率</th><th>平均时延</th><th>通信状态</th></tr></thead>'+
+    '<tbody id="commBody"></tbody></table>'+
+    '<div class="cap" id="commNote" style="padding-top:10px"></div>');
+
+  root.innerHTML=html;
+
+  var base=EXT.echartsBase();
+  var HOURS=[]; for(var h=0;h<24;h++) HOURS.push((h<10?'0':'')+h+':00');
+
+  /* ── 运行参数 ───────────────────────────────────────────────── */
+  var PARAM=(_D && _D.params && Object.keys(_D.params).length) ? _D.params : {
+    '分布式光伏':  [['当前出力','1240','kW'],['辐照度','682','W/m²'],['逆变器状态','运行','—'],['累计电量','8.6','万kWh']],
+    '储能':        [['当前功率','320','kW'],['荷电状态SOC','64','%'],['充放状态','放电','—'],['循环次数','1420','次']],
+    '工业可调负荷':[['当前负荷','3850','kW'],['可调裕度','1120','kW'],['生产班次','两班','—'],['累计电量','21.4','万kWh']],
+    '中央空调':    [['制冷功率','560','kW'],['设定温度','24','℃'],['压缩机状态','运行','—'],['能效比COP','4.2','—']],
+    '充电桩':      [['在线桩数','86','个'],['在充桩数','12','个'],['空闲桩数','74','个'],['整体输出功率','180','kW']]
+  };
+
+  /* ── 用户行为视图 ────────────────────────────────────────────
+     日内曲线按各类资源的典型用能/出力特性给出 24 小时形状,
+     再以运行参数中的当前值为量级锚点换算,保证图与参数格自洽。  */
+  /* 曲线形状、标题、说明、量纲系数现从 extend 库读;_cv 取不到时用后面的原常量兜底。
+     构图函数(lineOpt/barOpt/储能专用)一律不动 —— 入库的只是数据,不是渲染逻辑。 */
+  var _CV={}; if(_D && _D.curves) _D.curves.forEach(function(c){ _CV[c.res]=c; });
+  function _cv(res,key,fb){ var c=_CV[res]; return (c && c[key]!=null && !(Array.isArray(c[key])&&!c[key].length)) ? c[key] : fb; }
+
+  var PV_SHAPE =_cv('分布式光伏','shape',[0,0,0,0,0,.02,.10,.24,.42,.60,.76,.88,.95,.97,.90,.78,.60,.40,.20,.05,0,0,0,0]);
+  var IND_SHAPE=_cv('工业可调负荷','shape',[.62,.58,.55,.54,.56,.62,.72,.85,.95,.99,1,.96,.82,.88,.97,.99,.95,.88,.80,.76,.74,.72,.68,.64]);
+  // 储能:正值放电、负值充电(夜谷充电,早晚高峰放电)
+  var ESS_SHAPE=_cv('储能','shape',[-.80,-.90,-1,-.95,-.85,-.60,-.20,.30,.70,.90,.60,.20,-.30,-.50,-.20,.40,.85,1,.90,.60,.20,-.30,-.60,-.75]);
+  var AC_TEMP=_cv('中央空调','cats',['22℃','23℃','24℃','25℃','26℃','27℃']),
+      AC_PCT =_cv('中央空调','shape',[8,17,31,26,13,5]);
+  var EV_RAW =_cv('充电桩','shape',[8.2,9.5,10.4,9.8,7.6,4.2,2.1,1.6,1.9,2.4,2.8,3.1,3.6,3.4,3.0,2.9,3.3,4.6,6.1,7.4,8.0,7.2,6.3,5.6]);
+  // 归一化到合计 100%:四舍五入残差补到最大项,保证总和精确为 100
+  function sum(a){ return a.reduce(function(x,y){return x+y;},0); }
+  function norm100(a){
+    var s=sum(a), o=a.map(function(v){return +(v/s*100).toFixed(1);}), mi=0;
+    o.forEach(function(v,i){ if(v>o[mi]) mi=i; });
+    o[mi]=+(o[mi]+(100-sum(o))).toFixed(1);
+    return o;
+  }
+  var EV_PCT=norm100(EV_RAW);
+
+  function axisCat(data,fs){
+    return {type:'category',data:data,axisLine:{lineStyle:{color:base._AX}},
+      axisLabel:{color:base._AT,fontSize:fs||10,interval:data.length>12?1:0}};
+  }
+  function axisVal(name){
+    return {type:'value',name:name,nameTextStyle:{color:base._AT,fontSize:9},axisLabel:{color:base._AT,fontSize:9},
+      splitLine:{lineStyle:{color:base._AX,type:'dashed'}}};
+  }
+  function lineOpt(unit,shape,peak,color){
+    return {backgroundColor:'transparent',grid:{left:8,right:14,top:16,bottom:24,containLabel:true},tooltip:base.tooltip,
+      xAxis:axisCat(HOURS),yAxis:axisVal(unit),
+      series:[{type:'line',smooth:true,symbol:'none',data:shape.map(function(v){return +(v*peak).toFixed(0);}),
+        lineStyle:{width:2.2,color:color},areaStyle:{opacity:.20,color:color}}]};
+  }
+  function barOpt(cats,vals,unit,color,fs){
+    return {backgroundColor:'transparent',grid:{left:8,right:14,top:16,bottom:24,containLabel:true},tooltip:base.tooltip,
+      xAxis:axisCat(cats,fs),yAxis:axisVal(unit),
+      series:[{type:'bar',data:vals,barWidth:'56%',itemStyle:{color:color,borderRadius:[4,4,0,0]}}]};
+  }
+  // 每类资源的用户行为视图:[小标题, option 构造, 脚注]
+  var BEH={
+    '分布式光伏':[_cv('分布式光伏','title','日内出力曲线'),
+      function(){ return lineOpt(_cv('分布式光伏','unit','kW'),PV_SHAPE,_cv('分布式光伏','scale',1560),EXT.RES_COLOR['分布式光伏']); },
+      _cv('分布式光伏','note','按典型日照特性给出日内出力形状,峰值出现在正午前后,夜间无出力。')],
+    '储能':[_cv('储能','title','日内充放时段分布'),
+      function(){
+        var c=EXT.RES_COLOR['储能'];
+        var d=ESS_SHAPE.map(function(v){
+          return {value:+(v*_cv('储能','scale',480)).toFixed(0),itemStyle:{color:v>=0?c:EXT.C.cyan,borderRadius:v>=0?[4,4,0,0]:[0,0,4,4]}};
+        });
+        return {backgroundColor:'transparent',grid:{left:8,right:14,top:16,bottom:24,containLabel:true},tooltip:base.tooltip,
+          xAxis:axisCat(HOURS),yAxis:axisVal(_cv('储能','unit','kW')),series:[{type:'bar',data:d,barWidth:'56%'}]};
+      },
+      _cv('储能','note','正值为放电、负值为充电,呈夜谷充电、早晚高峰放电的两充两放特征。')],
+    '工业可调负荷':[_cv('工业可调负荷','title','日内负荷曲线'),
+      function(){ return lineOpt(_cv('工业可调负荷','unit','kW'),IND_SHAPE,_cv('工业可调负荷','scale',3900),EXT.RES_COLOR['工业可调负荷']); },
+      _cv('工业可调负荷','note','按两班制生产节奏给出日内负荷形状,午间换班出现回落。')],
+    '中央空调':[_cv('中央空调','title','用户温度设定偏好分布'),
+      function(){ return barOpt(AC_TEMP,AC_PCT,_cv('中央空调','unit','占比%'),EXT.RES_COLOR['中央空调'],11); },
+      _cv('中央空调','note','设定温度集中在 24~25℃,各档占比合计 100%。')],
+    '充电桩':[_cv('充电桩','title','日内充电时段分布'),
+      function(){ return barOpt(HOURS,EV_PCT,_cv('充电桩','unit','充电量占比%'),EXT.RES_COLOR['充电桩']); },
+      _cv('充电桩','note','各时段充电量占全日比例,已归一化至合计 100%。')]
+  };
+
+  var ecBeh=echarts.init(document.getElementById('chBeh'));
+  function drawRun(name){
+    document.getElementById('runSample').textContent=
+      '采样聚合商:'+AGG[name][0]+'('+name+'共 '+AGG[name].length+' 家聚合商,接入容量 '+capOf(name)+' 万kW)';
+    document.getElementById('paramGrid').innerHTML=PARAM[name].map(function(p){
+      return '<div class="param-cell"><div class="pl">'+p[0]+'</div><div class="pv">'+p[1]+
+             '<span class="pu">'+(p[2]==='—'?'':p[2])+'</span></div></div>';
+    }).join('');
+    var b=BEH[name];
+    document.getElementById('behTitle').textContent=b[0];
+    document.getElementById('behNote').textContent=b[2];
+    ecBeh.setOption(b[1](),true);
+    ecBeh.resize();
+  }
+
+  /* ── 采集质量与通信监控 ──────────────────────────────────────
+     状态三态:采集成功率 ≥99.0% 且 平均时延 <800ms 为「正常」;
+     任一不满足为「延迟」;链路无回报(无成功率/时延)为「离线」。  */
+  var SUCC0={'分布式光伏':99.7,'储能':99.8,'工业可调负荷':99.5,'中央空调':99.6,'充电桩':99.6};
+  // 现场常见的少量链路降级/中断(键为该类资源下聚合商的序号)
+  var ABNORMAL={'分布式光伏':{9:'延迟'},'工业可调负荷':{3:'延迟',7:'延迟'},'中央空调':{2:'延迟'},'充电桩':{2:'离线'}};
+  var ST_COLOR={'正常':EXT.C.mint,'延迟':EXT.C.amber,'离线':EXT.C.rose};
+  function drawComm(name){
+    var ab=ABNORMAL[name]||{}, cnt={'正常':0,'延迟':0,'离线':0};
+    document.getElementById('commBody').innerHTML=AGG[name].map(function(a,i){
+      var st=ab[i]||'正常'; cnt[st]++;
+      var succ = st==='离线' ? null : (st==='延迟' ? SUCC0[name]-1.9 : SUCC0[name]-i*0.05);
+      var lat  = st==='离线' ? null : (st==='延迟' ? LAT[name]+700  : LAT[name]+i*12);
+      return '<tr><td>'+a+'</td><td><b>'+AGG_CAP[name][i].toFixed(2)+'</b></td>'+
+        '<td>'+(succ===null?'—':'<b>'+succ.toFixed(1)+'</b>%')+'</td>'+
+        '<td>'+(lat===null?'—':'<b>'+lat+'</b> ms')+'</td>'+
+        '<td><span class="dot" style="background:'+ST_COLOR[st]+'"></span>'+st+'</td></tr>';
+    }).join('');
+    document.getElementById('commNote').textContent=
+      name+'共 '+AGG[name].length+' 家聚合商:正常 '+cnt['正常']+' 家,延迟 '+cnt['延迟']+' 家,离线 '+cnt['离线']+
+      ' 家。判定口径:采集成功率 ≥99.0% 且平均时延 <800ms 为正常,任一不满足为延迟,链路无回报为离线。';
+  }
+
+  /* ── 导入入口与已导入台账 ──────────────────────────────────── */
+  var IMP_NM={user:'二级用户',operator:'虚拟电厂运营商',loadtype:'负荷类型',cfactor:'实测电碳因子'};
+  function drawImp(){
+    var tb=document.getElementById('impBody'), note=document.getElementById('impNote');
+    if(!tb) return;
+    if(!window.VIMP||!window.VPP||!VPP.api){
+      tb.innerHTML='<tr><td colspan="5" style="color:var(--ink-3)">导入构件未加载。</td></tr>'; return;
+    }
+    VPP.api('/api/lab/ds').then(function(r){
+      var rows=(r&&r.rows)||[], cnt=(r&&r.count)||{};
+      tb.innerHTML=Object.keys(IMP_NM).map(function(k){
+        var c=cnt[k]||{batch:0,rows:0};
+        var last=null; rows.forEach(function(x){ if(x.kind===k&&!last) last=x; });
+        return '<tr><td>'+IMP_NM[k]+'</td><td><b>'+c.batch+'</b></td><td><b>'+c.rows+'</b></td>'
+          +'<td style="color:var(--ink-3)">'+(last?(last.created+'　'+last.name+'　'+last.n_row+' 行'):'尚未导入')+'</td>'
+          +'<td><a href="javascript:;" data-imp="'+k+'" style="color:var(--cyan);text-decoration:none">导入…</a></td></tr>';
+      }).join('');
+      var tot=rows.reduce(function(a,x){return a+x.n_row;},0);
+      note.textContent=tot? ('已导入 '+rows.length+' 个批次、'+tot+' 行。批次明细与删除在导入窗口里。')
+        : '支持 CSV（Excel 另存为 CSV 即可）。点上面任一类型，窗口里可先下载模板。';
+      bindImp();
+    }).catch(function(){
+      tb.innerHTML='<tr><td colspan="5" style="color:var(--ink-3)">导入台账读不出来（数据服务未连通）。</td></tr>';
+      bindImp();
+    });
+  }
+  function bindImp(){
+    [].forEach.call(document.querySelectorAll('[data-imp]'),function(b){
+      b.onclick=function(){
+        if(!window.VIMP){ alert('导入构件未加载'); return; }
+        // 导完除了刷新台账，还要把名录重新装载一次——刚导进来的那批得立刻生效
+        VIMP.open({kinds:['user','operator','loadtype','cfactor'],kind:b.getAttribute('data-imp'),
+                   onDone:function(){ drawImp(); loadRoster(); }});
+      };
+    });
+  }
+  drawImp();
+
+  /* 运营商名录的装载点。
+     增量数据的入口统一在本页，名录也就在本页装载一次：
+     读出已导入的运营商行，写进 ext-ui 的本地缓存，全站的聚合商口径随之按名录走
+     （没有名录时一切维持原状）。名录内容变了才重绘，避免每次进页面都闪一下。 */
+  function loadRoster(){
+    if(!window.VIMP||!window.EXT||!EXT.setRoster) return;
+    var before=JSON.stringify(EXT.roster());
+    VIMP.rowsOf('operator').then(function(rows){
+      EXT.setRoster(rows);
+      if(JSON.stringify(EXT.roster())!==before) location.reload();
+    }).catch(function(){});
+  }
+  loadRoster();
+
+  // tab 切换
+  function bindSeg(id,fn){
+    document.getElementById(id).addEventListener('click',function(e){
+      if(e.target.tagName!=='B') return;
+      [].forEach.call(this.children,function(b){b.classList.remove('on');});
+      e.target.classList.add('on'); fn(e.target.dataset.res);
+    });
+  }
+  bindSeg('segRun',drawRun);
+  bindSeg('segComm',drawComm);
+  drawRun(TABS[0]);
+  drawComm(TABS[0]);
+
+  window.addEventListener('resize',function(){ecBeh.resize();});
+});
+</script>
+</body>
+</html>

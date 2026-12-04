@@ -9,29 +9,6 @@ from app.core.logger import logger
 from app.utils.common_util import get_child_id_map, get_child_recursion
 
 
-def collect_role_permissions(user: Any) -> tuple[list[str], list[int]]:
-    """从已加载的用户/角色/菜单对象收集启用权限。
-
-    纯函数：不查询数据库，只读取 ORM 对象属性；超管返回空权限（由 is_superuser 放行）。
-    角色、菜单均过滤 status=0 且未软删除，供登录快照与每请求鉴权共用。
-    """
-    permissions: list[str] = []
-    menu_ids: list[int] = []
-    if getattr(user, "is_superuser", False):
-        return permissions, menu_ids
-
-    for role in getattr(user, "roles", None) or []:
-        if not role or getattr(role, "status", 0) != 0 or getattr(role, "is_deleted", False):
-            continue
-        for menu in getattr(role, "menus", None) or []:
-            if not menu or getattr(menu, "status", 0) != 0 or getattr(menu, "is_deleted", False):
-                continue
-            menu_ids.append(menu.id)
-            permission = getattr(menu, "permission", None)
-            if permission:
-                permissions.append(permission)
-    return permissions, menu_ids
-
 class Permission:
     """为业务模型提供数据权限过滤功能"""
 
@@ -121,15 +98,7 @@ class Permission:
         from app.modules.system.role.model import RoleModel  # 延迟导入：core 导入期不依赖业务层（守卫不变式 3）
         from app.modules.system.user.model import UserModel
 
-        stmt = (
-            select(RoleModel.data_scope)
-            .join(RoleModel.users)
-            .where(
-                UserModel.id == self.auth.user.id,
-                RoleModel.status == 0,
-                RoleModel.is_deleted.is_(False),
-            )
-        )
+        stmt = select(RoleModel.data_scope).join(RoleModel.users).where(UserModel.id == self.auth.user.id)
         rows = (await self.db.execute(stmt)).scalars().all()
         return {int(scope) for scope in rows}
 

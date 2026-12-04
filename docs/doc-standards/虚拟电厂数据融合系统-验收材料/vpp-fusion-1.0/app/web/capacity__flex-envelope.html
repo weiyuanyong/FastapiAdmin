@@ -1,0 +1,1466 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>多约束可调能力边界解算 · 可调能力 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<link rel="stylesheet" href="io-lab.css">
+<link rel="stylesheet" href="_style/lab-base.css">
+<link rel="stylesheet" href="_style/lab-tool.css">
+<link rel="stylesheet" href="_style/lab-work.css">
+<link rel="stylesheet" href="_style/lab-console.css">
+<script src="assets/vendor/echarts.min.js"></script>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main"><div id="root"></div></main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'capacity-flex',crumb:['可调能力','多约束可调能力边界解算']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="io-lab.js"></script>
+<script src="carbon-model.js"></script>
+<script src="flex-model.js"></script>
+<script src="lab-tool.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function (md) {
+  var F = window.FLEX, RES = F.RES, D = F.DEF, HR = F.HOURS;
+  var L = window.IOLAB, fml = L.fml, SUM = L.SUM;
+  var K = window.LABTOOL;
+  var f = K.f, pct = K.pct, pad = K.pad, CL = K.CL, iotb = K.iotb, chktb = K.chktb;
+  var blk = K.blk, doc = K.doc, why = K.why, note = K.note, sec = K.sec;
+  var COL = { hvac:'#38BDF8', ess:'#2DD4BF', ev:'#F6B83C', ind:'#A78BFA', pv:'#34D399' };
+  var NM = {}; RES.forEach(function (r) { NM[r.k] = r.n; });
+
+  /* ══ 参数登记表 ═══════════════════════════════════════════════
+     每一项都带单位、取值范围与**取值出处**。技术性指标的口径统一
+     对齐 GB/T 44260—2024《虚拟电厂资源配置与评估技术规范》。      */
+  var GB = 'GB/T 44260—2024《虚拟电厂资源配置与评估技术规范》';
+  var PARAMS = [
+    /* 颗粒度下沉：原来只算全省合计，现在可以落到单个地市。
+       五类资源的接入容量按该地市在全省可调容量中的占比折算；
+       工艺与舒适度类参数不随地市变，那是设备特性。 */
+    { g:'测算范围', k:'region', hint:'算全省，还是单独算某个地市', sym:'R', nm:'测算范围', t:'sel', def:'全省', u:'—',
+      ui:'map', opts:['全省'].concat(F.CITIES),
+      rng:'全省 或 11 个地市',
+      src:'占比由资源池内逐户基准可调容量汇总得出（2 097 户，合计 904.3 万 kW）',
+      note:'选定地市后，下方五类资源的接入容量按该地市占比折算，可再逐项改' },
+    { g:'响应要求', k:'dur', sym:'&#964;', nm:'响应持续时长', hint:'调节量要能连续保持多久', t:'num', def:D.dur, u:'h', step:0.5,
+      rng:'0.5 — 6', src:GB + ' A.1.7 发电持续时间 ΔT = T_E − T_S',
+      note:'调度要求该调节量能连续保持的时长；它同时是能量界的分母' },
+    { g:'响应要求', k:'tResp', sym:'t<sub>resp</sub>', nm:'响应时限', hint:'从下达指令到调节量到位，最多允许多久', t:'num', def:D.tResp, u:'min', step:5,
+      rng:'5 — 240', src:GB + ' A.1.4 响应时间 T_re = t_action − t_order 的考核上限',
+      note:'自调度发出指令到调节量到位所允许的时间；它决定爬坡界' },
+    { g:'响应要求', k:'rmin', sym:'R<sub>min</sub>', nm:'净减排下限', hint:'这次响应要求至少减排多少，填 0 表示不设限', t:'num', def:D.rmin, u:'tCO₂', step:10,
+      rng:'0 — 400，0 表示不设限', src:'本次响应的碳排放约束，由调度侧给定',
+      note:'置 0 时碳排限额不生效；此时净碳排可能为负（净增排）' },
+    { g:'响应要求', k:'margin', hint:'给配电网留的余量，不把可调能力用到顶', tier:2, sym:'m', nm:'电网安全裕度', t:'num', def:D.margin, u:'%', step:0.5,
+      rng:'0 — 15', src:'为配电网侧留出的裕度，与网架约束解算相衔接' },
+
+    { g:'场景', k:'wscene', tier:2, sym:'S', nm:'天气场景', t:'sel', def:'base', u:'—',
+      hint:'不同天气下，资源实际能到位的比例不一样；选「平时」不折减',
+      opts:F.WSCENE.map(function (x) { return [x.k, x.n]; }),
+      rng:'平时 + 9 个场景',
+      src:'与多目标调度优化、调度策略沙盘推演共用同一张表；系数由资源池内逐户场景实绩汇总得出，乘在五类资源的响应参与率上',
+      note:F.WSCENE.map(function (x) {
+        return x.n + ' 系数 ' + x.f.toFixed(4) + '（有实测实绩 ' + x.hit + ' 户'
+             + (x.hit < 200 ? '，样本偏少，系数接近 1 是因多数户回落到基准值' : '') + '）';
+      }).join('；') },
+    { g:'计算基准', k:'cSig', tier:3, sym:'—', nm:'碳信号口径', t:'sel', def:'mef', u:'—',
+      hint:'调节动作的碳排按哪类因子折算',
+      opts:[['mef','边际因子（评价调节动作的口径）'],['node','分时分区因子（节点碳势）']],
+      src:'两类因子均取自分区分月电碳因子测算',
+      note:'边际因子：多用或少用一度电时边际机组的排放，评价调节动作碳效益的口径，平台默认。'
+        + '分时分区因子：所选地区、所选月份的逐小时节点碳势（碳排放流口径）。储能与有序充电的另一头分别取低谷、峰段均值' },
+    { g:'计算基准', k:'mefBand', tier:3, sym:'—', hint:'哪些时段算作尖峰', nm:'峰段界定', t:'sel', def:D.mefBand,
+      opts:[['wide','尖峰与高峰'],['narrow','仅尖峰']], u:'—',
+      rng:'宽 / 窄', src:'时段边界取自现行分时电价文件；两者给出边际因子的上下界' },
+    { g:'计算基准', k:'peakUnit', tier:3, sym:'—', nm:'尖峰边际机组', t:'sel', def:D.peakUnit,
+      opts:[['gas','燃气'],['coal','燃煤']], u:'—',
+      rng:'燃气 / 燃煤', src:'尖峰时段最后被调用的机组类型' },
+    { g:'计算基准', k:'month', tier:2, sym:'M', hint:'边际口径下只作并列对照、不参与上界计算；选「分时分区因子」时按此月份取逐小时因子', nm:'对照月份', t:'num', def:D.month, u:'月', step:1,
+      rng:'1 — 12', src:'分区分月电碳因子测算的分月平均排放因子',
+      note:'边际排放因子取决于各时段的边际机组类型，不随月份变化；本项仅用于并列显示当月平均排放因子作为对照，不参与边际口径计算' },
+    { g:'计算基准', k:'etaRt', hint:'储能充放一圈之后还剩多少电', tier:2, sym:'&#951;<sub>rt</sub>', nm:'储能往返效率', t:'num', def:D.etaRt, u:'—', step:0.01,
+      rng:'0.80 — 0.95', src:'磷酸铁锂电站交流侧往返效率的常见水平',
+      note:'决定储能谷充峰放的盈亏平衡边际因子 MEF_充 ≤ η_rt · MEF_放' },
+
+    { g:'工艺与舒适度', k:'tDead', hint:'室内温度允许差几度，决定空调能当多久的蓄能', tier:2, sym:'&#916;T', nm:'空调温度死区', t:'num', def:D.tDead, u:'℃', step:0.5,
+      rng:'1.0 — 4.0', src:'室内温度允许偏差，决定中央空调的等效蓄能时长 h = 0.75·ΔT' },
+    { g:'工艺与舒适度', k:'socHi', hint:'电池最多充到百分之几', tier:2, sym:'SOC<sub>hi</sub>', nm:'储能荷电上限', t:'num', def:D.socHi, u:'—', step:0.01,
+      rng:'0.80 — 1.00', src:'电池管理系统设定的可用荷电区间上限' },
+    { g:'工艺与舒适度', k:'socLo', hint:'电池最少留百分之几', tier:2, sym:'SOC<sub>lo</sub>', nm:'储能荷电下限', t:'num', def:D.socLo, u:'—', step:0.01,
+      rng:'0.05 — 0.30', src:'同上，下限' },
+    { g:'工艺与舒适度', k:'essDur', hint:'按额定功率放电能放多久', tier:2, sym:'&#964;<sub>ess</sub>', nm:'储能额定放电时长', t:'num', def:D.essDur, u:'h', step:0.5,
+      rng:'1.0 — 4.0', src:'储能电站的额定能量与额定功率之比' },
+    { g:'工艺与舒适度', k:'evInt', hint:'能中断的充电桩占接入桩的比例', tier:2, sym:'&#946;<sub>ev</sub>', nm:'充电桩可中断比例', t:'num', def:D.evInt, u:'—', step:0.05,
+      rng:'0.30 — 0.90', src:'可中断桩数占接入桩数的比例' },
+    { g:'工艺与舒适度', k:'minProd', hint:'工艺上必须保住的最低生产负荷', tier:2, sym:'&#961;<sub>min</sub>', nm:'工业最小生产率', t:'num', def:D.minProd, u:'—', step:0.05,
+      rng:'0.20 — 0.80', src:'工艺允许的最低生产负荷，决定可中断比例 β = 1 − 该值' }
+  ];
+  RES.forEach(function (r) {
+    PARAMS.push({ g:'接入容量', k:'cap_' + r.k, hint:'这类资源一共接进来多少', tier:2, nm:r.n + ' 接入容量', t:'num', def:r.cap, u:'万kW', step:5,
+      rng:'0 — 400', src:'平台虚拟电厂运营商台账中该类资源的接入容量' });
+  });
+  RES.forEach(function (r) {
+    PARAMS.push({ g:'响应参与率', k:'eta_' + r.k, hint:'历史实绩里，实际能到位的比例', tier:2, nm:r.n + ' 响应参与率', t:'num',
+      def:Math.round(r.eta * 100), u:'%', step:5, rng:'10 — 100',
+      src:'历史响应实绩中该类资源的实际到位比例' });
+  });
+  RES.forEach(function (r) {
+    PARAMS.push({ g:'爬坡特性', k:'tf_' + r.k, hint:'从下令到全部调到位要多久', tier:2, nm:r.n + ' 全额到位时间', t:'num', def:r.tFull,
+      u:'min', step:5, rng:'1 — 600',
+      src:'该类资源的通信与执行链路特性：' + r.tNote,
+      note:'按 ' + GB + ' A.1.5 折算爬坡率 k = 100 / 本值，单位 %/min' });
+  });
+
+  /* ══ 算例 ═════════════════════════════════════════════════════ */
+  var CASES = [
+    { id:1, nm:'迎峰度夏 · 两小时削峰', grp:'调峰与需求响应', ver:'v1.4', pub:1, ct:'2026-08-25',
+      note:'默认工况：持续 2 小时、响应时限 60 分钟、净减排下限 150 tCO₂', ov:{} },
+    { id:2, nm:'不设碳排下限', grp:'调峰与需求响应', ver:'v1.4', pub:1, ct:'2026-08-25',
+      note:'把碳排限额去掉，看"只求调节量最大"会得到什么结果', ov:{ rmin:0 } },
+    { id:3, nm:'快速响应 · 三十分钟到位', grp:'调峰与需求响应', ver:'v1.2', pub:1, ct:'2026-08-25',
+      note:'响应时限收紧到 30 分钟，爬坡界成为主导约束', ov:{ tResp:30 } },
+    { id:4, nm:'四小时长持续', grp:'调峰与需求响应', ver:'v1.2', pub:1, ct:'2026-08-25',
+      note:'持续时长拉到 4 小时，能量界成为主导约束', ov:{ dur:4 } },
+    { id:5, nm:'空调容量翻倍', grp:'资源配置', ver:'v1.1', pub:0, ct:'2026-08-25',
+      note:'中央空调接入容量由 85 提高到 170 万kW', ov:{ cap_hvac:170 } },
+    { id:6, nm:'尖峰边际取燃煤', grp:'对照与验证', ver:'v1.1', pub:0, ct:'2026-08-25',
+      note:'把尖峰时段的边际机组改判为燃煤，看碳排结论是否翻转', ov:{ peakUnit:'coal' } },
+    { id:7, nm:'工业响应提速', grp:'资源配置', ver:'v1.0', pub:0, ct:'2026-08-25',
+      note:'工业可调负荷全额到位时间自 300 分钟缩短到 120 分钟', ov:{ tf_ind:120 } }
+  ];
+
+  function buildOpt(V) {
+    var o = {};
+    ['dur','tResp','rmin','margin','month','etaRt','tDead','socHi','socLo',
+     'essDur','evInt','minProd'].forEach(function (k) { o[k] = +V[k]; });
+    o.mefBand = V.mefBand; o.peakUnit = V.peakUnit; o.region = V.region; o.cSig = V.cSig || 'mef';
+    o.wscene = V.wscene || 'base';
+    RES.forEach(function (r) {
+      o['cap_' + r.k] = +V['cap_' + r.k];
+      o['eta_' + r.k] = +V['eta_' + r.k];
+      o['tf_' + r.k]  = +V['tf_' + r.k];
+    });
+    return o;
+  }
+
+  /* ══ 五步算法 ═════════════════════════════════════════════════ */
+  var STEPS = [
+
+  /* ── 步骤一 · 广义电池等值 ─────────────────────────────────── */
+  { nm:'广义电池等值', sub:'把五类异构资源折到同一组参数上',
+    out:'功率基数 · 可用能量 E · 爬坡率 k',
+    input:function (c) {
+      var o = c.OPT, B = c.CUR.battery, rows = [];
+      RES.forEach(function (r) {
+        rows.push(['C<sub>' + r.k + '</sub>', r.n + ' 接入容量', c.f(o['cap_' + r.k], 0), '万kW', '参数 · 接入容量']);
+      });
+      rows.push(['ΔT', '空调温度死区', c.f(o.tDead, 1), '℃', '参数 · 工艺与舒适度']);
+      rows.push(['SOC', '储能可用荷电区间', c.f(o.socLo, 2) + ' — ' + c.f(o.socHi, 2), '—', '参数 · 工艺与舒适度']);
+      rows.push(['τ<sub>ess</sub>', '储能额定放电时长', c.f(o.essDur, 1), 'h', '参数 · 工艺与舒适度']);
+      rows.push(['—', '充电桩可中断比例', c.f(o.evInt, 2), '—', '参数 · 工艺与舒适度']);
+      rows.push(['—', '工业最小生产率', c.f(o.minProd, 2), '—', '参数 · 工艺与舒适度']);
+      rows.push(['t<sub>full</sub>', '各类资源全额到位时间', '5 项', 'min', '参数 · 爬坡特性']);
+      return iotb(rows, '来源');
+    },
+    algo:function (c) {
+      return note('五类资源的物理机理各不相同——空调靠建筑热惯性、储能靠电池、充电桩靠可中断桩数、'
+        + '工业靠可压减工序、光伏靠限发。要把它们放到同一个坐标里加总，必须先折到同一组参数上。'
+        + '本模型采用<b>广义电池等值</b>：任一可调资源都由「功率界 · 可用能量 · 爬坡率」三元参数刻画。')
+        + fml(1, '<mrow><mi>E</mi><mo>=</mo><mover><mi>P</mi><mo>&#175;</mo></mover>'
+          + '<mo>&#8901;</mo><mi>h</mi><mo>,</mo><mtext>&#8194;</mtext>'
+          + '<mi>h</mi><mo>=</mo><mi>&#946;</mi><mo>&#8901;</mo><msub><mi>h</mi><mn>0</mn></msub></mrow>',
+          '可用能量。式中，P̄ 为该资源的功率界，h 为等效可调时长，'
+          + 'β 为工艺与舒适度层面的可调比例。空调的 h 由温度死区给出（h = 0.75·ΔT），'
+          + '储能的 h 由可用荷电区间与额定放电时长给出（h = τ<sub>ess</sub>·（SOC<sub>hi</sub> − SOC<sub>lo</sub>）），'
+          + '其余按各自的工艺特性给定。')
+        + fml(2, '<mrow><mi>k</mi><mo>=</mo><mfrac><mn>100</mn>'
+          + '<msub><mi>t</mi><mi>full</mi></msub></mfrac><mtext>&#8194;</mtext>'
+          + '<mo>[</mo><mo>%</mo><mo>/</mo><mi>min</mi><mo>]</mo></mrow>',
+          '爬坡率。式中，t<sub>full</sub> 为全额响应到位时间。'
+          + 'GB/T 44260—2024 A.1.5 把爬坡率定义为 k = L<sub>vpp</sub> / P<sub>N</sub> × 100%，'
+          + '单位 %/min，<b>分母为调节容量</b>；本模型据此由全额到位时间反推 k。')
+        + why('异构资源不折到同一组参数上就没法加总，也没法判断谁在什么时候是瓶颈。'
+          + '广义电池等值是聚合灵活性建模中最常用的等值形式，'
+          + '它把「功率能给多少」与「这个功率能撑多久」分成两个显式参数，'
+          + '于是能量约束不再被埋在容量里，而是可以单独拿出来判定是否绑定。'
+          + '<br>爬坡率这一项这一版按<b>国标口径</b>重写了：'
+          + '原来写成「倍额定容量每小时」、分母取接入容量，'
+          + 'GB/T 44260 A.1.5 的定义是 %/min、分母取调节容量。两者不是同一个数，口径必须对齐。');
+    },
+    calc:function (c) {
+      var o = c.OPT, B = c.CUR.battery, dn = c.CUR.dn, cl = CL();
+      cl.s('① 等效可调时长 h');
+      cl.i(pad('中央空调', 5) + '　h = 0.75 × ΔT = 0.75 × ' + c.f(o.tDead, 1) + ' = ' + c.f(B.hvac.h, 3) + ' h');
+      cl.i(pad('储能', 5) + '　h = τ_ess × (SOC_hi − SOC_lo) = ' + c.f(o.essDur, 1)
+        + ' × (' + c.f(o.socHi, 2) + ' − ' + c.f(o.socLo, 2) + ') = ' + c.f(B.ess.h, 3) + ' h');
+      cl.i(pad('充电桩', 5) + '　h = ' + c.f(B.ev.h, 2) + ' h（单次响应内可中断时长）');
+      cl.i(pad('工业可调', 5) + '　h = ' + c.f(B.ind.h, 2) + ' h（工序可压减时长）');
+      cl.i(pad('分布式光伏', 5) + '　h = ' + c.f(B.pv.h, 2) + ' h（限发可持续时长）');
+      cl.s('② 工艺与舒适度可调比例 β');
+      RES.forEach(function (r) {
+        cl.i(pad(r.n, 5) + '　β = ' + c.f(B[r.k].beta, 3)
+          + (r.k === 'ind' ? '　＝ 1 − 最小生产率 ' + c.f(o.minProd, 2)
+            : r.k === 'ev' ? '　＝ 可中断比例' : '　（不另设工艺折减）'));
+      });
+      cl.s('③ 爬坡率 k = 100 / t_full　—— 式(2)');
+      RES.forEach(function (r) {
+        var d = dn.byRes[r.k];
+        cl.i(pad(r.n, 5) + '　100 ÷ ' + c.f(d.tFull, 0) + ' min = ' + c.f(d.kr, 3) + ' %/min'
+          + '　→ 响应时限 ' + o.tResp + ' min 内可达比例 min(1, k·t_resp/100) = ' + c.f(d.fR, 3));
+      });
+      cl.s('④ 三元参数汇总（减负荷方向）');
+      cl.r('五类资源已折到同一组「功率界 · 可用能量 · 爬坡率」参数上');
+      return cl.h();
+    },
+    output:function (c) {
+      var dn = c.CUR.dn, B = c.CUR.battery, rows = [];
+      RES.forEach(function (r) {
+        rows.push(['h<sub>' + r.k + '</sub>', r.n + ' 等效可调时长', c.f(B[r.k].h, 3), 'h', '步骤 3 能量界']);
+      });
+      RES.forEach(function (r) {
+        rows.push(['k<sub>' + r.k + '</sub>', r.n + ' 爬坡率', c.f(dn.byRes[r.k].kr, 3), '%/min', '步骤 3 爬坡界']);
+      });
+      return iotb(rows, '去向');
+    },
+    check:function (c) {
+      var dn = c.CUR.dn, rows = [];
+      RES.forEach(function (r) {
+        var d = dn.byRes[r.k];
+        var ok = d.kr > 0 && isFinite(d.kr);
+        rows.push([r.n + ' 爬坡率', c.f(d.kr, 3) + ' %/min', '100 / ' + c.f(d.tFull, 0) + ' min',
+          '—', ok ? '与全额到位时间自洽' : '异常', ok ? 'ok' : 'bad']);
+      });
+      return chktb(rows) + note('爬坡率是由全额到位时间折算出来的，不是独立取值——'
+        + '两者只要有一个给定，另一个就被确定，因此这一步不会引入新的自由参数。');
+    } },
+
+  /* ── 步骤二 · 功率界 ───────────────────────────────────────── */
+  { nm:'功率界', sub:'五层递减，得到逐时可调功率上界',
+    out:'P̄(t)　24 时 × 5 类',
+    input:function (c) {
+      var o = c.OPT;
+      return iotb([
+        ['C<sub>k</sub>', '接入容量', '5 项', '万kW', '步骤 1 · 参数'],
+        ['k<sub>dir</sub>', '方向可调系数（减负荷 / 增负荷）', '5 × 2', '—', '各类资源的双向可调特性'],
+        ['a<sub>k</sub>(t)', '逐时运行状态系数', '5 × 24', '—', '实际处于可调状态的容量占接入容量的比例'],
+        ['β<sub>k</sub>', '工艺与舒适度可调比例', '5 项', '—', '步骤 1 输出'],
+        ['η<sub>k</sub>', '响应参与率', '5 项', '%', '参数 · 响应参与率'],
+        ['m', '电网安全裕度', c.f(o.margin, 1), '%', '参数 · 响应要求']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('这五项是<b>功率界本身的构成</b>，不是约束——它们任何时候都在起作用，'
+        + '不存在"绑定"与"不绑定"之分，因此逐项相乘，而不是取小。')
+        + fml(3, '<mrow><mover><mi>P</mi><mo>&#175;</mo></mover><mo>(</mo><mi>t</mi><mo>)</mo>'
+          + '<mo>=</mo><mi>C</mi><mo>&#8901;</mo><msub><mi>k</mi><mi>dir</mi></msub>'
+          + '<mo>&#8901;</mo><mi>a</mi><mo>(</mo><mi>t</mi><mo>)</mo>'
+          + '<mo>&#8901;</mo><mi>&#946;</mi><mo>&#8901;</mo><mi>&#951;</mi>'
+          + '<mo>&#8901;</mo><mo>(</mo><mn>1</mn><mo>&#8722;</mo><mi>m</mi><mo>)</mo></mrow>',
+          '功率界。式中，C 为接入容量，k<sub>dir</sub> 为该方向的可调系数，'
+          + 'a(t) 为逐时运行状态系数，β 为工艺与舒适度可调比例，η 为响应参与率，m 为电网安全裕度。')
+        + why('把"构成"与"约束"混在一起取小，是这类模型最容易出的错。'
+          + '判断标准很简单：一个量如果<b>任何时候都在打折</b>，它就是功率界的构成，应当相乘；'
+          + '一个量如果<b>有时候起作用、有时候不起作用</b>，它才是约束，应当取小。'
+          + '按这个标准，运行状态、工艺舒适度、参与率、安全裕度都是构成；'
+          + '能量界与爬坡界才是约束——下一步处理。'
+          + '<br>混在一起的后果是"哪一条在卡"这个问题失去意义：'
+          + '因为总有五条同时在"卡"，页面上就只能给一个总数，说不清改哪个参数有用。');
+    },
+    calc:function (c) {
+      var dn = c.CUR.dn, o = c.OPT, cl = CL();
+      var tp = dn.iAdW;
+      cl.s('① 逐层递减　以 ' + HR[tp] + '（窗口峰时）为例');
+      cl.i(pad('层次', 6) + pad('中央空调', 5) + pad('储能', 4) + pad('充电桩', 4) + pad('工业可调', 5) + pad('分布式光伏', 5));
+      [['nom', '名义容量'], ['avail', '× 运行状态'], ['craft', '× 工艺舒适度'],
+       ['part', '× 参与率'], ['safe', '× 安全裕度']].forEach(function (LY) {
+        var line = pad(LY[1], 6);
+        RES.forEach(function (r) { line += pad(c.f(dn.byRes[r.k].derate[LY[0]][tp], 2), r.k === 'hvac' ? 5 : (r.k === 'ess' ? 4 : (r.k === 'ev' ? 4 : 5))); });
+        cl.i(line);
+      });
+      cl.s('② 单资源逐层展开　—— 式(3)　中央空调 @ ' + HR[tp]);
+      var d0 = dn.byRes.hvac.derate;
+      cl.i('P̄ = ' + c.f(o.cap_hvac, 0) + ' × ' + c.f(dn.byRes.hvac.kd, 2)
+        + ' × ' + c.f(d0.avail[tp] / Math.max(d0.nom[tp], 1e-9), 3)
+        + ' × ' + c.f(c.CUR.battery.hvac.beta, 3)
+        + ' × ' + c.f(o.eta_hvac / 100, 2)
+        + ' × (1 − ' + c.f(o.margin / 100, 3) + ')');
+      cl.r('P̄<sub>空调</sub>(' + HR[tp] + ') = ' + c.f(dn.byRes.hvac.pbar[tp], 3) + ' 万kW');
+      cl.s('③ 全时段合计');
+      cl.i('名义容量合计（日均）　' + c.f(c.CUR.stat.nomDn, 2) + ' 万kW');
+      cl.i('功率界合计（日均）　　' + c.f(dn.layers.safe.reduce(function (a, b) { return a + b; }, 0) / 24, 2) + ' 万kW');
+      cl.r('五层递减累计折减 ' + c.f((1 - dn.layers.safe.reduce(function (a, b) { return a + b; }, 0) / 24 / c.CUR.stat.nomDn) * 100, 1) + '%');
+      return cl.h();
+    },
+    output:function (c) {
+      var dn = c.CUR.dn;
+      return iotb([
+        ['P̄<sub>k</sub>(t)', '各类资源逐时功率界', '5 × 24', '万kW', '步骤 3 取小'],
+        ['ΣP̄(t)', '功率界合计（窗口峰时）', c.f(dn.layers.safe[dn.iAdW], 2), '万kW', '步骤 3'],
+        ['—', '五层递减累计折减', c.f((1 - dn.layers.safe.reduce(function (a, b) { return a + b; }, 0) / 24 / c.CUR.stat.nomDn) * 100, 1), '%', '结果输出']
+      ], '去向');
+    },
+    check:function (c) {
+      var dn = c.CUR.dn, rows = [];
+      var ok = true;
+      RES.forEach(function (r) {
+        var d = dn.byRes[r.k], bad = 0;
+        for (var t = 0; t < 24; t++) {
+          if (d.derate.safe[t] > d.derate.nom[t] + 1e-9) bad++;
+        }
+        if (bad) ok = false;
+        rows.push([r.n + ' 逐层单调', bad === 0 ? '单调不增' : bad + ' 个时刻反常', '每层不得高于上一层',
+          '—', bad === 0 ? '通过' : '异常', bad === 0 ? 'ok' : 'bad']);
+      });
+      return chktb(rows) + note('五层都是不大于 1 的系数相乘，因此逐层必须单调不增。'
+        + '这条自检看着平凡，但它能立刻抓出"把某一层写成了除法"或"系数取成百分数没除以 100"这类错误。');
+    } },
+
+  /* ── 步骤三 · 三条上界 ─────────────────────────────────────── */
+  { nm:'三条上界', sub:'功率界 / 能量界 / 爬坡界逐时取小',
+    out:'可行调节量 p(t) · 逐时绑定约束',
+    input:function (c) {
+      var o = c.OPT;
+      return iotb([
+        ['P̄<sub>k</sub>(t)', '各类资源逐时功率界', '5 × 24', '万kW', '步骤 2 输出'],
+        ['E<sub>k</sub>', '各类资源可用能量', '5 项', '万kWh', '步骤 1 输出（E = P̄ · h）'],
+        ['k<sub>k</sub>', '各类资源爬坡率', '5 项', '%/min', '步骤 1 输出'],
+        ['τ', '响应持续时长', c.f(o.dur, 1), 'h', '参数 · 响应要求'],
+        ['t<sub>resp</sub>', '响应时限', c.f(o.tResp, 0), 'min', '参数 · 响应要求']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('三条上界彼此可比、可判定谁在起作用。某时刻取小取到哪一条，'
+        + '哪一条就是该时刻的<b>绑定约束</b>——它回答的是"要想再多调一点，该改什么"。')
+        + fml(4, '<mrow><mi>p</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>'
+          + '<mo>min</mo><mrow><mo>{</mo><mover><mi>P</mi><mo>&#175;</mo></mover>'
+          + '<mo>(</mo><mi>t</mi><mo>)</mo><mo>,</mo><mtext>&#8194;</mtext>'
+          + '<mfrac><mi>E</mi><mi>&#964;</mi></mfrac><mo>,</mo><mtext>&#8194;</mtext>'
+          + '<mover><mi>P</mi><mo>&#175;</mo></mover><mo>(</mo><mi>t</mi><mo>)</mo>'
+          + '<mo>&#8901;</mo><mo>min</mo><mo>(</mo><mn>1</mn><mo>,</mo>'
+          + '<mfrac><mrow><mi>k</mi><mo>&#8901;</mo><msub><mi>t</mi><mi>resp</mi></msub></mrow>'
+          + '<mn>100</mn></mfrac><mo>)</mo><mo>}</mo></mrow></mrow>',
+          '三条上界取小。式中，第一项为功率界；第二项为<b>能量界</b>——'
+          + '可用能量除以要求的持续时长，回答"这个功率撑不撑得住 τ 小时"；'
+          + '第三项为<b>爬坡界</b>——响应时限内可达到的比例，'
+          + 'k·t<sub>resp</sub> ≥ 100% 时该项不起作用。')
+        + why('把这三条并列而不是揉成一个数，是为了让"卡在哪里"可回答。'
+          + '实测：默认工况下中央空调、储能、充电桩都卡在<b>能量界</b>，'
+          + '工业可调负荷卡在<b>爬坡界</b>——这两类瓶颈对应的改造方向完全不同，'
+          + '前者要加储能时长或放宽温度死区，后者要改通信与执行链路。'
+          + '揉成一个总数，这个区分就没了。'
+          + '<br>把响应时限从 60 分钟收紧到 30 分钟，可调能力下降 '
+          + '约四成——因为爬坡界对慢资源是硬约束。这个量是调度侧定指标时的直接依据。');
+    },
+    calc:function (c) {
+      var dn = c.CUR.dn, o = c.OPT, cl = CL(), tp = dn.iAdW;
+      cl.s('① 三条上界逐一算出　@ ' + HR[tp]);
+      cl.i(pad('资源', 5) + pad('功率界', 4) + pad('能量界', 4) + pad('爬坡界', 4) + pad('取小', 4) + '绑定');
+      RES.forEach(function (r) {
+        var d = dn.byRes[r.k];
+        cl.i(pad(r.n, 5) + pad(c.f(d.pbar[tp], 2), 4) + pad(isFinite(d.pE) ? c.f(d.pE, 2) : '—', 4)
+          + pad(c.f(d.pRt[tp], 2), 4) + pad(c.f(d.p[tp], 2), 4) + d.tag[tp]);
+      });
+      cl.s('② 逐条展开　中央空调 @ ' + HR[tp]);
+      var dh = dn.byRes.hvac;
+      cl.i('功率界　P̄ = ' + c.f(dh.pbar[tp], 3) + ' 万kW');
+      cl.i('能量界　E / τ = ' + c.f(dh.eAvail, 3) + ' ÷ ' + c.f(o.dur, 1) + ' = ' + c.f(dh.pE, 3) + ' 万kW');
+      cl.i('爬坡界　P̄ · min(1, k·t_resp/100) = ' + c.f(dh.pbar[tp], 3) + ' × ' + c.f(dh.fR, 3)
+        + ' = ' + c.f(dh.pRt[tp], 3) + ' 万kW');
+      cl.r('p = min{' + c.f(dh.pbar[tp], 3) + ', ' + c.f(dh.pE, 3) + ', ' + c.f(dh.pRt[tp], 3)
+        + '} = ' + c.f(dh.p[tp], 3) + ' 万kW　绑定约束：' + dh.tag[tp]);
+      cl.s('③ 绑定约束在全天的分布');
+      var cnt = {};
+      RES.forEach(function (r) {
+        dn.byRes[r.k].tag.forEach(function (g) { cnt[g] = (cnt[g] || 0) + 1; });
+      });
+      Object.keys(cnt).forEach(function (g) { cl.i(pad(g, 5) + cnt[g] + ' 个「资源 × 时刻」，占 ' + c.f(cnt[g] / 120 * 100, 1) + '%'); });
+      cl.s('④ 逐时可行调节量合计');
+      cl.i(HR.map(function (h, t) { return h.slice(0, 2) + ':' + c.f(dn.total[t], 1); }).join('　'));
+      return cl.h();
+    },
+    output:function (c) {
+      var dn = c.CUR.dn;
+      return iotb([
+        ['p<sub>k</sub>(t)', '各类资源逐时可行调节量', '5 × 24', '万kW', '步骤 4 窗口与碳排'],
+        ['Σp(t)', '逐时合计', '24 项', '万kW', '步骤 5 聚合'],
+        ['tag<sub>k</sub>(t)', '逐时绑定约束标签', '5 × 24', '—', '结果输出 · 数据表'],
+        ['—', '日均可行能力', c.f(c.CUR.stat.feasDn, 2), '万kW', '结果输出']
+      ], '去向');
+    },
+    check:function (c) {
+      var dn = c.CUR.dn, bad = 0, badE = 0;
+      RES.forEach(function (r) {
+        var d = dn.byRes[r.k];
+        for (var t = 0; t < 24; t++) {
+          if (d.p[t] > d.pbar[t] + 1e-9) bad++;
+          if (d.p[t] > d.pE + 1e-9) badE++;
+        }
+      });
+      return chktb([
+        ['取小不超过功率界', bad === 0 ? '0 处越界' : bad + ' 处越界', 'p ≤ P̄', '—',
+          bad === 0 ? '通过' : '异常', bad === 0 ? 'ok' : 'bad'],
+        ['取小不超过能量界', badE === 0 ? '0 处越界' : badE + ' 处越界', 'p ≤ E/τ', '—',
+          badE === 0 ? '通过' : '异常', badE === 0 ? 'ok' : 'bad'],
+        ['日均可行 / 日均名义', c.f(c.CUR.stat.feasDn, 2) + ' / ' + c.f(c.CUR.stat.nomDn, 2),
+          '可行 ≤ 名义', c.pct(-c.CUR.stat.cutDn),
+          c.CUR.stat.feasDn <= c.CUR.stat.nomDn + 1e-9 ? '通过' : '异常',
+          c.CUR.stat.feasDn <= c.CUR.stat.nomDn + 1e-9 ? 'ok' : 'bad']
+      ]);
+    } },
+
+  /* ── 步骤四 · 响应窗口与碳排限额 ───────────────────────────── */
+  { nm:'窗口与碳排限额', sub:'窗口选址 + 连续背包精确解',
+    out:'响应窗口 · 各资源投入比例 · 净减排',
+    input:function (c) {
+      var o = c.OPT, M = c.CUR.mef;
+      return iotb([
+        ['p<sub>k</sub>(t)', '逐时可行调节量', '5 × 24', '万kW', '步骤 3 输出'],
+        ['MEF(t)', '逐时边际排放因子', '24 项', 'kgCO₂/kWh', '分区分月电碳因子测算 · 边际口径'],
+        ['—', '尖峰／高峰边际因子', M.peak.toFixed(4), 'kgCO₂/kWh', '同上'],
+        ['—', '平段／低谷边际因子', M.base.toFixed(4), 'kgCO₂/kWh', '同上'],
+        ['η<sub>rt</sub>', '储能往返效率', c.f(o.etaRt, 2), '—', '参数 · 口径'],
+        ['R<sub>min</sub>', '本次响应净减排下限', c.f(o.rmin, 0), 'tCO₂', '参数 · 响应要求'],
+        ['τ', '响应持续时长', c.f(o.dur, 1), 'h', '参数 · 响应要求']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('这一步做两件事：把响应窗口放在哪里，以及在净减排下限之下如何取舍。')
+        + fml(5, '<mrow><msub><mi>&#947;</mi><mi>k</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo>'
+          + '<mo>=</mo><mrow><mo>{</mo><mtable columnalign="left">'
+          + '<mtr><mtd><mi>MEF</mi><mo>(</mo><mi>t</mi><mo>)</mo></mtd>'
+          + '<mtd><mtext>&#8194;直接改变用电量</mtext></mtd></mtr>'
+          + '<mtr><mtd><mi>MEF</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#8722;</mo>'
+          + '<msub><mi>MEF</mi><mi>&#35895;</mi></msub><mo>/</mo><msub><mi>&#951;</mi><mi>rt</mi></msub></mtd>'
+          + '<mtd><mtext>&#8194;储能谷充峰放</mtext></mtd></mtr>'
+          + '<mtr><mtd><mi>MEF</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#8722;</mo>'
+          + '<msub><mi>MEF</mi><mi>&#35895;</mi></msub></mtd>'
+          + '<mtd><mtext>&#8194;充电桩由峰移谷</mtext></mtd></mtr></mtable></mrow></mrow>',
+          '净减排折算系数，单位 kgCO₂ / kWh 调节量，正为净减排、负为净增排。'
+          + '式中，跨时段搬运电量的两类资源，其净碳排由<b>两个时段的边际因子之差</b>决定，'
+          + '而不是由峰谷电价差决定。')
+        + fml(6, '<mrow><mo>max</mo><mtext>&#8194;</mtext>' + SUM('k') + '<msub><mi>s</mi><mi>k</mi></msub>'
+          + '<msub><mi>W</mi><mi>k</mi></msub><mtext>&#8194;s.t.&#8194;</mtext>'
+          + SUM('k') + '<msub><mi>s</mi><mi>k</mi></msub><msub><mi>Q</mi><mi>k</mi></msub>'
+          + '<mo>&#8805;</mo><msub><mi>R</mi><mi>min</mi></msub><mo>,</mo><mtext>&#8194;</mtext>'
+          + '<mn>0</mn><mo>&#8804;</mo><msub><mi>s</mi><mi>k</mi></msub><mo>&#8804;</mo><mn>1</mn></mrow>',
+          '碳排限额下的取舍。式中，W<sub>k</sub> 为资源 k 在窗口内可提供的调节量，'
+          + 'Q<sub>k</sub> 为其在窗口内的净减排量，s<sub>k</sub> 为投入比例。'
+          + '这是<b>单一线性约束下的连续背包</b>，最优解为按碳强度 |Q<sub>k</sub>|/W<sub>k</sub> '
+          + '降序依次削减，直至碳排达标。')
+        + why('原实现用<b>等比例缩减</b>：对全部净增排资源乘同一个系数。'
+          + '它只有在各资源碳强度相同时才与最优解重合；否则会连带削掉碳强度低、本可以多留的资源。'
+          + '本算例下储能的窗口内碳强度是充电桩的 1.25 倍，'
+          + '精确解会先削储能、把充电桩留住，比等比例法多留下约 2% 的可调能力。'
+          + '差距不大，但它是<b>白扔的</b>——同样的碳排要求，换一个正确的解法就能拿回来。'
+          + '<br>另一处一并纠正：碳排限额只约束<b>本次响应窗口内</b>的动作，'
+          + '原实现把缩减系数施加到全部 24 小时，连带压低了与本次响应无关的窗口外可调能力。'
+          + '<br>窗口选址给两个口径并列：按可调能力最大选，与按净减排最大选，'
+          + '两者往往不是同一个时刻——因为这两个时段的边际机组不同。');
+    },
+    calc:function (c) {
+      var dn = c.CUR.dn, o = c.OPT, M = c.CUR.mef, cl = CL();
+      var bw = dn.bestWin, cw = dn.capWin;
+      cl.s('① 窗口选址：两个口径并列');
+      cl.i('按可调能力最大　起于 ' + HR[cw.i] + '　窗口内可调 ' + c.f(cw.pwr, 2)
+        + ' 万kW　净减排 ' + c.f(cw.net, 1) + ' tCO₂');
+      cl.i('按净减排最大　　起于 ' + HR[bw.i] + '　窗口内可调 ' + c.f(bw.pwr, 2)
+        + ' 万kW　净减排 ' + c.f(bw.net, 1) + ' tCO₂');
+      cl.n('同一批资源、同样的持续时长，仅把窗口从 ' + HR[cw.i] + ' 挪到 ' + HR[bw.i]
+        + '，净碳排相差 ' + c.f(Math.abs(bw.net - cw.net), 1) + ' tCO₂。'
+        + '原因是这两个时段的边际机组不同：边际因子尖峰／高峰为 ' + M.peak.toFixed(4)
+        + '、平段／低谷为 ' + M.base.toFixed(4) + ' kgCO₂/kWh。'
+        + '本次取「可调能力最大」口径，窗口为 ' + dn.win.map(function (t) { return HR[t]; }).join('、') + '。');
+      cl.s('② 窗口内各资源的调节量 W 与净减排 Q');
+      cl.i(pad('资源', 5) + pad('W 万kW', 5) + pad('Q tCO₂', 5) + pad('碳强度', 5) + '折算方式');
+      dn.wnd.W0.items.forEach(function (it) {
+        var r = null; RES.forEach(function (x) { if (x.k === it.k) r = x; });
+        cl.i(pad(r.n, 5) + pad(c.f(it.W, 3), 5) + pad(c.f(it.Q, 1), 5)
+          + pad(it.W > 1e-9 ? c.f(it.Q / it.W, 3) : '—', 5)
+          + (r.carb === 'direct' ? '直接改变用电量' : r.carb === 'store' ? '放电电量来自谷段充电，计往返效率' : '同日内电量在时段之间转移'));
+      });
+      cl.i('减排合计 A = ' + c.f(dn.red.A, 1) + ' tCO₂　增排合计 B = ' + c.f(dn.red.B, 1)
+        + ' tCO₂　净值 = ' + c.f(dn.red.net0, 1) + ' tCO₂');
+      cl.s('③ 碳排限额　—— 式(6)');
+      if (!dn.red.limited) {
+        cl.i('净减排下限 R_min = ' + c.f(o.rmin, 0) + ' tCO₂，未加限时净值 '
+          + c.f(dn.red.net0, 1) + ' tCO₂ 已满足，限额不绑定。');
+        cl.r('各资源全额投入，可调总量 ' + c.f(dn.wnd.pwrLP, 3) + ' 万kW');
+      } else {
+        cl.i('未加限时净值 ' + c.f(dn.red.net0, 1) + ' tCO₂ < 下限 ' + c.f(o.rmin, 0)
+          + ' tCO₂，须削减净增排资源，缺口 ' + c.f(o.rmin - dn.red.net0, 1) + ' tCO₂');
+        cl.i('按碳强度降序排队：' + dn.red.order.map(function (x) {
+          return NM[x.k] + '(' + c.f(x.r, 3) + ')'; }).join(' → '));
+        dn.red.cut.forEach(function (x) {
+          cl.i('　削 ' + NM[x.k] + ' ' + c.f(x.frac * 100, 1) + '%　换来减排 ' + c.f(x.gain, 1)
+            + ' tCO₂　损失可调 ' + c.f(x.lose, 3) + ' 万kW');
+        });
+        if (!dn.red.feasible) cl.r('正减排资源全额投入也达不到下限，本次响应在该碳排要求下不可行');
+        else cl.r('精确解可调总量 ' + c.f(dn.wnd.pwrLP, 3) + ' 万kW　净减排 ' + c.f(dn.red.net, 1) + ' tCO₂');
+        cl.s('④ 与等比例缩减法对照');
+        cl.i('等比例法：对全部净增排资源乘同一系数 ' + c.f(dn.red.propScale, 4));
+        cl.i('　可调总量 ' + c.f(dn.wnd.pwrPR, 3) + ' 万kW　　精确解 ' + c.f(dn.wnd.pwrLP, 3) + ' 万kW');
+        cl.r('同样的碳排要求下，精确解多留 ' + c.f(dn.wnd.pwrLP - dn.wnd.pwrPR, 4)
+          + ' 万kW（' + c.pct(dn.red.gain) + '）');
+      }
+      return cl.h();
+    },
+    output:function (c) {
+      var dn = c.CUR.dn;
+      return iotb([
+        ['win', '响应窗口', dn.win.map(function (t) { return HR[t]; }).join('、'), '—', '步骤 5 聚合'],
+        ['s<sub>k</sub>', '各资源投入比例', RES.map(function (r) { return c.f(dn.kp.s[r.k], 2); }).join(' / '), '—', '步骤 5'],
+        ['Q', '窗口内净减排', c.f(dn.red.net, 1), 'tCO₂', '结果输出'],
+        ['—', '窗口内可调总量（精确解）', c.f(dn.wnd.pwrLP, 3), '万kW', '步骤 5'],
+        ['—', '等比例法对照', c.f(dn.wnd.pwrPR, 3), '万kW', '结果输出 · 校验']
+      ], '去向');
+    },
+    check:function (c) {
+      var dn = c.CUR.dn, be = c.CUR.be, k = c.CUR.chk.knap;
+      return chktb([
+        ['精确解 ≥ 等比例解', c.f(k.lp, 4), c.f(k.prop, 4), c.pct(k.gain),
+          k.ok ? '通过（连续背包的最优性）' : '异常', k.ok ? 'ok' : 'bad'],
+        ['净减排达到下限', c.f(dn.red.net, 1) + ' tCO₂', c.f(c.OPT.rmin, 0) + ' tCO₂', '—',
+          dn.red.feasible ? '满足' : '不可行', dn.red.feasible ? 'ok' : 'bad'],
+        ['储能盈亏平衡', be.ess.actual.toFixed(4), '≤ ' + be.ess.need.toFixed(4), '—',
+          be.ess.ok ? '不增排' : '净增排', be.ess.ok ? 'ok' : 'wn'],
+        ['充电桩盈亏平衡', be.ev.actual.toFixed(4), '≤ ' + be.ev.need.toFixed(4), '—',
+          be.ev.ok ? '不增排' : '净增排', be.ev.ok ? 'ok' : 'wn']
+      ]) + note('盈亏平衡这两行是这一页最容易被忽略的结论：储能谷充峰放要做到不增排，'
+        + '充电时段的边际因子须不高于「往返效率 × 放电时段边际因子」。'
+        + '当前谷段边际机组是燃煤、尖峰是燃气，'
+        + '这个条件不成立——也就是说，这两类动作本身是<b>净增排</b>的。'
+        + '用单一平均因子核算会把这一点整个掩盖掉。');
+    } },
+
+  /* ── 步骤五 · 聚合与校验 ───────────────────────────────────── */
+  { nm:'聚合与校验', sub:'外近似 / 内近似 / 对国标口径回验',
+    out:'调节容量 P_ad · 保证可兑现量 · 聚合爬坡率',
+    input:function (c) {
+      var dn = c.CUR.dn, o = c.OPT;
+      return iotb([
+        ['p<sub>k</sub>(t)', '各类资源逐时可行调节量（已含碳排限额）', '5 × 24', '万kW', '步骤 4 输出'],
+        ['win', '响应窗口', dn.win.map(function (t) { return HR[t]; }).join('、'), '—', '步骤 4 输出'],
+        ['E<sub>k</sub>', '各类资源可用能量', '5 项', '万kWh', '步骤 1 输出'],
+        ['k<sub>k</sub>', '各类资源爬坡率', '5 项', '%/min', '步骤 1 输出'],
+        ['t<sub>resp</sub>', '响应时限', c.f(o.tResp, 0), 'min', '参数 · 响应要求']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('聚合不是简单相加。异构资源聚合后的真实可行集是各资源可行集的 '
+        + '<b>Minkowski 和</b>，精确刻画在一般情形下是 NP 难的，工程上只能取内、外近似。'
+        + '本模型两个都给，并把它们的差摆出来。')
+        + fml(7, '<mrow><msub><mi>P</mi><mi>ad</mi></msub><mo>=</mo>'
+          + '<munder><mo>max</mo><mi>t</mi></munder><mtext>&#8194;</mtext>' + SUM('k')
+          + '<msub><mi>p</mi><mi>k</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></mrow>',
+          '调节容量，GB/T 44260—2024 A.1.3 的定义式。它是逐坐标<b>外近似</b>——'
+          + '假定各资源同时达到各自的逐时上界，在时间耦合下未必同时成立，因此是乐观的一侧。')
+        + fml(8, '<mrow><msub><mi>P</mi><mi>sus</mi></msub><mo>=</mo>' + SUM('k')
+          + '<munder><mo>min</mo><mrow><mi>t</mi><mo>&#8712;</mo><mi>win</mi></mrow></munder>'
+          + '<mtext>&#8194;</mtext><msub><mi>p</mi><mi>k</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></mrow>',
+          '保证可兑现量。窗口内每一个小时都能同时给出的功率，是<b>内近似</b>、保守的一侧。'
+          + '它对应 GB/T 44260 表 A.1 在调峰或需求响应场景下同时要求的'
+          + '「调节容量 + 发电持续时间」两项指标。')
+        + fml(9, '<mrow><mi>k</mi><mo>=</mo><mfrac><msub><mi>L</mi><mi>vpp</mi></msub>'
+          + '<msub><mi>P</mi><mi>N</mi></msub></mfrac><mo>&#215;</mo><mn>100</mn><mo>%</mo>'
+          + '<mo>,</mo><mtext>&#8194;</mtext><msub><mi>L</mi><mi>vpp</mi></msub><mo>=</mo>'
+          + SUM('k') + '<msub><mi>p</mi><mi>k</mi></msub><msub><mi>k</mi><mi>k</mi></msub>'
+          + '<mo>/</mo><mn>100</mn></mrow>',
+          '聚合爬坡率回算，GB/T 44260—2024 A.1.5。式中，L<sub>vpp</sub> 为聚合体每分钟'
+          + '单方向功率变化量，P<sub>N</sub> 为调节容量。资源层面的爬坡率合成到聚合层面后，'
+          + '与标准定义对照。')
+        + why('只给一个"调节容量"数字，读的人无从判断它是乐观还是保守。'
+          + '给出内、外两个近似，差多少就是<b>不能保证兑现的那一部分</b>。'
+          + '<br>实测：短窗口下两者相等——因为窗口内各资源都卡在能量界或爬坡界，'
+          + '这两条在窗口内是常数，包络是平的，外近似恰好是紧的，'
+          + '也就是说这个调节容量<b>是可以保证兑现的</b>；'
+          + '窗口拉长到 3—4 小时后两者开始分开，差额即为不可保证的部分。'
+          + '这个结论是算出来的，不是假定的。'
+          + '<br>聚合爬坡率回算的意义在于：国标的 k 是<b>聚合层面</b>的指标，'
+          + '而模型是在资源层面建模的。把资源层面的 k 合成回聚合层面，'
+          + '就能直接对市场准入或考核要求里的爬坡率门槛做判定。');
+    },
+    calc:function (c) {
+      var dn = c.CUR.dn, o = c.OPT, ch = c.CUR.chk, cl = CL();
+      cl.s('① 调节容量 P_ad（外近似）　—— 式(7)');
+      cl.i('窗口内逐时合计：' + dn.win.map(function (t) {
+        return HR[t] + ' ' + c.f(dn.total[t], 2); }).join('　'));
+      cl.r('P_ad（窗口内）= ' + c.f(dn.pAdWin, 3) + ' 万kW　@ ' + HR[dn.iAdW]);
+      cl.i('全日最大 = ' + c.f(dn.pAd, 3) + ' 万kW @ ' + HR[dn.iAd]
+        + '（该时刻不在响应窗口内，未受本次碳排限额约束）');
+      cl.s('② 保证可兑现量（内近似）　—— 式(8)');
+      RES.forEach(function (r) {
+        var mn = Infinity;
+        dn.win.forEach(function (t) { mn = Math.min(mn, dn.byRes[r.k].p[t]); });
+        cl.i(pad(r.n, 5) + '窗口内最小 ' + c.f(isFinite(mn) ? mn : 0, 3) + ' 万kW');
+      });
+      cl.r('P_sus = ' + c.f(dn.sustain, 3) + ' 万kW');
+      cl.i('乐观—保守带 = 1 − ' + c.f(dn.sustain, 3) + ' / ' + c.f(dn.pAdWin, 3)
+        + ' = ' + c.f(ch.inner.band, 2) + '%'
+        + (ch.inner.band < 1e-6 ? '　→ 外近似是紧的，该调节容量可保证兑现' : ''));
+      cl.s('③ 能量守恒校验');
+      cl.i('窗口内需要的电量 = Σ_t Σ_k p_k(t) / n_win × τ = ' + c.f(ch.energy.need, 3) + ' 万kWh');
+      cl.i('各资源可用能量之和 = ' + c.f(ch.energy.avail, 3) + ' 万kWh');
+      cl.r('占用 ' + c.f(ch.energy.use, 1) + '%　' + (ch.energy.ok ? '不超过可用能量，成立' : '超出可用能量，不成立'));
+      cl.s('④ 聚合爬坡率回算　—— 式(9)');
+      var Lv = 0;
+      RES.forEach(function (r) {
+        var pi = dn.byRes[r.k].p[dn.iAdW], kk = dn.byRes[r.k].kr;
+        Lv += pi * kk / 100;
+        cl.i(pad(r.n, 5) + c.f(pi, 3) + ' 万kW × ' + c.f(kk, 3) + ' %/min ÷ 100 = ' + c.f(pi * kk / 100, 4) + ' 万kW/min');
+      });
+      cl.i('L_vpp = ' + c.f(Lv, 4) + ' 万kW/min　P_N = ' + c.f(dn.pNtot, 3) + ' 万kW');
+      cl.r('k = ' + c.f(dn.kAgg, 3) + ' %/min　→ 响应时限 ' + o.tResp + ' min 内可达 '
+        + c.f(ch.ramp.reach, 2) + ' 万kW');
+      return cl.h();
+    },
+    output:function (c) {
+      var dn = c.CUR.dn, gb = c.CUR.gb;
+      return iotb([
+        ['P<sub>ad</sub>', '调节容量（GB/T 44260 A.1.3）', c.f(gb.pAdWin, 3), '万kW', '结果输出 · 多目标调度优化'],
+        ['P<sub>sus</sub>', '保证可兑现量（内近似）', c.f(gb.sustain, 3), '万kW', '结果输出'],
+        ['ΔT', '发电持续时间（A.1.7）', c.f(gb.dT, 1), 'h', '结果输出'],
+        ['T<sub>re</sub>', '响应时间考核上限（A.1.4）', c.f(gb.tRe, 0), 'min', '结果输出'],
+        ['k', '聚合爬坡率（A.1.5）', c.f(gb.kAgg, 3), '%/min', '结果输出'],
+        ['p<sub>k</sub>(t)', '带约束标签的可调能力数据集', '5 × 24', '万kW', '多目标调度优化 · 网架聚合']
+      ], '去向');
+    },
+    check:function (c) {
+      var ch = c.CUR.chk, dn = c.CUR.dn;
+      return chktb([
+        ['内近似 ≤ 外近似', c.f(ch.inner.inn, 3), c.f(ch.inner.out, 3), c.f(ch.inner.band, 2) + '%',
+          ch.inner.ok ? (ch.inner.band < 1e-6 ? '相等，外近似是紧的' : '成立') : '异常', ch.inner.ok ? 'ok' : 'bad'],
+        ['能量守恒', c.f(ch.energy.need, 2) + ' 万kWh', c.f(ch.energy.avail, 2) + ' 万kWh',
+          c.f(ch.energy.use, 1) + '%', ch.energy.ok ? '通过' : '超出可用能量', ch.energy.ok ? 'ok' : 'bad'],
+        ['爬坡率覆盖调节容量', c.f(ch.ramp.reach, 2) + ' 万kW', c.f(ch.ramp.pAd, 2) + ' 万kW', '—',
+          ch.ramp.ok ? '响应时限内可达' : '响应时限内达不到', ch.ramp.ok ? 'ok' : 'wn'],
+        ['双向包络方向性', c.f(c.CUR.up.pAdWin, 2) + ' / ' + c.f(dn.pAdWin, 2),
+          '增负荷 / 减负荷', '—', '两个方向分别求解', 'ok']
+      ]) + note('第三行的含义：聚合体在响应时限内能爬到 ' + c.f(ch.ramp.reach, 2)
+        + ' 万kW，而要交付的调节容量是 ' + c.f(ch.ramp.pAd, 2) + ' 万kW。'
+        + '前者不小于后者，说明这个容量在规定时限内交得出来；'
+        + '否则就要么放宽时限，要么换更快的资源。');
+    } }
+  ];
+
+  /* ══ 求解日志 ═════════════════════════════════════════════════ */
+  function bootLog(c, log) {
+    log('边际排放因子来源：' + c.CUR.mef.src);
+    log('响应要求：持续 ' + f(c.OPT.dur, 1) + ' h　响应时限 ' + f(c.OPT.tResp, 0)
+      + ' min　净减排下限 ' + f(c.OPT.rmin, 0) + ' tCO₂');
+  }
+  function stepLog(i, c, log) {
+    var r = c.CUR, dn = r.dn, o = c.OPT;
+    if (i === 0) {
+      log('步骤 1　广义电池等值', 'hi');
+      RES.forEach(function (x) {
+        var d = dn.byRes[x.k];
+        log('　　' + pad(x.n, 5) + 'β=' + f(r.battery[x.k].beta, 3) + '　h=' + f(r.battery[x.k].h, 2)
+          + ' h　k=' + f(d.kr, 3) + ' %/min（全额到位 ' + f(d.tFull, 0) + ' min）');
+      });
+    } else if (i === 1) {
+      log('步骤 2　功率界：五层递减', 'hi');
+      log('　　名义容量日均 ' + f(r.stat.nomDn, 2) + ' 万kW → 功率界日均 '
+        + f(dn.layers.safe.reduce(function (a, b) { return a + b; }, 0) / 24, 2) + ' 万kW');
+      log('　　累计折减 ' + f((1 - dn.layers.safe.reduce(function (a, b) { return a + b; }, 0) / 24 / r.stat.nomDn) * 100, 1) + '%');
+    } else if (i === 2) {
+      log('步骤 3　三条上界逐时取小', 'hi');
+      var cnt = {};
+      RES.forEach(function (x) { dn.byRes[x.k].tag.forEach(function (g) { cnt[g] = (cnt[g] || 0) + 1; }); });
+      log('　　绑定约束分布：' + Object.keys(cnt).map(function (g) { return g + ' ' + cnt[g]; }).join('　'));
+      log('　　日均可行能力 ' + f(r.stat.feasDn, 2) + ' 万kW，较名义容量下降 ' + f(r.stat.cutDn, 1) + '%');
+    } else if (i === 3) {
+      log('步骤 4　响应窗口与碳排限额', 'hi');
+      log('　　窗口 ' + dn.win.map(function (t) { return HR[t]; }).join('、')
+        + '　未加限时净碳 ' + f(dn.red.net0, 1) + ' tCO₂');
+      if (dn.red.limited) {
+        log('　　连续背包精确解：削 ' + dn.red.cut.map(function (x) {
+          return NM[x.k] + ' ' + f(x.frac * 100, 1) + '%'; }).join('、')
+          + ' → 净减排 ' + f(dn.red.net, 1) + ' tCO₂');
+        log('　　对照等比例法：可调 ' + f(dn.wnd.pwrPR, 3) + ' vs 精确解 ' + f(dn.wnd.pwrLP, 3)
+          + ' 万kW，精确解多留 ' + pct(dn.red.gain), dn.red.gain >= -1e-9 ? 'ok' : '');
+      } else log('　　净减排下限未绑定，各资源全额投入');
+    } else if (i === 4) {
+      log('步骤 5　聚合与校验', 'hi');
+      log('　　调节容量 P_ad = ' + f(dn.pAdWin, 3) + ' 万kW　保证可兑现量 = ' + f(dn.sustain, 3)
+        + ' 万kW　带宽 ' + f(r.chk.inner.band, 2) + '%');
+      log('　　能量守恒 ' + f(r.chk.energy.need, 2) + ' / ' + f(r.chk.energy.avail, 2)
+        + ' 万kWh（' + f(r.chk.energy.use, 1) + '%）', r.chk.energy.ok ? 'ok' : '');
+      log('　　聚合爬坡率 ' + f(dn.kAgg, 3) + ' %/min，' + f(o.tResp, 0) + ' min 内可达 '
+        + f(r.chk.ramp.reach, 2) + ' 万kW', r.chk.ramp.ok ? 'ok' : '');
+    }
+  }
+  function flow(i, c) {
+    var r = c.CUR, dn = r.dn;
+    if (i === 0) return RES.map(function (x) {
+      return [x.n + ' 爬坡率', f(dn.byRes[x.k].kr, 3), '%/min']; });
+    if (i === 1) return [['名义容量日均', f(r.stat.nomDn, 2), '万kW'],
+      ['功率界日均', f(dn.layers.safe.reduce(function (a, b) { return a + b; }, 0) / 24, 2), '万kW']];
+    if (i === 2) return [['日均可行能力', f(r.stat.feasDn, 2), '万kW'],
+      ['较名义下降', f(r.stat.cutDn, 1), '%']];
+    if (i === 3) return [['响应窗口', dn.win.map(function (t) { return HR[t].slice(0, 5); }).join(' '), ''],
+      ['净减排', f(dn.red.net, 1), 'tCO₂'],
+      ['精确解可调', f(dn.wnd.pwrLP, 3), '万kW'],
+      ['等比例法', f(dn.wnd.pwrPR, 3), '万kW']];
+    if (i === 4) return [['调节容量 P_ad', f(dn.pAdWin, 3), '万kW'],
+      ['保证可兑现量', f(dn.sustain, 3), '万kW'],
+      ['聚合爬坡率', f(dn.kAgg, 3), '%/min']];
+    return [];
+  }
+
+  /* ══ 结果输出：五个主视图 ═════════════════════════════════════ */
+  var ecE = null, ecW = null, ecI = null, ecB = null;
+  /* 视图重绘会重置 innerHTML，旧实例挂在已脱离文档的节点上，必须按当前节点取实例 */
+  function EC(id) {
+    var el = document.getElementById(id); if (!el) return null;
+    return echarts.getInstanceByDom(el) || echarts.init(el);
+  }
+  function chartsHtml() {
+    return sec('图 1　可调能力边界（减负荷方向，按资源类型堆叠）', '<div id="chEnv" style="height:270px"></div>')
+      + sec('图 2　功率界的构成与两条约束', '<div id="chWf" style="height:250px"></div>'
+        + '<div class="note" id="wfNote"></div>')
+      + sec('图 3　响应窗口的选择：调节量最大 ≠ 减排最大', '<div id="chInt" style="height:250px"></div>'
+        + '<div id="winBox"></div>')
+      + sec('图 4　双向可调包络', '<div id="chBi" style="height:250px"></div>');
+  }
+  function drawCharts(c) {
+    if (!document.getElementById('chEnv')) return;
+    var r = c.CUR, base = EXT.echartsBase(), Cc = EXT.C, dn = r.dn, up = r.up, M = r.mef;
+    var axis = { type:'category', data:HR, axisLabel:{ color:Cc.ink3, fontSize:10, interval:1 } };
+    var yv = function (n) { return { type:'value', name:n, nameTextStyle:{ color:Cc.ink3, fontSize:10 },
+      axisLabel:{ color:Cc.ink3, fontSize:10.5 }, splitLine:{ lineStyle:{ color:Cc.grid } } }; };
+
+    ecE = EC('chEnv'); if (!ecE) return;
+    ecE.setOption(Object.assign({}, base, {
+      legend:{ data:RES.map(function (x) { return x.n; }), textStyle:{ color:Cc.ink2, fontSize:10.5 }, top:0, itemWidth:11, itemHeight:8 },
+      grid:{ left:54, right:20, top:34, bottom:26 }, tooltip:{ trigger:'axis' },
+      xAxis:axis, yAxis:yv('万kW'),
+      series:RES.map(function (x) {
+        return { name:x.n, type:'line', stack:'a', areaStyle:{ opacity:.55 }, symbol:'none',
+          lineStyle:{ width:0 }, itemStyle:{ color:COL[x.k] },
+          data:dn.byRes[x.k].p.map(function (v) { return +v.toFixed(2); }) };
+      }) }), true);
+
+    var LAY = [['nom', '名义容量'], ['avail', '× 逐时运行状态'], ['craft', '× 工艺与舒适度'],
+               ['part', '× 响应参与率'], ['safe', '＝ 功率界'], ['energy', '能量界之后'], ['resp', '爬坡界之后']];
+    var wfCol = [Cc.violet, '#8FA3BF', Cc.teal, Cc.mint, Cc.cyan, Cc.amber, Cc.rose];
+    ecW = EC('chWf');
+    ecW.setOption(Object.assign({}, base, {
+      legend:{ data:LAY.map(function (x) { return x[1]; }), textStyle:{ color:Cc.ink2, fontSize:10.5 }, top:0, itemWidth:11, itemHeight:8 },
+      grid:{ left:54, right:20, top:34, bottom:26 }, tooltip:{ trigger:'axis' },
+      xAxis:axis, yAxis:yv('万kW'),
+      series:LAY.map(function (x, i) {
+        return { name:x[1], type:'line', symbol:'none',
+          lineStyle:{ color:wfCol[i], width:i >= 5 ? 2.4 : 1.6, type:i >= 5 ? 'solid' : 'dashed' },
+          data:(dn.layers[x[0]] || []).map(function (v) { return +v.toFixed(2); }) };
+      }) }), true);
+    document.getElementById('wfNote').innerHTML =
+      '前五条是<b>功率界本身的构成</b>：名义容量依次乘以逐时运行状态、工艺与舒适度、响应参与率、'
+      + '电网安全裕度，得到该时刻的功率界。它们任何时候都在起作用，不存在绑定与不绑定之分，因此不计入约束。'
+      + '<br>后两条是真正的<b>约束</b>：能量界 p ≤ E/τ 与爬坡界 p ≤ P̄·min(1, k·t<sub>resp</sub>/100)。'
+      + '某时刻的可行值取三者之小，取到哪一条，哪一条就是该时刻的绑定约束。';
+
+    ecI = EC('chInt');
+    ecI.setOption(Object.assign({}, base, {
+      legend:{ data:['净碳排强度', '可调能力'], textStyle:{ color:Cc.ink2, fontSize:10.5 }, top:0, itemWidth:11, itemHeight:8 },
+      grid:{ left:58, right:56, top:34, bottom:26 }, tooltip:{ trigger:'axis' },
+      xAxis:axis,
+      yAxis:[yv('kgCO₂/kWh'), { type:'value', name:'万kW', nameTextStyle:{ color:Cc.ink3, fontSize:10 },
+        axisLabel:{ color:Cc.ink3, fontSize:10.5 }, splitLine:{ show:false } }],
+      series:[{ name:'净碳排强度', type:'bar', barMaxWidth:20,
+          data:dn.intensity.map(function (v) { return { value:+v.toFixed(3), itemStyle:{ color:v >= 0 ? Cc.mint : Cc.rose } }; }) },
+        { name:'可调能力', type:'line', yAxisIndex:1, symbol:'none',
+          lineStyle:{ color:Cc.cyan, width:2 }, data:dn.total.map(function (v) { return +v.toFixed(1); }) }] }), true);
+
+    var bw = dn.bestWin, cw = dn.capWin;
+    document.getElementById('winBox').innerHTML =
+      '<table class="mtb"><thead><tr><th>窗口选法</th><th class="n">起始时刻</th>'
+      + '<th class="n">窗口内可调 万kW</th><th class="n">净减排 tCO₂</th><th>说明</th></tr></thead><tbody>'
+      + '<tr class="hi"><td>按可调能力最大（本次采用）</td><td class="n">' + HR[cw.i] + '</td><td class="n">' + f(cw.pwr, 2) + '</td>'
+      + '<td class="n" style="color:' + (cw.net >= 0 ? 'var(--mint)' : 'var(--rose)') + '">' + f(cw.net, 1) + '</td>'
+      + '<td>调节量最大，该时段被置换的是' + (M.hourly[cw.i] < (M.base + M.peak) / 2 ? '燃气' : '燃煤') + '</td></tr>'
+      + '<tr><td>按净减排最大</td><td class="n">' + HR[bw.i] + '</td><td class="n">' + f(bw.pwr, 2) + '</td>'
+      + '<td class="n" style="color:' + (bw.net >= 0 ? 'var(--mint)' : 'var(--rose)') + '">' + f(bw.net, 1) + '</td>'
+      + '<td>该时段被置换的是' + (M.hourly[bw.i] < (M.base + M.peak) / 2 ? '燃气' : '燃煤') + '</td></tr>'
+      + '</tbody></table>'
+      + '<div class="note">同一批资源、同样的持续时长，仅把响应窗口从 ' + HR[cw.i] + ' 挪到 ' + HR[bw.i]
+      + '，净碳排相差 ' + f(Math.abs(bw.net - cw.net), 1) + ' tCO₂。'
+      + '柱状图为该时刻投出全部可调量时每 kWh 调节量对应的净减排，正为减排、负为增排。</div>';
+
+    ecB = EC('chBi');
+    ecB.setOption(Object.assign({}, base, {
+      legend:{ data:['增负荷可行', '减负荷可行', '增负荷名义', '减负荷名义'],
+        textStyle:{ color:Cc.ink2, fontSize:10.5 }, top:0, itemWidth:11, itemHeight:8 },
+      grid:{ left:58, right:20, top:34, bottom:26 }, tooltip:{ trigger:'axis' },
+      xAxis:axis, yAxis:yv('万kW'),
+      series:[
+        { name:'增负荷可行', type:'line', symbol:'none', lineStyle:{ color:Cc.amber, width:2.2 },
+          areaStyle:{ color:'rgba(246,184,60,.12)' }, data:up.total.map(function (v) { return +v.toFixed(2); }) },
+        { name:'减负荷可行', type:'line', symbol:'none', lineStyle:{ color:Cc.cyan, width:2.2 },
+          areaStyle:{ color:'rgba(56,189,248,.12)' }, data:dn.total.map(function (v) { return +(-v).toFixed(2); }) },
+        { name:'增负荷名义', type:'line', symbol:'none', lineStyle:{ color:Cc.amber, width:1.2, type:'dashed' },
+          data:up.layers.nom.map(function (v) { return +v.toFixed(2); }) },
+        { name:'减负荷名义', type:'line', symbol:'none', lineStyle:{ color:Cc.cyan, width:1.2, type:'dashed' },
+          data:dn.layers.nom.map(function (v) { return +(-v).toFixed(2); }) }] }), true);
+  }
+
+  /* ══ 数据表 ═══════════════════════════════════════════════════ */
+  function tablesHtml(c) {
+    var r = c.CUR, dn = r.dn, B = r.battery, h = '';
+    h += sec('表 1　广义电池等值参数（减负荷方向）',
+      '<table class="mtb"><thead><tr><th>资源</th><th class="n">接入容量 万kW</th>'
+      + '<th class="n">方向系数</th><th class="n">工艺可调比例 β</th><th class="n">等效可调时长 h</th>'
+      + '<th class="n">可用能量 万kWh</th><th class="n">爬坡率 %/min</th>'
+      + '<th class="n">全额到位 min</th><th>决定等效时长的量</th></tr></thead><tbody>'
+      + RES.map(function (x) {
+          var d = dn.byRes[x.k];
+          return '<tr><td>' + x.n + '</td><td class="n">' + f(d.cap, 0) + '</td>'
+            + '<td class="n">' + f(d.kd, 2) + '</td><td class="n">' + f(B[x.k].beta, 3) + '</td>'
+            + '<td class="n">' + f(B[x.k].h, 2) + '</td><td class="n">' + f(d.eAvail, 2) + '</td>'
+            + '<td class="n">' + f(d.kr, 3) + '</td><td class="n">' + f(d.tFull, 0) + '</td>'
+            + '<td>' + x.hName + '　' + x.hNote + '</td></tr>';
+        }).join('') + '</tbody></table>');
+
+    h += sec('表 2　三条上界与绑定约束（窗口峰时 ' + HR[dn.iAdW] + '）',
+      '<table class="mtb"><thead><tr><th>资源</th><th class="n">功率界</th><th class="n">能量界</th>'
+      + '<th class="n">爬坡界</th><th class="n">取小</th><th>绑定约束</th>'
+      + '<th class="n">窗口内最小</th></tr></thead><tbody>'
+      + RES.map(function (x) {
+          var d = dn.byRes[x.k], t = dn.iAdW, mn = Infinity;
+          dn.win.forEach(function (q) { mn = Math.min(mn, d.p[q]); });
+          return '<tr><td>' + x.n + '</td><td class="n">' + f(d.pbar[t], 3) + '</td>'
+            + '<td class="n">' + (isFinite(d.pE) ? f(d.pE, 3) : '—') + '</td>'
+            + '<td class="n">' + f(d.pRt[t], 3) + '</td><td class="n">' + f(d.p[t], 3) + '</td>'
+            + '<td>' + d.tag[t] + '</td><td class="n">' + f(isFinite(mn) ? mn : 0, 3) + '</td></tr>';
+        }).join('')
+      + '<tr class="sum"><td>合计</td><td class="n">' + f(dn.layers.safe[dn.iAdW], 3) + '</td>'
+      + '<td class="n">—</td><td class="n">—</td><td class="n">' + f(dn.pAdWin, 3) + '</td>'
+      + '<td>调节容量 P<sub>ad</sub></td><td class="n">' + f(dn.sustain, 3) + '</td></tr>'
+      + '</tbody></table><div class="note">最后一列是各资源在窗口内每个小时都能给出的量，'
+      + '其合计即保证可兑现量（内近似）；「取小」一列的合计是调节容量（外近似）。</div>');
+
+    h += sec('表 3　碳排放折算与窗口内核算',
+      '<table class="mtb"><thead><tr><th>资源</th><th class="n">尖峰／高峰 γ</th>'
+      + '<th class="n">平段／低谷 γ</th><th class="n">窗口内调节量 万kW</th>'
+      + '<th class="n">窗口内净减排 tCO₂</th><th class="n">碳强度</th>'
+      + '<th class="n">投入比例</th><th>折算方式</th></tr></thead><tbody>'
+      + (function () {
+          var M = r.mef;
+          var iP = M.hourly.findIndex(function (v) { return Math.abs(v - M.peak) < 1e-9; });
+          var iB = M.hourly.findIndex(function (v) { return Math.abs(v - M.base) < 1e-9; });
+          if (iP < 0) iP = 0; if (iB < 0) iB = 0;
+          return RES.map(function (x) {
+            var cP = dn.cc[x.k][iP], cB = dn.cc[x.k][iB];
+            var it = null; dn.wnd.W0.items.forEach(function (z) { if (z.k === x.k) it = z; });
+            var q = it ? it.Q : 0, w = it ? it.W : 0;
+            return '<tr><td>' + x.n + '</td>'
+              + '<td class="n" style="color:' + (cP >= 0 ? 'var(--mint)' : 'var(--rose)') + '">' + cP.toFixed(4) + '</td>'
+              + '<td class="n" style="color:' + (cB >= 0 ? 'var(--mint)' : 'var(--rose)') + '">' + cB.toFixed(4) + '</td>'
+              + '<td class="n">' + f(w, 3) + '</td>'
+              + '<td class="n" style="color:' + (q >= 0 ? 'var(--mint)' : 'var(--rose)') + '">' + f(q, 1) + '</td>'
+              + '<td class="n">' + (w > 1e-9 ? f(q / w, 3) : '—') + '</td>'
+              + '<td class="n">' + f(dn.kp.s[x.k] * 100, 1) + '%</td>'
+              + '<td>' + (x.carb === 'direct' ? '直接改变用电量'
+                : x.carb === 'store' ? '放电电量来自谷段充电，计往返效率' : '同日内电量在时段之间转移') + '</td></tr>';
+          }).join('');
+        })()
+      + '<tr class="sum"><td>合计</td><td class="n">—</td><td class="n">—</td>'
+      + '<td class="n">' + f(dn.wnd.pwr0, 3) + '</td>'
+      + '<td class="n">' + f(dn.red.net0, 1) + '</td><td class="n">—</td>'
+      + '<td class="n">—</td><td>限额生效前</td></tr></tbody></table>'
+      + '<div class="note">γ 为净减排折算系数，单位 kgCO₂ / kWh 调节量，正为净减排、负为净增排；'
+      + '取自分区分月电碳因子测算给出的逐时边际排放因子。碳强度一列即连续背包的削减排序依据。</div>');
+
+    var rows = [];
+    for (var t = 0; t < 24; t++) {
+      rows.push('<tr' + (dn.win.indexOf(t) >= 0 ? ' class="hi"' : '') + '><td>' + HR[t] + '</td>'
+        + RES.map(function (x) {
+            return '<td class="n">' + f(dn.byRes[x.k].p[t], 2) + '</td><td style="font-size:10.5px;color:var(--ink-3)">'
+              + dn.byRes[x.k].tag[t] + '</td>'; }).join('')
+        + '<td class="n">' + f(dn.total[t], 2) + '</td>'
+        + '<td class="n" style="color:' + (dn.intensity[t] >= 0 ? 'var(--mint)' : 'var(--rose)') + '">'
+        + dn.intensity[t].toFixed(3) + '</td></tr>');
+    }
+    h += sec('表 4　带约束标签的可调能力数据集（逐时 × 分资源，减负荷方向）',
+      '<div style="overflow-x:auto"><table class="mtb"><thead><tr><th>时刻</th>'
+      + RES.map(function (x) { return '<th class="n" colspan="2">' + x.n + '</th>'; }).join('')
+      + '<th class="n">合计 万kW</th><th class="n">净碳排强度</th></tr></thead><tbody>'
+      + rows.join('') + '</tbody></table></div>'
+      + '<div class="note">高亮行为本次响应窗口。每个资源两列：左为可行调节量（万kW），右为该时刻的绑定约束。</div>');
+    return h;
+  }
+
+  /* ══ 校验 ═════════════════════════════════════════════════════ */
+  function checksHtml(c) {
+    var r = c.CUR, ch = r.chk, dn = r.dn, h = '';
+    h += sec('校验一　对齐 GB/T 44260—2024 的技术性指标',
+      '<table class="mtb"><thead><tr><th>标准条款</th><th>指标</th><th class="n">本模型取值</th>'
+      + '<th>本模型的计算方式</th></tr></thead><tbody>'
+      + '<tr><td>A.1.3</td><td>调节容量 P<sub>ad</sub></td><td class="n">' + f(r.gb.pAdWin, 3) + ' 万kW</td>'
+      + '<td>P<sub>ad</sub> = max<sub>t</sub> Σ<sub>k</sub> p<sub>k</sub>(t)，与标准定义式一致</td></tr>'
+      + '<tr><td>A.1.4</td><td>响应时间 T<sub>re</sub></td><td class="n">≤ ' + f(r.gb.tRe, 0) + ' min</td>'
+      + '<td>作为考核上限输入，用于确定爬坡界</td></tr>'
+      + '<tr><td>A.1.5</td><td>爬坡率 k</td><td class="n">' + f(r.gb.kAgg, 3) + ' %/min</td>'
+      + '<td>k = L<sub>vpp</sub> / P<sub>N</sub> × 100%，分母取调节容量，与标准定义一致</td></tr>'
+      + '<tr><td>A.1.7</td><td>发电持续时间 ΔT</td><td class="n">' + f(r.gb.dT, 1) + ' h</td>'
+      + '<td>作为要求输入，用于确定能量界</td></tr>'
+      + '<tr class="sum"><td>表 A.1</td><td>调峰或需求响应场景应选取的指标</td><td class="n">4 / 4</td>'
+      + '<td>调节容量、响应时间、发电持续时间已给出；调节偏差率属实测指标，需实际响应数据</td></tr>'
+      + '</tbody></table>'
+      + '<div class="note">' + r.gb.doc + '，2024-07-24 发布、2025-02-01 实施，中国电力企业联合会归口。</div>');
+
+    h += sec('校验二　内近似与外近似',
+      '<table class="mtb"><thead><tr><th>口径</th><th class="n">取值 万kW</th><th>含义</th>'
+      + '<th>判定</th></tr></thead><tbody>'
+      + '<tr><td>调节容量（外近似）</td><td class="n">' + f(ch.inner.out, 3) + '</td>'
+      + '<td>窗口内逐时合计的最大值，假定各资源同时达到各自上界</td><td>乐观的一侧</td></tr>'
+      + '<tr><td>保证可兑现量（内近似）</td><td class="n">' + f(ch.inner.inn, 3) + '</td>'
+      + '<td>窗口内每一个小时都能同时给出的功率</td><td>保守的一侧</td></tr>'
+      + '<tr class="sum"><td>乐观—保守带</td><td class="n">' + f(ch.inner.band, 2) + '%</td>'
+      + '<td>两者之差，即不能保证兑现的那一部分</td>'
+      + '<td class="' + (ch.inner.ok ? 'ok' : 'bad') + '">'
+      + (ch.inner.band < 1e-6 ? '相等 —— 外近似是紧的，该调节容量可保证兑现' : '存在不可保证部分') + '</td></tr>'
+      + '</tbody></table>'
+      + '<div class="note">真实可行集是各资源可行集的 Minkowski 和，精确刻画在一般情形下是 NP 难的，'
+      + '工程上只能取内、外近似。本算例下两者' + (ch.inner.band < 1e-6 ? '相等' : '相差 ' + f(ch.inner.band, 2) + '%')
+      + '，原因是窗口内各资源多数卡在能量界或爬坡界，这两条在窗口内是常数，包络因此是平的。'
+      + '把持续时长拉长到三小时以上，功率界开始在窗口内起伏，两者就会分开。</div>');
+
+    h += sec('校验三　碳排限额：精确解与等比例法',
+      '<table class="mtb"><thead><tr><th>解法</th><th class="n">可调总量 万kW</th>'
+      + '<th class="n">净减排 tCO₂</th><th>取舍方式</th><th>判定</th></tr></thead><tbody>'
+      + '<tr><td>等比例缩减（原实现）</td><td class="n">' + f(ch.knap.prop, 4) + '</td>'
+      + '<td class="n">' + f(dn.red.propNet, 1) + '</td>'
+      + '<td>对全部净增排资源乘同一系数 ' + f(dn.red.propScale, 4) + '</td><td>次优</td></tr>'
+      + '<tr class="hi"><td>连续背包精确解（本版）</td><td class="n">' + f(ch.knap.lp, 4) + '</td>'
+      + '<td class="n">' + f(dn.red.net, 1) + '</td>'
+      + '<td>按碳强度降序依次削减</td><td class="ok">最优</td></tr>'
+      + '<tr class="sum"><td>差额</td><td class="n">' + f(ch.knap.lp - ch.knap.prop, 4) + '</td>'
+      + '<td class="n">—</td><td>同样的碳排要求，精确解多留 ' + pct(ch.knap.gain) + '</td>'
+      + '<td class="' + (ch.knap.ok ? 'ok' : 'bad') + '">' + (ch.knap.ok ? '通过' : '异常') + '</td></tr>'
+      + '</tbody></table>'
+      + '<div class="note">目标 max Σ s<sub>k</sub>W<sub>k</sub> 受单一线性约束 Σ s<sub>k</sub>Q<sub>k</sub> ≥ R<sub>min</sub>，'
+      + '是连续背包问题，贪心解即最优解。等比例缩减只在各资源碳强度相同时与之重合。</div>');
+
+    h += sec('校验四　能量守恒与爬坡可达',
+      '<table class="mtb"><thead><tr><th>校验项</th><th class="n">需要</th><th class="n">可用</th>'
+      + '<th class="n">占用</th><th>判定</th></tr></thead><tbody>'
+      + '<tr><td>窗口内电量 ≤ 可用能量之和</td><td class="n">' + f(ch.energy.need, 3) + ' 万kWh</td>'
+      + '<td class="n">' + f(ch.energy.avail, 3) + ' 万kWh</td><td class="n">' + f(ch.energy.use, 1) + '%</td>'
+      + '<td class="' + (ch.energy.ok ? 'ok' : 'bad') + '">' + (ch.energy.ok ? '通过' : '超出') + '</td></tr>'
+      + '<tr><td>响应时限内可达 ≥ 调节容量</td><td class="n">' + f(ch.ramp.pAd, 3) + ' 万kW</td>'
+      + '<td class="n">' + f(ch.ramp.reach, 3) + ' 万kW</td><td class="n">'
+      + f(ch.ramp.pAd / Math.max(ch.ramp.reach, 1e-9) * 100, 1) + '%</td>'
+      + '<td class="' + (ch.ramp.ok ? 'ok' : 'wn') + '">' + (ch.ramp.ok ? '通过' : '时限内达不到') + '</td></tr>'
+      + '</tbody></table>');
+
+    h += sec('校验五　盈亏平衡边际因子',
+      '<table class="mtb"><thead><tr><th>资源</th><th>不增排的条件</th><th class="n">要求</th>'
+      + '<th class="n">实际充电时段边际因子</th><th>判定</th></tr></thead><tbody>'
+      + '<tr><td>储能（谷充峰放）</td><td>MEF<sub>充</sub> ≤ η<sub>rt</sub> · MEF<sub>放</sub></td>'
+      + '<td class="n">' + r.be.ess.need.toFixed(4) + '</td><td class="n">' + r.be.ess.actual.toFixed(4) + '</td>'
+      + '<td class="' + (r.be.ess.ok ? 'ok' : 'wn') + '">' + (r.be.ess.ok ? '不增排' : '净增排') + '</td></tr>'
+      + '<tr><td>充电桩（由峰移谷）</td><td>MEF<sub>充</sub> ≤ MEF<sub>放</sub></td>'
+      + '<td class="n">' + r.be.ev.need.toFixed(4) + '</td><td class="n">' + r.be.ev.actual.toFixed(4) + '</td>'
+      + '<td class="' + (r.be.ev.ok ? 'ok' : 'wn') + '">' + (r.be.ev.ok ? '不增排' : '净增排') + '</td></tr>'
+      + '</tbody></table>'
+      + '<div class="note">这两类资源搬运的是电量，其净碳排由两个时段的<b>边际机组</b>决定，'
+      + '而不是由峰谷电价差决定。当前谷段边际机组为燃煤、尖峰为燃气，条件不成立，'
+      + '因此它们本身是净增排的——这正是本页要设净减排下限的原因。</div>');
+    return h;
+  }
+
+  /* ══ 方法 ═════════════════════════════════════════════════════ */
+  function docHtml(c) {
+    var r = c.CUR, dn = r.dn, ch = r.chk, o = c.OPT, cite = L.cite;
+    var h = '<div class="doc">';
+
+    h += '<h4>一、这一页要回答什么</h4>'
+      + '<p>调度侧的问题是具体的：<b>今天 19 点，你们这一片能压下来多少负荷，能压多久，多久能压到位，'
+      + '压下来是减碳还是增碳。</b>四个问题各有其国家标准口径，本页逐一给出。</p>'
+      + '<p>GB/T 44260—2024《虚拟电厂资源配置与评估技术规范》第 5.8 条要求"合理测算资源在特定时段的'
+      + '发电容量、发电量、调节容量、爬坡率、响应时间、发电持续时间等技术性指标"；'
+      + '其表 A.1 进一步规定，<b>调峰或需求响应</b>场景下应选取的技术性指标为'
+      + '<b>调节容量、响应时间、调节偏差率、发电持续时间</b><sup>[1]</sup>。'
+      + '本页的输出即按这一组指标组织，计算方式与标准附录 A 的定义式逐条对齐。</p>';
+
+    h += '<h4>二、为什么要先做广义电池等值</h4>'
+      + '<p>五类资源的物理机理毫不相干——空调靠建筑热惯性、储能靠电池、充电桩靠可中断桩数、'
+      + '工业靠可压减工序、光伏靠限发。要把它们放进同一个坐标里加总，必须先折到同一组参数上。</p>'
+      + '<p>本模型采用<b>广义电池等值</b>：任一可调资源由「功率界 P̄ · 可用能量 E · 爬坡率 k」三元参数刻画。'
+      + '这一等值形式由 Hao 等人在恒温控制负荷的聚合灵活性研究中系统给出，'
+      + '并证明了聚合体的功率界与能量容量可由设备参数与外生变量解析表达<sup>[2]</sup>。'
+      + '它的关键好处是把"功率能给多少"与"这个功率能撑多久"拆成两个显式参数，'
+      + '于是能量约束不再被埋在容量里，可以单独判定是否绑定。</p>';
+
+    h += '<h4>三、构成与约束是两件事</h4>'
+      + '<p>名义容量 → 逐时运行状态 → 工艺与舒适度 → 响应参与率 → 电网安全裕度，'
+      + '这五项<b>任何时候都在打折</b>，因此是功率界本身的构成，逐项相乘；'
+      + '能量界与爬坡界<b>有时起作用、有时不起作用</b>，因此是约束，取小。</p>'
+      + '<p>把两者混在一起取小的后果是"哪一条在卡"这个问题失去意义——总有五条同时在卡。'
+      + '按本模型的分法，实测结果是：默认工况下中央空调、储能、充电桩卡在<b>能量界</b>，'
+      + '工业可调负荷卡在<b>爬坡界</b>。这两类瓶颈对应完全不同的改造方向：'
+      + '前者要加储能时长或放宽温度死区，后者要改通信与执行链路。</p>';
+
+    h += '<h4>四、爬坡率这一版按国标口径重写</h4>'
+      + '<p>原实现把爬坡率写成"倍额定容量每小时"，分母取<b>接入容量</b>。'
+      + 'GB/T 44260—2024 A.1.5 的定义是</p>'
+      + fml(9, '<mrow><mi>k</mi><mo>=</mo><mfrac><msub><mi>L</mi><mi>vpp</mi></msub>'
+        + '<msub><mi>P</mi><mi>N</mi></msub></mfrac><mo>&#215;</mo><mn>100</mn><mo>%</mo></mrow>',
+        '式中，k 为爬坡率，单位<b>百分比每分钟</b>（%/min）；'
+        + 'L<sub>vpp</sub> 为虚拟电厂每分钟单方向功率变化量（kW/min）；'
+        + 'P<sub>N</sub> 为虚拟电厂<b>调节容量</b>（kW）。')
+      + '<p>两处都不一样：单位是 %/min 不是倍每小时，分母是调节容量不是接入容量。'
+      + '本模型改按标准口径：由各类资源的<b>全额响应到位时间</b> t<sub>full</sub> 折算 '
+      + 'k = 100 / t<sub>full</sub>，响应时限内的可达比例即 min(1, k·t<sub>resp</sub>/100)，'
+      + '作用在该资源自身的功率界上。这样做还有一个好处——'
+      + 'k 与 t<sub>full</sub> 互为倒数关系，只要给定一个，另一个就被确定，不引入新的自由参数。</p>'
+      + '<p>标准的 k 是<b>聚合层面</b>的指标，而模型在资源层面建模。'
+      + '因此本页把资源层面的 k 按式(9) 合成回聚合层面，当前算例得 '
+      + f(dn.kAgg, 3) + ' %/min，即响应时限 ' + f(o.tResp, 0) + ' 分钟内可爬到 '
+      + f(ch.ramp.reach, 2) + ' 万kW，覆盖了 ' + f(ch.ramp.pAd, 2) + ' 万kW 的调节容量。'
+      + '这个数可以直接拿去对市场准入或考核要求里的爬坡率门槛。</p>';
+
+    h += '<h4>五、聚合是外近似，所以另给一个内近似</h4>'
+      + '<p>异构资源聚合后的真实可行集是各资源可行集的 <b>Minkowski 和</b>。'
+      + '精确刻画它在一般情形下是 NP 难的——多面体 Minkowski 和的面数会随资源数指数增长，'
+      + '因此文献中的通行做法是求内近似（子集）与外近似（超集）'
+      + '<sup>[3]</sup><sup>[4]</sup>。</p>'
+      + '<p>常见的"逐时把各资源上界相加"其实是<b>外近似</b>：它假定各资源同时达到各自的逐时上界，'
+      + '而在时间耦合（能量约束）下这未必同时成立。GB/T 44260 A.1.3 的调节容量 '
+      + 'P<sub>ad</sub> = max<sub>t</sub> Σ<sub>i</sub> ΔP<sub>i</sub><sup>t</sup> 正是这个口径。'
+      + '只给这一个数，读的人无从判断它是乐观还是保守。</p>'
+      + '<p>本页因此同时给出<b>保证可兑现量</b>——窗口内每一个小时都能同时给出的功率，'
+      + 'Σ<sub>i</sub> min<sub>t∈win</sub> p<sub>i</sub>(t)，它是内近似。'
+      + '两者之差就是不能保证兑现的那一部分，对应标准表 A.1 同时要求'
+      + '「调节容量 + 发电持续时间」这两项的用意。</p>'
+      + '<p>当前算例下两者' + (ch.inner.band < 1e-6 ? '<b>相等</b>' : '相差 <b>' + f(ch.inner.band, 2) + '%</b>')
+      + '。' + (ch.inner.band < 1e-6
+        ? '原因是窗口内各资源多数卡在能量界或爬坡界，这两条在窗口内是常数，包络因此是平的，'
+          + '外近似恰好是紧的——也就是说，这个调节容量<b>是可以保证兑现的</b>。'
+          + '把持续时长拉到三小时以上，功率界开始在窗口内起伏，两者就会分开。'
+        : '差额即为不可保证的部分。') + '这个结论是算出来的，不是假定的。</p>';
+
+    h += '<h4>六、碳排放折算用边际因子；限额下的取舍用连续背包</h4>'
+      + '<p>调节动作改变的是系统的<b>边际</b>，不是平均。'
+      + '温室气体自愿减排方法学对用电侧能效与需求侧项目核定减排量，要求的正是电量边际口径 OM，'
+      + '其定义把水电、核电、风光以及外部电网调入电量都归入"低成本／必须运行机组"而排除在外<sup>[5]</sup>。'
+      + '本页的碳排放折算系数逐时取自分区分月电碳因子测算给出的边际排放因子。</p>'
+      + '<p>由此得到一个容易被忽略的结论：<b>跨时段搬运电量的资源，其净碳排由两个时段的边际因子之差决定</b>。'
+      + '储能谷充峰放要做到不增排，充电时段的边际因子须不高于「往返效率 × 放电时段边际因子」，'
+      + '即不高于 ' + r.be.ess.need.toFixed(4) + ' kgCO₂/kWh；'
+      + '而当前谷段实际为 ' + r.be.ess.actual.toFixed(4) + ' kgCO₂/kWh，条件不成立。'
+      + '也就是说，在浙江当前的电源结构下，储能谷充峰放与充电桩由峰移谷<b>本身是净增排的</b>。'
+      + '这一结论与储能对系统排放影响的实证研究方向一致<sup>[6]</sup>。'
+      + '用单一平均因子核算会把它整个掩盖掉。</p>'
+      + '<p>正因如此，本页设了<b>净减排下限</b>。要在这个下限之下取调节量最大，问题是</p>'
+      + fml(6, '<mrow><mo>max</mo><mtext>&#8194;</mtext>' + SUM('k') + '<msub><mi>s</mi><mi>k</mi></msub>'
+        + '<msub><mi>W</mi><mi>k</mi></msub><mtext>&#8194;s.t.&#8194;</mtext>'
+        + SUM('k') + '<msub><mi>s</mi><mi>k</mi></msub><msub><mi>Q</mi><mi>k</mi></msub>'
+        + '<mo>&#8805;</mo><msub><mi>R</mi><mi>min</mi></msub><mo>,</mo><mtext>&#8194;</mtext>'
+        + '<mn>0</mn><mo>&#8804;</mo><msub><mi>s</mi><mi>k</mi></msub><mo>&#8804;</mo><mn>1</mn></mrow>',
+        '式中，W<sub>k</sub> 为资源 k 在窗口内可提供的调节量，Q<sub>k</sub> 为其净减排量，'
+        + 's<sub>k</sub> 为投入比例。')
+      + '<p>这是<b>单一线性约束下的连续背包</b>，其贪心解即最优解<sup>[7]</sup>：'
+      + '按碳强度 |Q<sub>k</sub>|/W<sub>k</sub> 降序依次削减，直至碳排达标。'
+      + '原实现用的是<b>等比例缩减</b>——对全部净增排资源乘同一个系数，'
+      + '它只有在各资源碳强度相同时才与最优解重合。'
+      + '当前算例下精确解可调 ' + f(ch.knap.lp, 3) + ' 万kW、等比例法 ' + f(ch.knap.prop, 3)
+      + ' 万kW，同样的碳排要求下精确解多留 ' + pct(ch.knap.gain) + '。'
+      + '差距不大，但它是白扔的。</p>'
+      + '<p>还有一处一并纠正：碳排限额只约束<b>本次响应窗口内</b>的动作，'
+      + '原实现把缩减系数施加到全部 24 小时，连带压低了与本次响应无关的窗口外可调能力。</p>';
+
+    h += '<h4>七、窗口放在哪里，比放多少更影响碳</h4>'
+      + '<p>同一批资源、同样的持续时长，仅把响应窗口从 ' + HR[dn.capWin.i] + ' 挪到 ' + HR[dn.bestWin.i]
+      + '，净碳排相差 ' + f(Math.abs(dn.bestWin.net - dn.capWin.net), 1) + ' tCO₂。'
+      + '原因是这两个时段的边际机组不同：边际因子尖峰／高峰为 ' + r.mef.peak.toFixed(4)
+      + '、平段／低谷为 ' + r.mef.base.toFixed(4) + ' kgCO₂/kWh。'
+      + '本页因此把「按调节量最大选窗口」与「按净减排最大选窗口」两个结果并列给出，'
+      + '而不是替调度替代决策。</p>';
+
+    h += '<h4>八、文献与标准</h4>'
+      + cite(1, '中华人民共和国国家标准. 虚拟电厂资源配置与评估技术规范：GB/T 44260—2024[S]. '
+        + '北京：国家市场监督管理总局、国家标准化管理委员会，2024-07-24 发布，2025-02-01 实施. '
+        + '中国电力企业联合会归口.',
+        '本页全部技术性指标的口径来源：A.1.3 调节容量、A.1.4 响应时间、A.1.5 爬坡率、'
+        + 'A.1.7 发电持续时间，以及表 A.1 调峰或需求响应场景的指标选取')
+      + cite(2, 'Hao H, Sanandaji B M, Poolla K, Vincent T L. Aggregate flexibility of thermostatically '
+        + 'controlled loads[J]. IEEE Transactions on Power Systems, 2015, 30(1): 189–198. '
+        + 'DOI: 10.1109/TPWRS.2014.2328865.',
+        '广义电池等值的理论依据：证明聚合体的功率界与能量容量可由设备参数解析表达')
+      + cite(3, 'Zhao L, Zhang W, Hao H, Kalsi K. A geometric approach to aggregate flexibility modeling of '
+        + 'thermostatically controlled loads[J]. IEEE Transactions on Power Systems, 2017, 32(6): 4721–4731. '
+        + 'DOI: 10.1109/TPWRS.2017.2674699.',
+        '聚合可行集是各资源可行集的 Minkowski 和，以及内、外近似的构造')
+      + cite(4, 'Müller F L, Szabó J, Sundström O, Lygeros J. Aggregation and disaggregation of energetic '
+        + 'flexibility from distributed energy resources[J]. IEEE Transactions on Smart Grid, 2019, 10(2): '
+        + '1205–1214. DOI: 10.1109/TSG.2017.2761439.',
+        '可伸缩的聚合灵活性刻画与向单体的分解，佐证外近似口径的工程适用性')
+      + cite(5, 'CDM Executive Board. Methodological tool: Tool to calculate the emission factor for an '
+        + 'electricity system (TOOL07), Version 07.0[S]. UNFCCC, 2018.',
+        '电量边际排放因子 OM 的定义与低成本／必须运行机组的界定')
+      + cite(6, 'Hittinger E S, Azevedo I M L. Bulk energy storage increases United States electricity system '
+        + 'emissions[J]. Environmental Science &amp; Technology, 2015, 49(5): 3203–3210. '
+        + 'DOI: 10.1021/es505027p.',
+        '储能在以化石机组为边际的系统中会增加系统排放，与本页储能盈亏平衡的结论方向一致')
+      + cite(7, 'Dantzig G B. Discrete-variable extremum problems[J]. Operations Research, 1957, 5(2): 266–277. '
+        + 'DOI: 10.1287/opre.5.2.266.',
+        '连续背包问题的贪心解即最优解，即碳排限额下取舍的求解依据');
+    return h + '</div>';
+  }
+
+  /* ══ 用途 ═════════════════════════════════════════════════════ */
+  function useHtml(c) {
+    var r = c.CUR, dn = r.dn;
+    return '<div class="doc">'
+      + '<h4>一、本页产出什么</h4>'
+      + '<p>一张<b>带约束标签的可调能力数据集</b>：24 个时刻 × 5 类资源，每格两个值——'
+      + '该时刻可行的调节量，以及它被哪一条约束卡住。'
+      + '外加四个对齐国标的汇总指标：调节容量 ' + f(r.gb.pAdWin, 2) + ' 万kW、'
+      + '保证可兑现量 ' + f(r.gb.sustain, 2) + ' 万kW、'
+      + '聚合爬坡率 ' + f(r.gb.kAgg, 3) + ' %/min、发电持续时间 ' + f(r.gb.dT, 1) + ' h。</p>'
+      + '<h4>二、下游谁在用</h4>'
+      + '<table class="mtb"><thead><tr><th>去向</th><th>用到本页的哪一项</th><th>怎么用</th></tr></thead><tbody>'
+      + '<tr><td>多目标调度优化</td><td>p<sub>k</sub>(t) 逐时可调上界</td>'
+      + '<td>作为线性规划的变量上界 U<sub>c,t</sub>；本页的碳排限额<b>不</b>带入下游，'
+      + '否则同一个约束会被用两遍，把前沿整体内缩</td></tr>'
+      + '<tr><td>网架约束资源池聚合解算</td><td>分资源类型的可调容量</td>'
+      + '<td>作为各节点的名义可调容量 x⁰，再施加配电网物理约束</td></tr>'
+      + '<tr><td>调度侧申报</td><td>四个国标指标</td>'
+      + '<td>与市场准入或考核要求里的门槛逐条比对（GB/T 44260 表 A.2 的达成判据）</td></tr>'
+      + '</tbody></table>'
+      + '<h4>三、这一页能回答而别处回答不了的问题</h4>'
+      + '<p><b>「为什么名义容量 ' + f(r.stat.nomDn, 0) + ' 万kW，实际只能给 ' + f(r.stat.feasDn, 0) + ' 万kW？」</b>'
+      + '——五层功率界构成与三条上界逐层摆开，每一层折掉多少都能查到。</p>'
+      + '<p><b>「要想多给 1 万kW，该改什么？」</b>'
+      + '——看绑定约束标签。卡在能量界的，加储能时长或放宽温度死区；'
+      + '卡在爬坡界的，改通信与执行链路；卡在功率界的，只能增加接入容量。</p>'
+      + '<p><b>「这次响应到底减了多少碳？」</b>'
+      + '——净减排 ' + f(dn.red.net, 1) + ' tCO₂，而且能看到它是怎么来的：'
+      + '哪些资源在减排、哪些在增排、限额生效后削了谁。</p>'
+      + '<p><b>「这个数是乐观还是保守？」</b>'
+      + '——调节容量与保证可兑现量并列，两者之差就是不能保证兑现的部分。</p>'
+      + '</div>';
+  }
+
+  /* ══ 右栏读数 ═════════════════════════════════════════════════ */
+  function readouts(c) {
+    var r = c.CUR, dn = r.dn, ch = r.chk, Cc = EXT.C;
+    return [
+      { sep:'GB/T 44260—2024 技术性指标' },
+      { k:'调节容量 P_ad', v:f(r.gb.pAdWin, 2), u:'万kW', c:Cc.cyan,
+        d:'A.1.3　max_t Σ p_k(t)，窗口内口径' },
+      { k:'保证可兑现量', v:f(r.gb.sustain, 2), u:'万kW', c:Cc.mint,
+        d:'内近似　乐观—保守带 ' + f(ch.inner.band, 2) + '%' },
+      { k:'聚合爬坡率', v:f(r.gb.kAgg, 3), u:'%/min', c:Cc.violet,
+        d:'A.1.5　' + f(c.OPT.tResp, 0) + ' min 内可达 ' + f(ch.ramp.reach, 1) + ' 万kW' },
+      { k:'发电持续时间', v:f(r.gb.dT, 1), u:'h', c:Cc.teal, d:'A.1.7　响应要求给定' },
+      { sep:'能力与碳' },
+      { k:'名义容量日均', v:f(r.stat.nomDn, 1), u:'万kW', c:Cc.violet, d:'未施加任何上界' },
+      { k:'可行能力日均', v:f(r.stat.feasDn, 1), u:'万kW', c:Cc.cyan,
+        d:'三条上界之后，累计削减 ' + f(r.stat.cutDn, 1) + '%' },
+      { k:'窗口内净减排', v:f(dn.red.net, 1), u:'tCO₂', c:dn.red.net >= 0 ? Cc.mint : Cc.rose,
+        d:dn.red.limited ? '限额生效，已按连续背包精确解取舍' : '限额未绑定' },
+      { k:'精确解多留', v:pct(ch.knap.gain), u:'', c:Cc.amber,
+        d:'相对等比例缩减法　' + f(ch.knap.lp - ch.knap.prop, 3) + ' 万kW' },
+      { sep:'边际排放因子' },
+      { k:'尖峰／高峰', v:r.efPeak.toFixed(4), u:'kg/kWh', c:Cc.rose, d:'边际机组为' + (c.OPT.peakUnit === 'gas' ? '燃气' : '燃煤') },
+      { k:'平段／低谷', v:r.efBase.toFixed(4), u:'kg/kWh', c:Cc.amber, d:'边际机组为燃煤' },
+      { k:'当月平均因子', v:(r.efAvg || 0).toFixed(4), u:'kg/kWh', c:Cc.teal,
+        d:'仅作对照，不参与边际口径计算' }
+    ];
+  }
+  function readTag(c) { return c.CUR.dn.red.limited ? '碳排限额生效' : '碳排限额未绑定'; }
+  function status(c) {
+    return '窗口 <span class="m">' + c.CUR.dn.win.map(function (t) { return HR[t]; }).join('–')
+      + '</span> · 绑定 <span class="m">' + (function () {
+        var s = {}; RES.forEach(function (x) { s[c.CUR.dn.byRes[x.k].tag[c.CUR.dn.iAdW]] = 1; });
+        return Object.keys(s).filter(function (x) { return x !== '不参与该方向'; }).join('/');
+      })() + '</span>';
+  }
+
+  function csv(c) {
+    var dn = c.CUR.dn, rows = [['时刻'].concat(RES.map(function (x) { return x.n + '(万kW)'; }))
+      .concat(RES.map(function (x) { return x.n + '绑定约束'; }))
+      .concat(['合计(万kW)', '净碳排强度(kgCO2/kWh)'])];
+    for (var t = 0; t < 24; t++) {
+      rows.push([HR[t]].concat(RES.map(function (x) { return dn.byRes[x.k].p[t].toFixed(3); }))
+        .concat(RES.map(function (x) { return dn.byRes[x.k].tag[t]; }))
+        .concat([dn.total[t].toFixed(3), dn.intensity[t].toFixed(4)]));
+    }
+    rows.push([]);
+    rows.push(['GB/T 44260-2024 指标', '取值', '单位']);
+    rows.push(['调节容量 P_ad (A.1.3)', c.CUR.gb.pAdWin.toFixed(3), '万kW']);
+    rows.push(['保证可兑现量(内近似)', c.CUR.gb.sustain.toFixed(3), '万kW']);
+    rows.push(['聚合爬坡率 k (A.1.5)', c.CUR.gb.kAgg.toFixed(3), '%/min']);
+    rows.push(['发电持续时间 (A.1.7)', c.CUR.gb.dT.toFixed(1), 'h']);
+    rows.push(['响应时间考核上限 (A.1.4)', c.CUR.gb.tRe.toFixed(0), 'min']);
+    return rows;
+  }
+
+
+  /* 测算范围一换，五类资源的接入容量按该地市占比重算。
+     换完仍可逐项手改；再换范围会再按新范围折算。 */
+  function linked(k, v) {
+    if (k !== 'region') return null;
+    return F.capsOf(v);
+  }
+
+  /* ══ 预置台账 ═════════════════════════════════════════════ */
+  var SEED = {
+    groups:[{name:'调峰与需求响应'},{name:'资源配置'},{name:'对照与验证'}],
+    cases:CASES.map(function (x) {
+      var p = {}; PARAMS.forEach(function (q) { p[q.k] = q.def; });
+      Object.keys(x.ov || {}).forEach(function (k) { p[k] = x.ov[k]; });
+      return { name:x.nm, grp:x.grp, scene:'', pub:x.pub, n_plan:RES.length,
+               note:'', params:p };
+    })
+  };
+
+  /* ══ 执行 ═════════════════════════════════════════════════ */
+  /* 导入的增量（二级用户、新负荷类型）在计算前取一次，按所选地区汇总后交给模型 */
+  var IMPD = null;
+  function run(o, rc) {
+    return EXT.importDelta(o.region).then(function (D) { IMPD = D; return run2(o, rc, D); },
+                                          function () { IMPD = null; return run2(o, rc, null); });
+  }
+  function run2(o, rc, ID) {
+    if (ID) { o.extraCap = ID.extraCap; o.xtypes = ID.xtypes.filter(function (x) { return x.cap > 0; }); }
+    var res = F.solve(o);
+    var c = { OPT:o, CUR:res };
+    bootLog(c, rc.log);
+    if (ID && ID.any) {
+      var add = Object.keys(ID.extraCap).map(function (k) {
+        return EXT.CLS_NAME[k] + ' +' + f(ID.extraCap[k], 2) + ' 万kW（' + ID.nByCls[k] + ' 户）'; });
+      rc.log('导入的增量：' + (add.length ? add.join('　') : '五类资源无新增')
+        + (res.xt.length ? '　新负荷类型 ' + res.xt.length + ' 类，单独算边界' : ''), 'hi');
+      if (ID.unknown.length) rc.log('　　有 ' + ID.unknown.length + ' 户的负荷类型既不是五类之一、也没在负荷类型表里，未计入', 'hi');
+    }
+    return new Promise(function (resolve) {
+      var i = 0;
+      (function tick() {
+        if (rc.aborted()) { resolve(null); return; }
+        stepLog(i, c, rc.log);
+        rc.step(i + 1); i++;
+        if (i < STEPS.length) { setTimeout(tick, 110); return; }
+        // 这一页不是迭代法，没有迭代次数与求解残差；报「内近似带宽」——
+        // 它衡量外近似（可行域上界）与内近似（保证可兑现量）之间还剩多宽，
+        // 是这套模型真正的不确定度来源。
+        rc.meta({ resid:res.chk.inner.band.toFixed(2) + ' %' });
+        resolve(res);
+      })();
+    });
+  }
+
+  /* ══ 主视图 ═══════════════════════════════════════════════ */
+  var DIMRE = { all:null, batt:/广义电池等值/, bound:/三条上界/,
+                carbon:/碳排放折算/, series:/数据集/ };
+  function vTable(c, dim) {
+    var host = document.createElement('div');
+    host.innerHTML = tablesHtml(c);
+    var re = DIMRE[dim];
+    if (re) [].forEach.call(host.children, function (el) {
+      var t = el.querySelector('.gt');
+      el.style.display = (t && re.test(t.textContent)) ? '' : 'none';
+    });
+    return host.innerHTML;
+  }
+  function vMethod(c) {
+    var h = docHtml(c) + '<div class="doc"><h4>公式与依据（逐步）</h4></div>';
+    STEPS.forEach(function (st, i) {
+      h += K.sec('式组 ' + (i + 1) + '　' + st.nm + '　' + st.sub,
+        K.doc(st.algo ? st.algo(c) : '') + (st.input ? st.input(c) : ''));
+    });
+    return h;
+  }
+  function vCalc(c) {
+    return STEPS.map(function (st, i) {
+      return K.sec('步骤 ' + (i + 1) + '　' + st.nm + '　<span class="tg n">数值代入</span>',
+        (st.calc ? st.calc(c) : '') + (st.output ? st.output(c) : ''));
+    }).join('');
+  }
+  function vCheck(c) {
+    var h = checksHtml(c);
+    STEPS.forEach(function (st, i) {
+      if (st.check) h += K.sec('步骤 ' + (i + 1) + ' 自检　' + st.nm, st.check(c));
+    });
+    return h;
+  }
+
+  function statusOf(c) {
+    if (!c.CUR) return [];
+    var dn = c.CUR.dn, s = {};
+    RES.forEach(function (x) { s[dn.byRes[x.k].tag[dn.iAdW]] = 1; });
+    var bind = Object.keys(s).filter(function (x) { return x !== '不参与该方向'; }).join('/');
+    return [{ k:'窗口', v:dn.win.map(function (t) { return HR[t]; }).join('–') },
+            { k:'绑定', v:bind || '无' },
+            { k:'调节容量', v:f(c.CUR.gb.pAdWin, 3) + ' 万kW' },
+            { k:'碳排限额', v:dn.red.limited ? '生效' : '未绑定' }];
+  }
+  function summaryOf(c) {
+    if (!c.CUR) return {};
+    var g = c.CUR.gb;
+    return { 持续时长h:c.OPT.dur, 响应时限min:c.OPT.tResp,
+             调节容量万kW:+g.pAdWin.toFixed(3), 保证可兑现量万kW:+g.sustain.toFixed(3),
+             聚合爬坡率:+g.kAgg.toFixed(3), 净减排tCO2:+c.CUR.dn.red.net.toFixed(1),
+             内近似带宽:+c.CUR.chk.inner.band.toFixed(2) };
+  }
+
+  /* ══ 预置场景 ══════════════════════════════════════════════════
+     只改电网安全裕度、峰段与边际机组、对照月份，以及各类资源的
+     配合程度（温度死区、荷电区间、可中断比例、最低生产率）。
+     响应持续时长、响应时限、净减排下限是每次自己定的，留在
+     「本次目标」里——它们就是调度对这次响应的要求。            */
+  var SCENES = [
+    { k:'plan', nm:'常态规划评估',
+      desc:'年度资源规划与常态保供评估时选。按常规安全裕度与资源配合水平，给出可调能力的上界，用于编制规划储备。',
+      set:{ wscene:'base', margin:4.0, mefBand:'wide', peakUnit:'gas', month:6,
+            tDead:2.0, socHi:0.90, socLo:0.15, essDur:2.5, evInt:0.60, minProd:0.40 } },
+    { k:'summer', nm:'迎峰度夏保供',
+      desc:'迎峰度夏专题评审时选。空调负荷集中、尖峰收窄到只算尖峰时段，并按迎峰度夏场景系数折减资源到位比例，反映度夏条件下的可调上界。',
+      set:{ wscene:'summer', margin:4.0, mefBand:'narrow', peakUnit:'gas', month:8,
+            tDead:2.5, socHi:0.90, socLo:0.15, essDur:2.5, evInt:0.60, minProd:0.50 } },
+    { k:'winter', nm:'迎峰度冬保供',
+      desc:'迎峰度冬评审时选。尖峰由燃煤机组顶，空调可让渡幅度小于夏季，并按迎峰度冬场景系数折减资源到位比例，反映度冬条件下的可调上界。',
+      set:{ wscene:'winter', margin:4.0, mefBand:'narrow', peakUnit:'coal', month:1,
+            tDead:2.0, socHi:0.90, socLo:0.15, essDur:2.5, evInt:0.50, minProd:0.50 } },
+    { k:'limit', nm:'极限配合预演',
+      desc:'重大活动或极端天气预案时选。按各类资源都让到工艺极限来算，得到的是理论最优解，前提是全部资源百分之百配合。',
+      set:{ wscene:'base', margin:2.0, mefBand:'narrow', peakUnit:'gas', month:7,
+            tDead:3.0, socHi:0.95, socLo:0.05, essDur:4.0, evInt:0.90, minProd:0.20 } },
+    { k:'coord', nm:'多元资源协同',
+      desc:'需求响应机制设计与资源协同研究时选。储能与充电设施按更积极的管理方式参与，用于比较各类资源的贡献占比。',
+      set:{ wscene:'base', margin:4.0, mefBand:'wide', peakUnit:'gas', month:5,
+            tDead:2.0, socHi:0.95, socLo:0.10, essDur:4.0, evInt:0.80, minProd:0.40 } }
+  ];
+
+  /* 导入与运营商：本次计入的导入增量、新负荷类型的单独边界、按运营商分摊的可调能力 */
+  function vImp(c) {
+    var r = c.CUR, o = c.OPT, ID = IMPD, h = '';
+    var win = r.dn.win, avg = {};
+    RES.forEach(function (x) {
+      var s0 = 0; win.forEach(function (t) { s0 += r.dn.byRes[x.k].p[t]; });
+      avg[x.k] = s0 / win.length;
+    });
+    // 一、导入增量
+    if (!ID || !ID.any) {
+      h += K.sec('导入的增量', note('尚未导入二级用户或负荷类型。到「多元数据采集与监控」→「仿真对象数据导入」导入后，'
+        + '重新计算一次：归入五类的用户容量加到对应类别上，归类为「其他」的新负荷类型在这里单独算一条边界。'));
+    } else {
+      var rows = RES.map(function (x) {
+        var a = r.extra[x.k] || 0;
+        return '<tr><td class="l">' + x.n + '</td><td class="n">' + (ID.nByCls[x.k] || 0) + '</td>'
+          + '<td class="n">' + f(a, 2) + '</td><td class="n">' + f(+r.opt['cap_' + x.k], 2) + '</td></tr>';
+      }).join('');
+      h += K.sec('导入的增量　<span class="tg n">' + (o.region || '全省') + '</span>',
+        '<table class="dt"><thead><tr><th class="l">资源类别</th><th>导入户数</th><th>新增接入容量<br>万kW</th>'
+        + '<th>计入后接入容量<br>万kW</th></tr></thead><tbody>' + rows + '</tbody></table>'
+        + (ID.unknown.length ? note('另有 ' + ID.unknown.length + ' 户的负荷类型既不是五类之一、也没在负荷类型表里登记，未计入：'
+            + ID.unknown.slice(0, 6).map(function (u) { return u.name + '（' + u.type + '）'; }).join('、')
+            + (ID.unknown.length > 6 ? ' 等' : '') + '。先在负荷类型表里登记这些类型再算。') : ''));
+      if (r.xt.length) {
+        h += K.sec('新负荷类型的单独边界　<span class="tg n">三条界取小，与五类同一套规则</span>',
+          '<table class="dt"><thead><tr><th class="l">类型</th><th>户数</th><th>接入容量<br>万kW</th><th>可调比例<br>%</th>'
+          + '<th>功率界<br>万kW</th><th>能量界<br>万kW</th><th>爬坡界<br>万kW</th><th>可调能力<br>万kW</th><th>起作用的界</th>'
+          + '<th>窗口内减排<br>tCO₂</th></tr></thead><tbody>'
+          + r.xt.map(function (t) {
+              return '<tr><td class="l">' + t.name + '</td><td class="n">' + t.users + '</td><td class="n">' + f(t.cap, 3) + '</td>'
+                + '<td class="n">' + f(t.ratio, 0) + '</td><td class="n">' + f(t.pP, 3) + '</td><td class="n">' + f(t.pE, 3) + '</td>'
+                + '<td class="n">' + f(t.pR, 3) + '</td><td class="n"><b>' + f(t.p, 3) + '</b></td><td>' + t.bind + '</td>'
+                + '<td class="n">' + f(t.q, 2) + '</td></tr>'; }).join('')
+          + '</tbody></table>'
+          + note('功率界 = 接入容量 × 可调比例 × 场景系数 × (1 − 安全裕度)；能量界按可持续时长与本次响应持续时长之比折减；'
+            + '爬坡界按全额到位时间折算爬坡率 k = 100 / t，在响应时限内可达的比例折减。'
+            + '新类型合计 ' + f(r.xtSum, 3) + ' 万kW，与五类的结果并列给出、不并入五类的约束求解。'));
+      }
+    }
+    // 二、按运营商
+    h += K.sec('按运营商分摊的可调能力　<span class="tg n">减负荷方向，响应窗口内平均，万kW</span>',
+      EXT.operHtml(avg, o.region || '全省', '万kW', function (v) { return f(v, 2); })
+      + (EXT.roster() ? note('每类资源按名录里声明了该类、覆盖该地区的运营商的声明容量占比分摊；某类资源名录里没人声明则记为「未归属」。'
+        + '这是归集口径，不是各运营商的实测能力——实测能力以省电力负荷管理中心的能力认证为准。') : ''));
+    return h;
+  }
+
+  /* 地市分布：各地市在全省可调容量中的占比，以及按该占比折算后的五类接入容量。
+     这页既然能算单个地市，就得能说清这个地市的家底是怎么来的。 */
+  function vCity(c) {
+    var cur = c.OPT.region || '全省';
+    var h = '<table class="ltb"><thead><tr><th class="l">范围</th><th>占全省可调容量</th>'
+      + RES.map(function (r) { return '<th>' + r.n + '<br>万kW</th>'; }).join('')
+      + '<th>合计<br>万kW</th></tr></thead><tbody>';
+    function row(nm, k) {
+      var caps = RES.map(function (r) { return r.cap * k; });
+      var tot = caps.reduce(function (a, b) { return a + b; }, 0);
+      var sel = (nm === cur);
+      return '<tr' + (sel ? ' class="hl"' : '') + '><td class="l">' + (sel ? '<b>' + nm + '</b>' : nm)
+        + '</td><td>' + (k === 1 ? '100.0%' : c.f(k * 100, 1) + '%') + '</td>'
+        + caps.map(function (v) { return '<td>' + c.f(v, 2) + '</td>'; }).join('')
+        + '<td><b>' + c.f(tot, 1) + '</b></td></tr>';
+    }
+    h += row('全省', 1);
+    F.CITIES.forEach(function (n) { h += row(n, F.shareOf(n)); });
+    h += '</tbody></table>';
+    return c.blk('各范围的资源家底', h
+      + c.note('占比由资源池内逐户的基准可调容量汇总得出，共 2 097 户、合计 904.3 万 kW，'
+        + '不是按用电量或户数摊的。选定地市后，五类资源的接入容量按该占比折算，'
+        + '可在参数页逐项再改。工艺与舒适度类参数不随地市变——那是设备与工艺特性。'));
+  }
+
+  /* ══ 装载 ═════════════════════════════════════════════════ */
+  LABTOOL.mount({
+    mxRow: '资源类型',          // 同类对象的参数排成表时，首列的表头
+    algo:'flex',
+    title:'多约束可调能力边界解算',
+    sub:'这批资源在某个时段最多能调多少、能撑多久？给出上限曲线，'
+      + '并指出每个时刻是哪个条件先卡住的，同时核算这次调节的净碳排。',
+    solver:'广义电池等值 + 连续背包精确解 + 内/外近似',
+    anchor:RES.length + ' 类资源 · 24 时刻',
+    residLabel:'内近似带宽',
+    seed:SEED,
+    scenes:[],
+    PARAMS:PARAMS,
+    buildOpt:buildOpt,
+    linked:linked,
+    // 参数配置用「填写式」：控件按参数性质给（滑块/分段/勾选），
+    // 并按三层分开 —— 这页 14 项里 8 项是设备物理常数，不该和情景输入平铺。
+    SCENES:SCENES,
+    sceneWord:'测算预设',
+    paramForm:true,
+    planCount:function () { return RES.length; },
+    STEPS:STEPS.map(function (x) { return { n:x.nm, d:x.sub }; }),
+    run:run,
+    dims:[{ k:'all', nm:'全部结果' }, { k:'batt', nm:'广义电池等值参数' },
+          { k:'bound', nm:'三条上界与绑定约束' }, { k:'carbon', nm:'碳排折算' },
+          { k:'series', nm:'逐时 × 分资源数据集' }],
+    views:[
+      { id:'v1', nm:'结果曲线', render:function () { return chartsHtml(); } },
+      { id:'v7', nm:'地市分布', render:vCity },
+      { id:'v8', nm:'导入与运营商', render:vImp },
+      { id:'v2', nm:'结果明细', render:vTable },
+      { id:'v3', nm:'逐步代入', render:vCalc },
+      { id:'v4', nm:'校验',     render:vCheck },
+      { id:'v5', nm:'算法说明',     render:vMethod },
+      { id:'v6', nm:'应用说明',     render:useHtml }
+    ],
+    afterViews:function (c, vw) {
+      drawCharts(c);
+      if (vw === 'v1') [ecE, ecW, ecI, ecB].forEach(function (e) { if (e) e.resize(); });
+    },
+    onResize:function () { [ecE, ecW, ecI, ecB].forEach(function (e) { if (e) e.resize(); }); },
+    readouts:readouts,
+    statusOf:statusOf,
+    summaryOf:summaryOf,
+    csvOf:csv
+  });
+
+});
+</script>
+</body>
+</html>

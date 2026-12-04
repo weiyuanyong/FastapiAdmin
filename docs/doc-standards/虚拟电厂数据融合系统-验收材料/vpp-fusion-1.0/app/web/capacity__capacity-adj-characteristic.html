@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>可调外特性 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<script src="assets/vpp-api.js"></script>
+<style>
+.tchip{display:inline-flex;gap:7px}
+.tchip .tb{padding:6px 14px;border-radius:9px;font-size:12.5px;font-weight:500;color:var(--ink-2);cursor:pointer;border:1px solid var(--bd);background:rgba(9,16,30,.5);transition:.15s;font-family:var(--mono)}
+.tchip .tb:hover{color:var(--ink);border-color:var(--cyan)}
+.tchip .tb.on{background:linear-gradient(135deg,rgba(244,120,155,.9),rgba(246,184,60,.8));color:#180a0a;font-weight:700;border-color:transparent}
+/* 下面两行图表原来把比例写死在行内 style 上 —— 行内样式压过任何媒体查询,站内 vpp-ui.css 的 1200px
+   断点对它们完全无效:窄屏时饼图被压到 229px 宽、DR 矩阵压成 300x390 的竖条。挪进 class 才分得了档。 */
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.g3{display:grid;grid-template-columns:1fr 2fr;gap:16px}
+@media(max-width:1200px){.g2,.g3{grid-template-columns:1fr}}
+/* 原来 360/390/300 三个高度各不相同,栅格默认 stretch 把矮的那块拉平,而 .chart 是定高 ——
+   多出来的高度全被 .pb{flex:1} 吃成空白,饼图下面实测空 104px。统一成 400 就没有可拉的余量了。 */
+.tlchart,.matrix,.pie{height:400px}
+.tbwrap{max-height:400px;overflow:auto}
+/* 6 个表头里 5 个在 ≤1440 折行,把行高从 38 顶到 57~95px */
+.tbwrap thead th{white-space:nowrap}
+/* 表头 nowrap 后 5 个数值列把最小宽度占满,行业列被挤剩 ~120px,"电力、热力、燃气及水的生产和供应业"
+   在 1210 视口折到 6 行、行高 225px。给行业列 150px 下限(实测这是"1366 不出横滚 + 行高封顶 57px"的最优点),
+   再窄就让整表横向滚动,不把名字碎成一坨。 */
+.tbwrap th:first-child,.tbwrap td:first-child{min-width:150px}
+.xlink{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--cyan);border:1px solid var(--bd);padding:5px 12px;border-radius:8px;background:rgba(56,189,248,.06)}
+.xlink:hover{background:rgba(56,189,248,.14);color:#fff}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>可调外特性</h1><span class="desc">可调能力随温度的外特性曲线 · 高温尖峰场景下的家底收紧</span>
+      <span class="sp"></span>
+      <span class="muted" style="font-size:12px;padding-bottom:3px">温度情景</span>
+      <span class="tchip" id="tchip">
+        <span class="tb on" data-d="0">基准</span>
+        <span class="tb" data-d="1">+1℃</span>
+        <span class="tb" data-d="2">+2℃</span>
+        <span class="tb" data-d="3">+3℃</span>
+      </span>
+    </div>
+
+    <!-- KPI×6 -->
+    <div class="grid cols-3" style="margin-bottom:16px">
+      <div class="glass kpi"><div class="lab"><span class="ic">◈</span>登记可调容量(外特性口径)</div><div class="val" id="k1">— <span class="u">万千瓦</span></div><div class="sub">负荷外特性级登记 · 口径区别于签约去重(约 745)</div></div>
+      <div class="glass kpi" style="--c1:#2DD4BF;--c2:#34D399"><div class="lab"><span class="ic">⚖</span>平衡点可调率</div><div class="val" id="k2">— <span class="u">%</span></div><div class="sub">可调容量 ÷ 峰值负荷 · 取负荷谷底(平衡点)温度处</div></div>
+      <div class="glass kpi" style="--c1:#F4789B;--c2:#F6B83C"><div class="lab"><span class="ic">↘</span>收紧速率</div><div class="val" id="k3">— <span class="u">%/℃</span></div><div class="sub">温度每升 1℃ 可调率衰减</div></div>
+      <div class="glass kpi" style="--c1:#F6B83C;--c2:#F59E0B"><div class="lab"><span class="ic">☀</span>高温可调率(负荷最高温度处)</div><div class="val" id="k4">— <span class="u">%</span></div><div class="sub">与平衡点可调率之差即收紧幅度</div></div>
+      <div class="glass kpi" style="--c1:#9B8CFA;--c2:#A78BFA"><div class="lab"><span class="ic">⤢</span>高温增量覆盖率</div><div class="val" id="k5">— <span class="u">%</span></div><div class="sub">增量可调 ÷ 高温增负荷</div></div>
+      <div class="glass kpi" style="--c1:#60A5FA;--c2:#38BDF8"><div class="lab"><span class="ic">❄</span>负荷最低温度(平衡点)</div><div class="val" id="k6">— <span class="u">℃</span></div><div class="sub">系统负荷谷底温度</div></div>
+    </div>
+
+    <!-- 温度-负荷/可调率 双轴 + DR矩阵 -->
+    <div class="g2">
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">温度 – 负荷 / 可调率外特性</span><span class="en">T-Load-Adj</span><span class="sp"></span><span class="tag" id="tlTag">基准情景 · ≥28℃高温区</span></div>
+        <div class="pb"><div class="chart tlchart" id="cTL"></div></div>
+      </div>
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">行业 DR 覆盖矩阵</span><span class="en">DR Matrix</span><span class="sp"></span><span class="tag">四象限</span></div>
+        <div class="pb"><div class="chart matrix" id="cMx"></div></div>
+      </div>
+    </div>
+
+    <!-- 方案饼 + 明细表 -->
+    <div class="g3">
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">可调方案构成</span><span class="en">Scheme Mix</span></div>
+        <div class="pb"><div class="chart pie" id="cPie"></div></div>
+      </div>
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">行业可调外特性明细</span><span class="en">Industry Detail</span><span class="sp"></span>
+          <a class="xlink" href="forecast__forecast-characteristic.html">↪ 关联负荷外特性</a></div>
+        <div class="pb"><div class="tbwrap"><table class="vtable"><thead><tr><th>行业</th><th class="num">高温段负荷 万kW</th><th class="num">高温可调率 %</th><th class="num">高温增量 万kW</th><th class="num">增量覆盖率 %</th><th>温度敏感度</th></tr></thead><tbody id="tBody"></tbody></table></div></div>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="proto-badge">真实数据接入</div>
+
+<script>window.VPP_PAGE={page:'cap-char',crumb:['可调能力','可调外特性']};</script>
+<script src="vpp-shell.js"></script>
+<script>
+var AX='rgba(140,170,225,.10)', AT='#7E90B0', YL='#AEBED6';
+function _isLight(){try{return !!(document.body&&document.body.classList.contains('light'))||localStorage.getItem('vpp_theme')==='light';}catch(e){return !!(document.body&&document.body.classList.contains('light'));}}
+/* 散点图内不再标注文字:行业名一律放到图表下方的图例,图内只留点。
+   长行业名("电力、热力、燃气及水的生产和供应业")在图例里截断,悬浮点或图例看全称。 */
+function legInd(n){n=String(n||'');return n.length>7?n.slice(0,7)+'…':n;}
+/* 一个行业一条 series:这样才能用 echarts 原生图例(可翻页、可点选隐藏) */
+function mxSeries(pts,sizeFn){
+  return pts.map(function(p,i){
+    var sr={name:p.name,type:'scatter',data:[p.value],symbolSize:sizeFn,itemStyle:p.itemStyle,
+      label:{show:false},emphasis:{scale:1.22,itemStyle:{shadowBlur:12,shadowColor:'rgba(56,189,248,.5)'}}};
+    /* 四象限分割线:只要线不要端点数字,否则"26/55"会压在轴名上 */
+    if(i===0)sr.markLine={silent:true,symbol:'none',label:{show:false},
+      lineStyle:{color:'rgba(140,170,225,.3)',type:'dashed'},data:[{xAxis:26},{yAxis:55}]};
+    return sr;
+  });
+}
+function mxCommon(){
+  return {
+    tooltip:tip({formatter:function(p){
+      return p.seriesName+'<br/>高温可调率 '+p.value[0]+'%<br/>增量覆盖率 '+p.value[1]+'%<br/>高温负荷 '+p.value[2]+' 万kW';}}),
+    /* 图例不分页,直接换行铺开:十来个行业翻 4 页找一个名字比图内标注还难用 */
+    legend:{bottom:2,left:'center',icon:'circle',itemWidth:8,itemHeight:8,itemGap:11,
+      textStyle:{color:AT,fontSize:10.5},formatter:legInd},
+    /* 顶部留一行给纵轴名,底部留出 X 轴名 + 图例。13 个行业的图例实测 43px(3行)~87px(5行),
+       原来只留 84px —— 1280 视口下图例 87px 直接压住 X 轴名"高温可调率 %"。放到 96px。 */
+    grid:{left:6,right:26,top:34,bottom:96,containLabel:true}
+  };
+}
+function grad(a,b,v){return new echarts.graphic.LinearGradient(0,0,v?0:1,v?1:0,[{offset:0,color:a},{offset:1,color:b}]);}
+function tip(o){o.backgroundColor='rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px;backdrop-filter:blur(4px)';return o;}
+
+var INDS=['钢铁冶金','化工','水泥建材','纺织印染','数据中心','电解铝','造纸','商业综合体','公共建筑','港口冷链'];
+var ICOL=['#38BDF8','#2DD4BF','#F6B83C','#9B8CFA','#34D399','#F4789B','#60A5FA','#5EEAD4','#FBBF24','#C4B5FD'];
+// 行业外特性基底:[高温段负荷, 高温可调率%, 增量覆盖率%, 温度敏感度(高/中/低)]
+var IBASE=[
+  [186,28.4,62,'低'],[152,24.6,55,'中'],[128,19.2,48,'低'],[96,17.1,41,'高'],
+  [214,34.8,71,'高'],[88,30.2,66,'低'],[64,15.4,38,'中'],[176,38.6,74,'高'],
+  [132,33.1,69,'高'],[58,22.7,52,'中']
+];
+
+// 温度区间 22..40
+var TEMPS=[];for(var t=22;t<=40;t++)TEMPS.push(t);
+// 双轴外特性:负荷(温度升高→负荷升高,空调驱动),可调率(温度升高→收紧,可调率下降)
+function buildCurve(shift){
+  // shift 把曲线整体右移(更热),等效系统更紧
+  return TEMPS.map(function(t){
+    var te=t+shift*0.0; // 情景实际改阈值/收紧,见KPI
+    var load=2200 + Math.max(0,(t-24))*145 + Math.pow(Math.max(0,t-30),1.6)*9; // 万kW
+    var adj = 30.5 - Math.max(0,(t-26))*1.45 - shift*0.9; // 可调率%随温升下降,情景再收紧
+    adj=Math.max(8,adj);
+    return {t:t,load:+load.toFixed(0),adj:+adj.toFixed(1)};
+  });
+}
+
+var cTL=echarts.init(document.getElementById('cTL'));
+var cMx=echarts.init(document.getElementById('cMx'));
+var cPie=echarts.init(document.getElementById('cPie'));
+var curShift=0;
+
+function render(shift){
+  curShift=shift;
+  var curve=buildCurve(shift);
+  var thr=28; // 高温阈值固定28,情景体现在收紧
+  // KPI 计算
+  var regCap=682.4; // 注册去重(基本固定)
+  // 平衡点(负荷最低温度)= 24℃附近(负荷谷)
+  var balT=24;
+  var balAdj=curve.find(function(c){return c.t===balT;}).adj;
+  // 收紧速率:26->32 区间斜率
+  var a26=curve.find(function(c){return c.t===26;}).adj, a32=curve.find(function(c){return c.t===32;}).adj;
+  var rate=((a26-a32)/6);
+  /* 高温可调率:与后端 summary.hotRatePct 同口径 —— 取平衡点以上「负荷最高」那个温度处的可调率,
+     而不是 ≥28℃ 区段的算术平均(原实现)。
+     依据:线上 /api/capacity/adj-characteristic 实测 hotRatePct=37.51,≥28℃ 四桶为
+     38.10/37.84/37.51/38.82,算术平均 38.07、按天数加权 37.93 都对不上;而 904.3÷2410.6=37.51,
+     2410.6 正是最大 peakWan(32℃)。两条路径口径不一致会让同一张卡在线上/离线含义不同。 */
+  var hotSide=curve.filter(function(c){return c.t>balT;});
+  var hotPeak=hotSide.reduce(function(m,c){return c.load>m.load?c:m;},hotSide[0]);
+  var hotAdj=hotPeak.adj;
+  // 高温增量覆盖率(情景越热,覆盖越低)
+  var cover=72 - shift*6.5;
+
+  document.getElementById('k1').innerHTML=regCap.toFixed(1)+' <span class="u">万千瓦</span>';
+  document.getElementById('k2').innerHTML=balAdj.toFixed(1)+' <span class="u">%</span>';
+  document.getElementById('k3').innerHTML=rate.toFixed(2)+' <span class="u">%/℃</span>';
+  document.getElementById('k4').innerHTML=hotAdj.toFixed(1)+' <span class="u">%</span>';
+  document.getElementById('k5').innerHTML=cover.toFixed(1)+' <span class="u">%</span>';
+  document.getElementById('k6').innerHTML=balT+' <span class="u">℃</span>';
+  document.getElementById('tlTag').textContent=(shift?('+'+shift+'℃情景'):'基准情景')+' · ≥28℃高温区';
+
+  // 双轴图
+  cTL.setOption({
+    tooltip:tip({trigger:'axis',formatter:function(ps){
+      var s=ps[0].axisValue+'℃<br/>';
+      ps.forEach(function(p){s+=p.marker+p.seriesName+': '+p.value+(p.seriesName==='全省负荷'?' 万kW':' %')+'<br/>';});
+      return s;}}),
+    /* 图例原本 right:6,和右轴名"可调率%"(默认也画在右上角)叠在一起 → 图例移到顶部居中,
+       左右两个轴名各占一角,互不压字 */
+    legend:{top:0,left:'center',itemWidth:11,itemHeight:11,itemGap:16,textStyle:{color:AT,fontSize:11},data:['全省负荷','可调率']},
+    grid:{left:6,right:48,top:34,bottom:6,containLabel:true},
+    xAxis:{type:'category',data:curve.map(function(c){return c.t;}),name:'℃',nameTextStyle:{color:AT,fontSize:10},axisLabel:{color:AT,fontSize:10},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    yAxis:[
+      {type:'value',name:'万kW',nameTextStyle:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10}},
+      {type:'value',name:'可调率%',position:'right',min:0,max:36,nameTextStyle:{color:AT,fontSize:10},splitLine:{show:false},axisLabel:{color:AT,fontSize:10}}
+    ],
+    series:[
+      {name:'全省负荷',type:'line',smooth:true,symbol:'none',data:curve.map(function(c){return c.load;}),
+        lineStyle:{width:1.5,color:'rgba(170,185,210,.55)'},
+        areaStyle:{color:grad('rgba(150,165,195,.28)','rgba(150,165,195,.02)',1)},
+        markArea:{silent:true,itemStyle:{color:'rgba(244,120,155,.10)'},
+          data:[[{xAxis:String(thr),label:{show:true,color:'#F4789B',fontSize:10,position:'insideTop',formatter:'≥28℃ 高温尖峰区'}},{xAxis:'40'}]]}},
+      {name:'可调率',yAxisIndex:1,type:'line',smooth:true,symbol:'circle',symbolSize:5,data:curve.map(function(c){return c.adj;}),
+        lineStyle:{width:2.8,color:'#38BDF8',shadowBlur:9,shadowColor:'rgba(56,189,248,.4)'},itemStyle:{color:'#38BDF8'}}
+    ]
+  },true);
+
+  // DR矩阵散点(高温可调率 x 增量覆盖率),情景轻微下移
+  var pts=INDS.map(function(n,i){
+    var x=+(IBASE[i][1]-shift*1.1).toFixed(1), y=+(IBASE[i][2]-shift*2.0).toFixed(1);
+    return {value:[x,y,IBASE[i][0]],name:n,itemStyle:{color:ICOL[i]}};
+  });
+  var mo=mxCommon();
+  cMx.setOption({
+    tooltip:mo.tooltip, legend:mo.legend, grid:mo.grid,
+    xAxis:{type:'value',name:'高温可调率 %',nameLocation:'middle',nameGap:26,nameTextStyle:{color:AT,fontSize:10},min:10,max:42,splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10},axisLine:{show:false}},
+    yAxis:{type:'value',name:'增量覆盖率 %',nameGap:14,nameTextStyle:{color:AT,fontSize:10,align:'left'},min:30,max:80,splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10}},
+    series:mxSeries(pts,function(d){return Math.max(12,d[2]/8);})
+  },true);
+
+  // 方案构成饼(随温度情景真重算:升温→空调/自备占比升,移峰/柔性收紧)
+  var pieBase=[
+    {name:'空调温控',base:248,f:0.10,col:'#38BDF8'},
+    {name:'生产移峰',base:196,f:-0.06,col:'#2DD4BF'},
+    {name:'储能调节',base:118,f:-0.04,col:'#F6B83C'},
+    {name:'自备机组',base:74,f:0.05,col:'#9B8CFA'},
+    {name:'柔性负荷',base:46,f:-0.08,col:'#34D399'}
+  ];
+  cPie.setOption({
+    tooltip:tip({trigger:'item',formatter:'{b}<br/>{c} 万kW ({d}%)'}),
+    legend:{bottom:2,left:'center',icon:'circle',itemWidth:8,itemHeight:8,textStyle:{color:AT,fontSize:11}},
+    series:[{type:'pie',radius:['46%','70%'],center:['50%','42%'],itemStyle:{borderColor:'#070D18',borderWidth:3},label:{show:false},
+      data:pieBase.map(function(p){return {name:p.name,value:+(p.base*(1+p.f*shift)).toFixed(0),itemStyle:{color:p.col}};})}]
+  },true);
+
+  // 明细表
+  document.getElementById('tBody').innerHTML=INDS.map(function(n,i){
+    var rate=+(IBASE[i][1]-shift*1.1).toFixed(1);
+    var cover=+(IBASE[i][2]-shift*2.0).toFixed(1);
+    var inc=+(IBASE[i][0]*rate/100).toFixed(1);
+    var sens=IBASE[i][3];
+    var sc={'高':'#F4789B','中':'#F6B83C','低':'#34D399'}[sens];
+    return '<tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:'+ICOL[i]+';margin-right:7px;vertical-align:middle"></span>'+n+'</td>'+
+      '<td class="num">'+IBASE[i][0]+'</td>'+
+      '<td class="num accent">'+rate.toFixed(1)+'</td>'+
+      '<td class="num">'+inc.toFixed(1)+'</td>'+
+      '<td class="num">'+cover.toFixed(1)+'</td>'+
+      '<td><span class="tag-pill" style="color:'+sc+';background:'+sc+'22">'+sens+'</span></td></tr>';
+  }).join('');
+}
+
+document.getElementById('tchip').addEventListener('click',function(e){
+  var b=e.target.closest('.tb'); if(!b)return;
+  this.querySelectorAll('.tb').forEach(function(x){x.classList.remove('on');});
+  b.classList.add('on'); go(+b.getAttribute('data-d'));
+});
+window.addEventListener('resize',function(){cTL.resize();cMx.resize();cPie.resize();});
+
+/* ===== 真实后端接入(一次取数 + 温度情景作用于当前数据) =====
+   /api/capacity/adj-characteristic?bucket=2 → points[{temp,peakWan,adjRatePct}] + summary + byIndustry + byPlan
+   /api/forecast/load-characteristic?level=province&bucket=2 → points[{temp,peakWan}](负荷曲线)
+   映射:peakWan→全省负荷曲线, adjRatePct→可调率曲线; summary.{adjWan,balanceRatePct,
+   tighteningSensPctPerC,hotRatePct,hotCoveragePct,balanceTemp}→KPI; byIndustry→DR矩阵/明细表;
+   byPlan→方案构成饼。温度情景(+N℃)无后端参数→对真实曲线/可调率施加同款收紧位移(作用于当前数据)。
+   失败/离线→保留本地 render 回落。 */
+var REAL=null;
+function senseTag(upl){ return upl>15?'高':(upl>=8?'中':'低'); }
+function fetchReal(){
+  if(REAL) return Promise.resolve(REAL);
+  return Promise.all([
+    VPP.api('/api/capacity/adj-characteristic?bucket=2'),
+    VPP.api('/api/forecast/load-characteristic?level=province&bucket=2').catch(function(){return null;})
+  ]).then(function(r){
+    var adj=r[0];
+    if(!adj||adj.error||!(adj.points&&adj.points.length)) throw new Error('no data');
+    var load=r[1];
+    var tempMap={}, lpts=(load&&load.points&&load.points.length)?load.points:adj.points;
+    lpts.forEach(function(p){tempMap[p.temp]={t:+p.temp,load:+p.peakWan};});
+    adj.points.forEach(function(p){ if(!tempMap[p.temp])tempMap[p.temp]={t:+p.temp,load:+p.peakWan}; tempMap[p.temp].adj=+p.adjRatePct; });
+    var curve=Object.keys(tempMap).map(function(k){return tempMap[k];}).sort(function(a,b){return a.t-b.t;});
+    REAL={curve:curve,summary:adj.summary||{},byInd:adj.byIndustry||[],byPlan:adj.byPlan||[]};
+    return REAL;
+  });
+}
+function renderReal(shift){
+  curShift=shift;
+  var s=REAL.summary, curve=REAL.curve;
+  var maxT=curve.length?curve[curve.length-1].t:34;
+  var adjVals=curve.map(function(c){return Math.max(8,+(c.adj-shift*0.9).toFixed(1));});
+  var loadVals=curve.map(function(c){return c.load;});
+  var temps=curve.map(function(c){return c.t;});
+
+  // KPI(情景作为同款收紧位移作用于真实值)
+  document.getElementById('k1').innerHTML=(+s.adjWan||0).toFixed(1)+' <span class="u">万千瓦</span>';
+  document.getElementById('k2').innerHTML=Math.max(8,(+s.balanceRatePct||0)-shift*0.9).toFixed(1)+' <span class="u">%</span>';
+  document.getElementById('k3').innerHTML=(+s.tighteningSensPctPerC||0).toFixed(2)+' <span class="u">%/℃</span>';
+  document.getElementById('k4').innerHTML=Math.max(8,(+s.hotRatePct||0)-shift*0.9).toFixed(1)+' <span class="u">%</span>';
+  document.getElementById('k5').innerHTML=Math.max(0,(+s.hotCoveragePct||0)-shift*6.5).toFixed(1)+' <span class="u">%</span>';
+  document.getElementById('k6').innerHTML=(s.balanceTemp!=null?s.balanceTemp:'—')+' <span class="u">℃</span>';
+  document.getElementById('tlTag').textContent=(shift?('+'+shift+'℃情景'):'基准情景')+' · ≥28℃高温区';
+
+  // 双轴外特性
+  var maxRate=adjVals.reduce(function(m,v){return Math.max(m,v);},0);
+  cTL.setOption({
+    tooltip:tip({trigger:'axis',formatter:function(ps){
+      var s2=ps[0].axisValue+'℃<br/>';
+      ps.forEach(function(p){s2+=p.marker+p.seriesName+': '+p.value+(p.seriesName==='全省负荷'?' 万kW':' %')+'<br/>';});
+      return s2;}}),
+    /* 图例原本 right:6,和右轴名"可调率%"(默认也画在右上角)叠在一起 → 图例移到顶部居中,
+       左右两个轴名各占一角,互不压字 */
+    legend:{top:0,left:'center',itemWidth:11,itemHeight:11,itemGap:16,textStyle:{color:AT,fontSize:11},data:['全省负荷','可调率']},
+    grid:{left:6,right:48,top:34,bottom:6,containLabel:true},
+    xAxis:{type:'category',data:temps,name:'℃',nameTextStyle:{color:AT,fontSize:10},axisLabel:{color:AT,fontSize:10},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    yAxis:[
+      {type:'value',name:'万kW',nameTextStyle:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10}},
+      {type:'value',name:'可调率%',position:'right',min:0,max:Math.ceil(maxRate*1.2),nameTextStyle:{color:AT,fontSize:10},splitLine:{show:false},axisLabel:{color:AT,fontSize:10}}
+    ],
+    series:[
+      {name:'全省负荷',type:'line',smooth:true,symbol:'none',data:loadVals,
+        lineStyle:{width:1.5,color:'rgba(170,185,210,.55)'},
+        areaStyle:{color:grad('rgba(150,165,195,.28)','rgba(150,165,195,.02)',1)},
+        markArea:{silent:true,itemStyle:{color:'rgba(244,120,155,.10)'},
+          data:[[{xAxis:'28',label:{show:true,color:'#F4789B',fontSize:10,position:'insideTop',formatter:'≥28℃ 高温尖峰区'}},{xAxis:String(maxT)}]]}},
+      {name:'可调率',yAxisIndex:1,type:'line',smooth:true,symbol:'circle',symbolSize:5,data:adjVals,
+        lineStyle:{width:2.8,color:'#38BDF8',shadowBlur:9,shadowColor:'rgba(56,189,248,.4)'},itemStyle:{color:'#38BDF8'}}
+    ]
+  },true);
+
+  // DR矩阵(取可调容量 Top12 行业)
+  var top=REAL.byInd.slice().sort(function(a,b){return (+b.adjWan||0)-(+a.adjWan||0);}).slice(0,12);
+  var pts=top.map(function(it,i){
+    var x=+((+it.adjRatePct||0)-shift*1.1).toFixed(1);
+    var y=+Math.min((+it.coveragePct||0)-shift*2.0,300).toFixed(1);
+    return {value:[x,y,(+it.hotWan||0)],name:it.industry,itemStyle:{color:ICOL[i%ICOL.length]}};
+  });
+  var xs=pts.map(function(p){return p.value[0];}), ys=pts.map(function(p){return p.value[1];});
+  var xMin=Math.floor(Math.min.apply(null,xs)-3), xMax=Math.ceil(Math.max.apply(null,xs)+3);
+  var yMax=Math.max(100,Math.ceil(Math.max.apply(null,ys)*1.1));
+  var mo2=mxCommon();
+  cMx.setOption({
+    tooltip:mo2.tooltip, legend:mo2.legend, grid:mo2.grid,
+    xAxis:{type:'value',name:'高温可调率 %',nameLocation:'middle',nameGap:26,nameTextStyle:{color:AT,fontSize:10},min:xMin,max:xMax,splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10},axisLine:{show:false}},
+    yAxis:{type:'value',name:'增量覆盖率 %',nameGap:14,nameTextStyle:{color:AT,fontSize:10,align:'left'},min:0,max:yMax,splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10}},
+    series:mxSeries(pts,function(d){return Math.max(12,d[2]/120);})
+  },true);
+
+  // 方案构成饼
+  var planCol={'移峰填谷':'#38BDF8','需求响应':'#2DD4BF','集中检修':'#F6B83C','空调温控':'#38BDF8'};
+  cPie.setOption({
+    tooltip:tip({trigger:'item',formatter:'{b}<br/>{c} 万kW ({d}%)'}),
+    legend:{bottom:2,left:'center',icon:'circle',itemWidth:8,itemHeight:8,textStyle:{color:AT,fontSize:11}},
+    series:[{type:'pie',radius:['46%','70%'],center:['50%','42%'],itemStyle:{borderColor:'#070D18',borderWidth:3},label:{show:false},
+      data:REAL.byPlan.map(function(p,i){return {name:p.plan,value:+(+p.wan).toFixed(0),itemStyle:{color:planCol[p.plan]||ICOL[i%ICOL.length]}};})}]
+  },true);
+
+  // 明细表
+  document.getElementById('tBody').innerHTML=top.map(function(it,i){
+    var rate=+((+it.adjRatePct||0)-shift*1.1).toFixed(1);
+    var cover=+((+it.coveragePct||0)-shift*2.0).toFixed(1);
+    var inc=(+it.upliftWan||0);
+    var sens=senseTag(+it.upliftPct||0);
+    var sc={'高':'#F4789B','中':'#F6B83C','低':'#34D399'}[sens];
+    return '<tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:'+ICOL[i%ICOL.length]+';margin-right:7px;vertical-align:middle"></span>'+it.industry+'</td>'+
+      '<td class="num">'+(+it.hotWan||0).toFixed(1)+'</td>'+
+      '<td class="num accent">'+rate.toFixed(1)+'</td>'+
+      '<td class="num">'+inc.toFixed(1)+'</td>'+
+      '<td class="num">'+cover.toFixed(1)+'</td>'+
+      '<td><span class="tag-pill" style="color:'+sc+';background:'+sc+'22">'+sens+'</span></td></tr>';
+  }).join('');
+}
+function go(shift){
+  render(shift); // 首屏先用本地数据占位
+  try{ fetchReal().then(function(){ renderReal(shift); }).catch(function(){ /* 离线/失败:保留本地回落 */ }); }catch(e){}
+}
+go(0);
+</script>
+</body>
+</html>

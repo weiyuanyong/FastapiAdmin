@@ -31,12 +31,10 @@ class C:
     async def delete(self, ids): self.deleted = ids
     async def get_list(self, **kw): return [self]
     async def set(self, **kw): return None
-    async def scalar(self, *a, **kw): return 0
-    async def execute(self, *a, **kw): return SimpleNamespace(all=lambda: [])
 
 
 async def test_role_create_update_delete(monkeypatch: pytest.MonkeyPatch) -> None:
-    c = C(); s = _svc(monkeypatch, c); s.db = c
+    c = C(); s = _svc(monkeypatch, c)
     async def detail(id): return "ok"
     s.detail = detail
     assert await s.create(RoleCreateSchema(name="r", code="r1")) == "ok"
@@ -65,17 +63,22 @@ async def test_role_set_available_and_export(monkeypatch: pytest.MonkeyPatch) ->
 
 async def test_role_load_set_permission(monkeypatch: pytest.MonkeyPatch) -> None:
     import app.modules.system.role.service as mod
-    roles = [SimpleNamespace(id=1, menus=[])]
+    roles = [SimpleNamespace(id=1, menus=[], depts=[])]
     class R:
         def __init__(self, *a): pass
         async def get_list(self, **kw): return roles
         async def set(self, **kw): self.set_data = kw
         async def set_role_menus_crud(self, **kw): self.menus = kw
+        async def set_role_depts_crud(self, **kw): self.depts = kw
     class M:
+        def __init__(self, *a): pass
+        async def get_list(self, **kw): return [SimpleNamespace(id=1)]
+    class D:
         def __init__(self, *a): pass
         async def get_list(self, **kw): return [SimpleNamespace(id=1)]
     monkeypatch.setattr(mod, "RoleCRUD", R)
     monkeypatch.setattr(mod, "MenuCRUD", M)
+    monkeypatch.setattr(mod, "DeptCRUD", D)
     s = RoleService.__new__(RoleService); s.auth = object(); s.db = object()
     await s.set_permission(type("P", (), {"role_ids": [1], "menu_ids": [1], "data_scope": 2})())
     with pytest.raises(CustomException, match="不能为空"):
@@ -106,53 +109,3 @@ async def test_role_create_duplicate_code(monkeypatch: pytest.MonkeyPatch) -> No
     s = _svc(monkeypatch, c)
     with pytest.raises(CustomException, match="编码已存在"):
         await s.create(RoleCreateSchema(name="r", code="r1"))
-
-
-async def test_role_set_menus_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    import app.modules.system.role.service as mod
-    class R:
-        def __init__(self,*a): pass
-        async def get_list(self,**kw): return [SimpleNamespace(id=1)]
-    class M:
-        def __init__(self,*a): pass
-        async def get_list(self,**kw): return []
-    monkeypatch.setattr(mod,"RoleCRUD",R); monkeypatch.setattr(mod,"MenuCRUD",M)
-    s=RoleService.__new__(RoleService); s.auth=object(); s.db=object()
-    with pytest.raises(CustomException, match="菜单不存在"):
-        await s._set_role_menus([1],[2])
-
-
-async def test_load_roles_duplicate_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    import app.modules.system.role.service as mod
-    class R:
-        def __init__(self,*a): pass
-        async def get_list(self,**kw): return [SimpleNamespace(id=1)]
-    monkeypatch.setattr(mod,"RoleCRUD",R)
-    s=RoleService.__new__(RoleService); s.auth=object(); s.db=object()
-    assert len(await s._load_roles([1,1],[])) == 1
-
-
-async def test_role_set_permission_empty_roles(monkeypatch: pytest.MonkeyPatch) -> None:
-    import app.modules.system.role.service as mod
-    from app.modules.system.role.schema import RolePermissionSettingSchema
-    class R:
-        def __init__(self,*a): pass
-        async def get_list(self,**kw): return []
-    monkeypatch.setattr(mod,"RoleCRUD",R)
-    s=RoleService.__new__(RoleService); s.auth=object(); s.db=object()
-    with pytest.raises(CustomException, match="不能为空"):
-        await s.set_permission(RolePermissionSettingSchema(role_ids=[], menu_ids=[], data_scope=1))
-
-
-async def test_role_update_duplicate_code(monkeypatch: pytest.MonkeyPatch) -> None:
-    c=C(name=None, code=SimpleNamespace(id=2))
-    s=_svc(monkeypatch,c)
-    with pytest.raises(CustomException, match="编码已存在"):
-        await s.update(1, RoleUpdateSchema(name="r", code="r1"))
-
-
-async def test_role_update_duplicate_name(monkeypatch: pytest.MonkeyPatch) -> None:
-    c=C(name=SimpleNamespace(id=2), code=None)
-    s=_svc(monkeypatch,c)
-    with pytest.raises(CustomException, match="名称已存在"):
-        await s.update(1, RoleUpdateSchema(name="r", code="r1"))

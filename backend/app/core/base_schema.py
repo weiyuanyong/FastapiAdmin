@@ -102,7 +102,6 @@ class JWTPayloadSchema(BaseModel):
     sub: str = Field(..., description="用户登录信息")
     is_refresh: bool = Field(default=False, description="是否刷新token")
     exp: datetime | int = Field(..., description="过期时间")
-    jti: str | None = Field(default=None, description="令牌唯一标识（防止同秒签发产生相同令牌）")
 
     @model_validator(mode="after")
     def validate_fields(self):
@@ -117,7 +116,7 @@ class JWTOutSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     access_token: str = Field(..., min_length=1, description="访问token")
-    refresh_token: str = Field(default="", description="刷新token；Web 端通过 HttpOnly Cookie 下发，JSON 中为空")
+    refresh_token: str = Field(..., min_length=1, description="刷新token")
     token_type: str = Field(default="Bearer", description="token类型")
     expires_in: int = Field(..., gt=0, description="过期时间(秒)")
 

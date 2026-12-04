@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>用户明细 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px}
+.fi{display:flex;flex-direction:column;gap:4px}
+.fi label{font-size:10.5px;color:var(--ink-3);letter-spacing:.06em;text-transform:uppercase}
+.fi input,.fi select{background:rgba(9,16,30,.6);border:1px solid var(--bd);border-radius:9px;color:var(--ink);font-size:13px;padding:8px 11px;outline:none;font-family:inherit;min-width:150px;transition:.15s}
+.fi input:focus,.fi select:focus{border-color:var(--cyan)}
+.fi input::placeholder{color:var(--ink-3)}
+.vtable th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+.vtable th.sortable:hover{color:var(--cyan)}
+.vtable th.sortable .ar{font-size:9px;opacity:.5;margin-left:3px}
+.vtable th.sortable.asc .ar,.vtable th.sortable.desc .ar{opacity:1;color:var(--cyan)}
+.tag-pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:10.5px;font-weight:500;margin:1px}
+/* 用户编号 / 参与场景 / 右上「共 N 户」原来把深色主题的浅前景色(#9FE3F5 #FAD79A #CBC2FB)写死在行内 style 上。
+   这三个值都不在 theme-persist 的换色表里 —— 浅色模式下原样保留,就成了浅字压浅底:
+   实测「共 N 户」和用户编号只有 1.26:1,场景标签 1.15~1.32:1。挪成 class,浅色一套见 theme-light.css。
+   --c1 特意用换色表里的值,recolorStyles 会自动把它翻成浅色档(#38BDF8→#0369A1 等),浅色规则直接取用。 */
+#total,#tbl tbody td.uno{font-family:var(--mono);color:#9FE3F5}
+.sc{--c1:#38BDF8;background:rgba(56,189,248,.14);color:#9FE3F5}
+.sc.s2{--c1:#F6B83C;background:rgba(246,184,60,.14);color:#FAD79A}
+.sc.s3{--c1:#9B8CFA;background:rgba(155,140,250,.14);color:#CBC2FB}
+/* 原来 info/"每页"/下拉/‹/页码/› 六样东西平铺在一个 gap:8px 的 flex 里,而页码又被裹在一个裸 <span> 里
+   走 inline 排版 —— 实测数字之间 0px、‹ › 两侧 8px,一串数字糊成一坨、翻页和每页选择读起来是一长条。
+   改成两组:组内 6px、组间 18px,页码容器自己也是 flex。 */
+.pager{display:flex;align-items:center;gap:18px;padding:13px 16px;justify-content:flex-end;flex-wrap:wrap}
+.pager .info{font-size:12px;color:var(--ink-3);margin-right:auto}
+.pgsize,.pgnav{display:flex;align-items:center;gap:6px}
+.pgsize .lb{font-size:12px;color:var(--ink-3)}
+#pages{display:flex;align-items:center;gap:6px}
+.pg{min-width:30px;height:30px;padding:0 8px;border-radius:8px;border:1px solid var(--bd);background:rgba(9,16,30,.5);color:var(--ink-2);font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-family:var(--mono)}
+.pg:hover:not(.off){border-color:var(--cyan);color:#fff}
+.pg.on{background:linear-gradient(135deg,rgba(56,189,248,.9),rgba(45,212,191,.8));color:#04101c;font-weight:600;border:0}
+/* ‹ › 是 <span>,`disabled` 这个 DOM 属性对它无效,:disabled 永远选不中 —— 第 1 页上 ‹ 照样是可点样式。改用类。 */
+.pg.off{opacity:.35;cursor:not-allowed;pointer-events:none}
+.pgdot{color:var(--ink-3);font-size:12.5px;padding:0 1px;user-select:none}
+.pgsel{background:rgba(9,16,30,.6);border:1px solid var(--bd);border-radius:8px;color:var(--ink);font-size:12.5px;padding:6px 9px}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>用户明细</h1><span class="desc">参与可调能力的工商业用户清单 · 多维筛选 · 排序 · 下钻详情</span>
+      <span class="sp"></span>
+      <span class="muted" style="font-size:12.5px">共 <b id="total">0</b> 户合规纳入</span>
+    </div>
+
+    <!-- 筛选区 -->
+    <div class="glass filters" style="margin-bottom:16px">
+      <div class="fi"><label>用户名称</label><input id="fName" placeholder="输入名称关键字…"></div>
+      <div class="fi"><label>地市</label><select id="fCity"><option value="">全部地市</option></select></div>
+      <div class="fi"><label>行业</label><select id="fInd"><option value="">全部行业</option></select></div>
+      <div class="fi"><label>参与场景</label><select id="fScene"><option value="">全部场景</option><option value="移峰">移峰填谷</option><option value="响应">需求响应</option><option value="检修">集中检修</option></select></div>
+      <span class="sp" style="flex:1"></span>
+      <div class="fi"><label>&nbsp;</label><span class="btn primary" id="btnExport">⤓ 导出 Excel</span></div>
+    </div>
+
+    <!-- 表格 -->
+    <div class="glass panel">
+      <div class="pb" style="padding:6px 0 0;overflow-x:auto">
+        <table class="vtable" id="tbl">
+          <thead><tr>
+            <th class="sortable" data-k="no">用户编号<span class="ar">↕</span></th>
+            <th>名称</th>
+            <th class="sortable" data-k="city">地市<span class="ar">↕</span></th>
+            <th class="sortable" data-k="ind">行业<span class="ar">↕</span></th>
+            <th>参与场景</th>
+            <th class="sortable num" data-k="up">可调上限(万千瓦)<span class="ar">↕</span></th>
+            <th class="sortable num" data-k="lo">可调下限(万千瓦)<span class="ar">↕</span></th>
+            <th class="sortable num" data-k="cnt">历史参与次数<span class="ar">↕</span></th>
+            <th class="sortable" data-k="last">最近参与日期<span class="ar">↕</span></th>
+            <th>操作</th>
+          </tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <span class="info" id="pinfo"></span>
+        <span class="pgsize"><span class="lb">每页</span><select class="pgsel" id="pageSize"><option>10</option><option>15</option><option>20</option></select></span>
+        <span class="pgnav"><span class="pg" id="prev">‹</span><span id="pages"></span><span class="pg" id="next">›</span></span>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="proto-badge">真实数据接入</div>
+
+<script>window.VPP_PAGE={page:'cap-users',crumb:['可调能力','用户明细']};</script>
+<script src="vpp-shell.js"></script>
+<script>
+var SCN={'移峰':'<span class="tag-pill sc">移峰</span>',
+         '响应':'<span class="tag-pill sc s2">响应</span>',
+         '检修':'<span class="tag-pill sc s3">检修</span>'};
+/* 临时数据 20 户 */
+var DATA=[
+  {no:'ZJ-HZ-0312',name:'浙江**股份有限公司',city:'杭州',ind:'化工',scenes:['移峰','响应'],up:38.6,lo:6.2,cnt:42,last:'2026-06-26'},
+  {no:'ZJ-HZ-0218',name:'杭州**集团有限公司',city:'杭州',ind:'黑色金属',scenes:['移峰','响应','检修'],up:32.4,lo:5.1,cnt:38,last:'2026-06-24'},
+  {no:'ZJ-QZ-0106',name:'**集团有限公司',city:'衢州',ind:'化工',scenes:['响应','检修'],up:29.7,lo:4.8,cnt:31,last:'2026-06-21'},
+  {no:'ZJ-NB-0455',name:'**股份有限公司',city:'宁波',ind:'有色金属',scenes:['移峰'],up:24.1,lo:3.6,cnt:27,last:'2026-06-18'},
+  {no:'ZJ-HZ-0521',name:'**石化股份有限公司',city:'杭州',ind:'石化',scenes:['移峰','响应'],up:22.8,lo:3.4,cnt:35,last:'2026-06-26'},
+  {no:'ZJ-JX-0177',name:'浙江**股份有限公司',city:'嘉兴',ind:'有色金属',scenes:['移峰','检修'],up:19.3,lo:2.9,cnt:22,last:'2026-06-15'},
+  {no:'ZJ-NB-0388',name:'**水泥有限公司',city:'宁波',ind:'建材',scenes:['响应'],up:16.2,lo:2.6,cnt:18,last:'2026-06-12'},
+  {no:'ZJ-NB-0290',name:'宁波**钢铁有限公司',city:'宁波',ind:'黑色金属',scenes:['移峰','检修'],up:15.4,lo:2.3,cnt:29,last:'2026-06-24'},
+  {no:'ZJ-SX-0142',name:'绍兴**石化有限公司',city:'绍兴',ind:'石化',scenes:['移峰','响应'],up:14.8,lo:2.2,cnt:24,last:'2026-06-21'},
+  {no:'ZJ-WZ-0233',name:'温州**电器股份有限公司',city:'温州',ind:'电气机械',scenes:['响应'],up:13.5,lo:2.0,cnt:16,last:'2026-06-18'},
+  {no:'ZJ-JH-0319',name:'金华**水泥股份有限公司',city:'金华',ind:'建材',scenes:['响应','检修'],up:12.9,lo:1.9,cnt:21,last:'2026-06-15'},
+  {no:'ZJ-SX-0076',name:'绍兴**集团',city:'绍兴',ind:'纺织印染',scenes:['移峰','响应'],up:11.7,lo:1.7,cnt:33,last:'2026-06-26'},
+  {no:'ZJ-TZ-0188',name:'台州**股份有限公司',city:'台州',ind:'医药',scenes:['移峰'],up:10.6,lo:1.6,cnt:14,last:'2026-06-08'},
+  {no:'ZJ-HU-0091',name:'湖州**水泥有限公司',city:'湖州',ind:'建材',scenes:['响应','检修'],up:9.8,lo:1.4,cnt:19,last:'2026-06-12'},
+  {no:'ZJ-JX-0264',name:'嘉兴**股份有限公司',city:'嘉兴',ind:'纺织印染',scenes:['移峰','响应'],up:9.1,lo:1.3,cnt:26,last:'2026-06-24'},
+  {no:'ZJ-WZ-0410',name:'温州**化学股份有限公司',city:'温州',ind:'化工',scenes:['移峰','检修'],up:8.4,lo:1.2,cnt:17,last:'2026-06-15'},
+  {no:'ZJ-JH-0152',name:'金华**集团有限公司',city:'金华',ind:'有色金属',scenes:['响应'],up:7.6,lo:1.1,cnt:12,last:'2026-06-08'},
+  {no:'ZJ-LS-0073',name:'丽水**金属制品有限公司',city:'丽水',ind:'黑色金属',scenes:['移峰','响应'],up:6.9,lo:1.0,cnt:20,last:'2026-06-21'},
+  {no:'ZJ-ZS-0058',name:'舟山**石化有限公司',city:'舟山',ind:'石化',scenes:['移峰'],up:6.2,lo:0.9,cnt:11,last:'2026-06-18'},
+  {no:'ZJ-HU-0205',name:'湖州**电池集团',city:'湖州',ind:'电气机械',scenes:['响应','检修'],up:5.8,lo:0.8,cnt:15,last:'2026-06-12'}
+];
+
+/* 追加合规纳入用户(内联,补足 ≥50 行) */
+(function(){
+  var CC={'杭州':'HZ','宁波':'NB','温州':'WZ','绍兴':'SX','嘉兴':'JX','金华':'JH','台州':'TZ','湖州':'HU','衢州':'QZ','丽水':'LS','舟山':'ZS'};
+  var CITIES=['杭州','宁波','温州','绍兴','嘉兴','金华','台州','湖州','衢州','丽水','舟山'];
+  var INDS=['化工','黑色金属','有色金属','建材','石化','纺织印染','电气机械','医药','造纸','食品饮料'];
+  var NMS=['新材料','精密制造','重工','纺织','化纤','特钢','环保科技','能源','装备','智造','水泥','印染','制药','造纸','食品'];
+  var COMBOS=[['移峰'],['响应'],['检修'],['移峰','响应'],['移峰','检修'],['响应','检修'],['移峰','响应','检修']];
+  var DATES=['2026-06-26','2026-06-24','2026-06-21','2026-06-18','2026-06-15','2026-06-12','2026-06-08','2026-06-03'];
+  for(var i=0;i<36;i++){
+    var city=CITIES[i%CITIES.length], ind=INDS[(i*3+1)%INDS.length];
+    var up=+(5.6-i*0.11+(i%4)*0.35).toFixed(1); if(up<0.6)up=+(0.6+(i%5)*0.2).toFixed(1);
+    var lo=+(up*0.15).toFixed(1);
+    DATA.push({
+      no:'ZJ-'+CC[city]+'-0'+(600+i*7),
+      name:city+NMS[(i*2)%NMS.length]+(i%2?'股份有限公司':'有限公司'),
+      city:city, ind:ind, scenes:COMBOS[(i*5+2)%COMBOS.length],
+      up:up, lo:lo, cnt:8+((i*13)%40), last:DATES[(i*3)%DATES.length]
+    });
+  }
+})();
+
+/* CSV 助手 */
+function dl(name,rows){var c=rows.map(function(r){return r.map(function(x){var s=String(x==null?'':x);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\n');var b=new Blob(['﻿'+c],{type:'text/csv;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},800);}
+
+/* 填充下拉 */
+function uniq(k){var s={};DATA.forEach(function(d){s[d[k]]=1;});return Object.keys(s);}
+uniq('city').forEach(function(c){document.getElementById('fCity').innerHTML+='<option>'+c+'</option>';});
+uniq('ind').forEach(function(c){document.getElementById('fInd').innerHTML+='<option>'+c+'</option>';});
+document.getElementById('total').textContent=DATA.length;
+
+/* 预选地市(从地图下钻 ?city=) */
+var qs=new URLSearchParams(location.search);
+if(qs.get('city')){document.getElementById('fCity').value=qs.get('city');}
+
+var state={sort:null,dir:1,page:1,size:10};
+function filtered(){
+  var n=document.getElementById('fName').value.trim();
+  var c=document.getElementById('fCity').value, ind=document.getElementById('fInd').value, sc=document.getElementById('fScene').value;
+  return DATA.filter(function(d){
+    if(n&&d.name.indexOf(n)<0&&d.no.toLowerCase().indexOf(n.toLowerCase())<0)return false;
+    if(c&&d.city!==c)return false;
+    if(ind&&d.ind!==ind)return false;
+    if(sc&&d.scenes.indexOf(sc)<0)return false;
+    return true;
+  });
+}
+function sorted(arr){
+  if(!state.sort)return arr;
+  var k=state.sort;
+  return arr.slice().sort(function(a,b){
+    var x=a[k],y=b[k];
+    if(typeof x==='string'){return x.localeCompare(y,'zh')*state.dir;}
+    return (x-y)*state.dir;
+  });
+}
+function pgBtn(i,cur){return '<span class="pg'+(i===cur?' on':'')+'" data-p="'+i+'">'+i+'</span>';}
+function render(){
+  var arr=sorted(filtered()), tot=arr.length, pages=Math.max(1,Math.ceil(tot/state.size));
+  if(state.page>pages)state.page=pages;
+  var st=(state.page-1)*state.size, pg=arr.slice(st,st+state.size);
+  document.getElementById('tbody').innerHTML=pg.map(function(d){
+    return '<tr><td class="uno">'+d.no+'</td><td>'+d.name+'</td><td>'+d.city+'</td><td>'+d.ind+
+      '</td><td>'+d.scenes.map(function(s){return SCN[s];}).join('')+
+      '</td><td class="num">'+d.up.toFixed(1)+'</td><td class="num">'+d.lo.toFixed(1)+'</td><td class="num">'+d.cnt+
+      '</td><td style="font-family:var(--mono)">'+d.last+
+      '</td><td><a class="accent" href="capacity__capacity-user-detail.html?userNo='+d.no+'">详情 →</a></td></tr>';
+  }).join('')||'<tr><td colspan="10" style="text-align:center;color:var(--ink-3);padding:24px">无匹配用户</td></tr>';
+  var from=tot?st+1:0, to=Math.min(st+state.size,tot);
+  document.getElementById('pinfo').textContent='显示 '+from+'-'+to+' 条,共 '+tot+' 条';
+  /* 原来 for(i=1;i<=pages;i++) 把每一页都铺出来:实测灌到 320 条就是 32 个按钮,.pager 从 56px 撑到 94px。
+     改成"当前页±2 的滑窗 + 首尾页 + 省略号",最多 9 个位置,和区县负荷那张表同一套写法。 */
+  var w0=Math.max(1,state.page-2),w1=Math.min(pages,w0+4);w0=Math.max(1,w1-4);
+  var ph='';
+  if(w0>1){ph+=pgBtn(1,state.page);if(w0>2)ph+='<span class="pgdot">…</span>';}
+  for(var i=w0;i<=w1;i++)ph+=pgBtn(i,state.page);
+  if(w1<pages){if(w1<pages-1)ph+='<span class="pgdot">…</span>';ph+=pgBtn(pages,state.page);}
+  document.getElementById('pages').innerHTML=ph;
+  document.querySelectorAll('#pages .pg').forEach(function(b){b.onclick=function(){state.page=+this.dataset.p;render();};});
+  document.getElementById('prev').classList.toggle('off',state.page<=1);
+  document.getElementById('next').classList.toggle('off',state.page>=pages);
+}
+/* 排序事件 */
+document.querySelectorAll('th.sortable').forEach(function(th){
+  th.onclick=function(){
+    var k=this.dataset.k;
+    if(state.sort===k){state.dir=-state.dir;}else{state.sort=k;state.dir=1;}
+    document.querySelectorAll('th.sortable').forEach(function(x){x.classList.remove('asc','desc');});
+    this.classList.add(state.dir>0?'asc':'desc');
+    this.querySelector('.ar').textContent=state.dir>0?'▲':'▼';
+    state.page=1;render();
+  };
+});
+['fName','fCity','fInd','fScene'].forEach(function(id){document.getElementById(id).oninput=document.getElementById(id).onchange=function(){state.page=1;render();};});
+document.getElementById('pageSize').onchange=function(){state.size=+this.value;state.page=1;render();};
+document.getElementById('prev').onclick=function(){if(state.page>1){state.page--;render();}};
+document.getElementById('next').onclick=function(){state.page++;render();};   /* render() 里会夹回上界 */
+document.getElementById('btnExport').onclick=function(){
+  var arr=sorted(filtered());
+  var rows=[['用户编号','名称','地市','行业','参与场景','可调上限(万千瓦)','可调下限(万千瓦)','历史参与次数','最近参与日期']];
+  arr.forEach(function(d){rows.push([d.no,d.name,d.city,d.ind,d.scenes.join('/'),d.up.toFixed(1),d.lo.toFixed(1),d.cnt,d.last]);});
+  dl('可调能力_用户明细_'+arr.length+'户.csv',rows);
+};
+render();
+</script>
+<script src="assets/vpp-api.js"></script>
+<script>
+/* ===== 真实后端接入:/api/capacity/user-detail(全量)→ 本页 DATA 结构 →
+   重建地市/行业下拉 + 总数 + 表格;失败回落上方临时数据。筛选/排序/分页/导出均作用于真实数据。 ===== */
+(function(){
+  if(!(window.VPP && VPP.api && VPP.ready)) return;
+  var SHORT={'移峰填谷':'移峰','需求响应':'响应','集中检修':'检修'};
+  var SCN=encodeURIComponent('移峰填谷,需求响应,集中检修');
+  function num(x){var v=Number(x);return isFinite(v)?v:0;}
+  function rebuildFilters(){
+    var fc=document.getElementById('fCity'),fi=document.getElementById('fInd');
+    var pc=fc.value,pi=fi.value;
+    fc.innerHTML='<option value="">全部地市</option>';
+    fi.innerHTML='<option value="">全部行业</option>';
+    uniq('city').forEach(function(c){fc.innerHTML+='<option>'+c+'</option>';});
+    uniq('ind').forEach(function(c){fi.innerHTML+='<option>'+c+'</option>';});
+    var q=new URLSearchParams(location.search);
+    fc.value=pc||(q.get('city')||'');
+    fi.value=pi||'';
+  }
+  function load(){
+    return VPP.api('/api/capacity/user-detail?scenarios='+SCN+'&page=1&size=100000').then(function(j){
+      var recs=(j&&j.records)||[]; if(!recs.length) return;
+      var nd=recs.map(function(r){
+        var plans=Array.isArray(r.historyPlans)?r.historyPlans:(r.assignedPlan?[r.assignedPlan]:[]);
+        var sc=[];plans.forEach(function(p){var s=SHORT[p];if(s&&sc.indexOf(s)<0)sc.push(s);});
+        return {no:r.userNo||'',name:r.maskName||r.userName||'',city:r.region||'',ind:r.industry||'',
+          scenes:sc,up:num(r.capacityKw),lo:num(r.lowerKw),cnt:num(r.eventCount),last:r.lastDate||''};
+      });
+      DATA.length=0; nd.forEach(function(x){DATA.push(x);});
+      document.getElementById('total').textContent=(j.total!=null?Number(j.total):DATA.length).toLocaleString('zh-CN');
+      rebuildFilters();
+      state.page=1; render();
+    });
+  }
+  VPP.ready.then(function(live){if(live)load().catch(function(){});}).catch(function(){});
+})();
+</script>
+</body>
+</html>

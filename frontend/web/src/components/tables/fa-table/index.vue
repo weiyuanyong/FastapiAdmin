@@ -10,46 +10,28 @@
       <div v-if="loading && isEmpty" class="fa-table-skeleton">
         <ElSkeleton animated>
           <template #template>
-            <div class="fa-table-skeleton__header" :style="skeletonGridStyle">
-              <ElSkeletonItem
-                v-for="(_, index) in skeletonColumns"
-                :key="'skeleton-head-' + index"
-                variant="rect"
-              />
+            <div class="fa-table-skeleton__header">
+              <ElSkeletonItem variant="rect" class="sk-c-1" />
+              <ElSkeletonItem variant="rect" class="sk-c-2" />
+              <ElSkeletonItem variant="rect" class="sk-c-3" />
+              <ElSkeletonItem variant="rect" class="sk-c-4" />
+              <ElSkeletonItem variant="rect" class="sk-c-5" />
+              <ElSkeletonItem variant="rect" class="sk-c-6" />
             </div>
-            <div
-              v-for="i in skeletonRowCount"
-              :key="i"
-              class="fa-table-skeleton__row"
-              :style="skeletonGridStyle"
-            >
-              <ElSkeletonItem
-                v-for="(_, index) in skeletonColumns"
-                :key="'skeleton-cell-' + i + '-' + index"
-                variant="text"
-              />
+            <div v-for="i in 8" :key="i" class="fa-table-skeleton__row">
+              <ElSkeletonItem variant="text" class="sk-c-1" />
+              <ElSkeletonItem variant="text" class="sk-c-2" />
+              <ElSkeletonItem variant="text" class="sk-c-3" />
+              <ElSkeletonItem variant="text" class="sk-c-4" />
+              <ElSkeletonItem variant="text" class="sk-c-5" />
+              <ElSkeletonItem variant="text" class="sk-c-6" />
             </div>
           </template>
         </ElSkeleton>
       </div>
-      <!-- 加载失败：保留页面骨架，提供明确原因与重试入口 -->
-      <div v-else-if="error && isEmpty" class="fa-table__error" role="alert">
-        <FaEmptyState
-          icon="ri:error-warning-line"
-          :title="$t('common.loadFailed')"
-          :description="error.message"
-        >
-          <ElButton type="primary" plain @click="emit('retry')">
-            {{ $t("common.retry") }}
-          </ElButton>
-        </FaEmptyState>
-      </div>
       <!-- 通用移动端卡片：由列配置自动渲染 -->
       <div v-else-if="mobileCardsActive" class="fa-table__mobile-cards pb-12">
-        <div
-          v-if="mobileListRows.length && hasSelectionColumn"
-          class="flex items-center gap-2 px-1"
-        >
+        <div v-if="data && data.length" class="flex items-center gap-2 px-1">
           <ElCheckbox
             :model-value="mobileAllSelected"
             :indeterminate="mobilePartiallySelected"
@@ -58,61 +40,46 @@
             {{ $t("common.selectAll") }}
           </ElCheckbox>
         </div>
-        <div v-if="!mobileListRows.length" class="py-10 text-center text-sm text-g-500">
-          <slot name="empty">
-            <FaEmptyState icon="ri:inbox-line" :title="emptyText || $t('common.noData')" compact />
-          </slot>
+        <div v-if="!(data && data.length)" class="py-10 text-center text-sm text-g-500">
+          暂无数据
         </div>
         <div
-          v-for="({ row, depth }, rowIndex) in mobileListRows"
-          :key="row[props.rowKey as string] ?? rowIndex"
+          v-for="(row, rowIndex) in data ?? []"
+          :key="rowIndex"
           class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
-          :style="{ marginLeft: depth ? `${depth * 12}px` : undefined }"
         >
-          <slot
-            v-if="$slots['mobile-card']"
-            name="mobile-card"
-            :row="row"
-            :depth="depth ?? 0"
-            :index="rowIndex"
-            :selected="isMobileRowSelected(row)"
-            :toggle="() => toggleMobileRow(row)"
-          />
-          <template v-else>
-            <div class="flex items-start justify-between gap-2">
-              <ElCheckbox
-                v-if="hasSelectionColumn"
-                class="mt-0.5 shrink-0"
-                :model-value="isMobileRowSelected(row)"
-                @change="toggleMobileRow(row)"
-              />
-              <div class="min-w-0 flex-1 text-sm font-medium truncate">
-                <component :is="() => mobileCell(mobileTitleColumn as ColumnOption, row)" />
-              </div>
-              <div v-if="mobileOperationColumn" class="mobile-card-actions mt-0! shrink-0">
-                <component :is="() => mobileCell(mobileOperationColumn as ColumnOption, row)" />
-              </div>
+          <div class="flex items-start justify-between gap-2">
+            <ElCheckbox
+              class="mt-0.5 shrink-0"
+              :model-value="isMobileRowSelected(row)"
+              @change="toggleMobileRow(row)"
+            />
+            <div class="min-w-0 flex-1 text-sm font-medium truncate">
+              <component :is="() => mobileCell(mobileTitleColumn as ColumnOption, row)" />
             </div>
-            <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-3 text-xs text-g-600">
-              <div
-                v-for="col in mobileFieldColumns"
-                :key="col.prop"
-                class="min-w-0"
-                :class="{
-                  'col-span-2': [
-                    'created_time',
-                    'updated_time',
-                    'login_time',
-                    'request_path',
-                    'description',
-                  ].includes(col.prop ?? ''),
-                }"
-              >
-                <span class="text-g-500">{{ col.label }}：</span>
-                <component :is="() => mobileCell(col, row)" />
-              </div>
+            <div v-if="mobileOperationColumn" class="mobile-card-actions mt-0! shrink-0">
+              <component :is="() => mobileCell(mobileOperationColumn as ColumnOption, row)" />
             </div>
-          </template>
+          </div>
+          <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-3 text-xs text-g-600">
+            <div
+              v-for="col in mobileFieldColumns"
+              :key="col.prop"
+              class="min-w-0"
+              :class="{
+                'col-span-2': [
+                  'created_time',
+                  'updated_time',
+                  'login_time',
+                  'request_path',
+                  'description',
+                ].includes(col.prop ?? ''),
+              }"
+            >
+              <span class="text-g-500">{{ col.label }}：</span>
+              <component :is="() => mobileCell(col, row)" />
+            </div>
+          </div>
         </div>
       </div>
       <!-- 数据表格 -->
@@ -175,11 +142,7 @@
             <template #empty>
               <div v-if="loading"></div>
               <slot v-else name="empty">
-                <FaEmptyState
-                  icon="ri:inbox-line"
-                  :title="emptyText || $t('common.noData')"
-                  compact
-                />
+                <FaEmptyState icon="ri:inbox-line" :title="emptyText" compact />
               </slot>
             </template>
           </ElTable>
@@ -230,7 +193,6 @@ import { useI18n } from "vue-i18n";
 import { translateColumnLabels } from "@utils/table/columnLabelI18n";
 import type { ElTable, TableInstance, TableProps } from "element-plus";
 import { useRoute } from "vue-router";
-import { safeGet, safeRemove, safeSet } from "@/utils/storage/safe";
 import { storeToRefs } from "pinia";
 
 import { useTableStore } from "@stores";
@@ -241,7 +203,6 @@ import { VueDraggable } from "vue-draggable-plus";
 import { Filter } from "@element-plus/icons-vue";
 import { MOBILE_BREAKPOINT } from "@utils/constants/definitions";
 import type { ColumnOption } from "@/types/component";
-import type { TableError } from "@utils/table";
 
 defineOptions({ name: "FaTable" });
 
@@ -301,14 +262,10 @@ interface PaginationOptions {
 interface Props extends TableProps<Record<string, any>> {
   /** 加载状态 */
   loading?: boolean;
-  /** 列表请求错误；有值时展示可重试错误态 */
-  error?: TableError | null;
   /** 列渲染配置 */
   columns?: ColumnOption[];
   /** 窄屏使用通用卡片列表（生成页/普通表格页可开启） */
   mobileCards?: boolean;
-  /** 自定义移动端扁平行（树表展开后的 row+depth）；不传则使用 data */
-  mobileRows?: Array<{ row: Record<string, any>; depth?: number }>;
   /** 分页状态 */
   pagination?: FaPaginationConfig;
   /** 分页配置 */
@@ -326,14 +283,13 @@ interface Props extends TableProps<Record<string, any>> {
 const props = withDefaults(defineProps<Props>(), {
   columns: () => [],
   mobileCards: false,
-  mobileRows: undefined,
   fit: true,
   showHeader: true,
   stripe: undefined,
   border: undefined,
   size: undefined,
   emptyHeight: "100%",
-  emptyText: "",
+  emptyText: "暂无数据",
   showTableHeader: true,
   disableRowDrag: false,
 });
@@ -343,8 +299,7 @@ const route = useRoute();
 
 // ── 树形表格展开状态记忆 ──
 /** localStorage 存储 key */
-const expandStorageKey = computed(() => `fa:v1:table-expand:${String(route.name || route.path)}`);
-const legacyExpandStorageKey = computed(() => `table-expand-${route.path}`);
+const expandStorageKey = computed(() => `table-expand-${route.path}`);
 
 /** 当前展开的行 key 集合 */
 const expandRowKeys = ref<(string | number)[]>([]);
@@ -352,7 +307,7 @@ const expandRowKeys = ref<(string | number)[]>([]);
 /** 保存展开状态到 localStorage */
 function saveExpandState(keys: (string | number)[]) {
   try {
-    safeSet(expandStorageKey.value, JSON.stringify(keys));
+    localStorage.setItem(expandStorageKey.value, JSON.stringify(keys));
   } catch {
     // 静默忽略
   }
@@ -361,14 +316,7 @@ function saveExpandState(keys: (string | number)[]) {
 /** 从 localStorage 恢复展开状态 */
 function restoreExpandState(): (string | number)[] {
   try {
-    let raw = safeGet(expandStorageKey.value);
-    if (!raw) {
-      raw = safeGet(legacyExpandStorageKey.value);
-      if (raw) {
-        safeSet(expandStorageKey.value, raw);
-        safeRemove(legacyExpandStorageKey.value);
-      }
-    }
+    const raw = localStorage.getItem(expandStorageKey.value);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -456,29 +404,6 @@ const stripe = computed(() => props.stripe ?? isZebra.value);
 const size = computed(() => props.size ?? tableSize.value);
 const { t: translate } = useI18n();
 const displayColumns = computed(() => translateColumnLabels(props.columns ?? [], translate));
-const skeletonColumns = computed(() => {
-  const columns = displayColumns.value;
-  if (!columns.length) return ["48px", "1fr", "1fr", "120px", "1fr", "100px"];
-  return columns.map((col) => {
-    if (col.type === "selection") return "48px";
-    if (col.type === "globalIndex") return "56px";
-    if (col.width != null)
-      return typeof col.width === "number" ? `${col.width}px` : String(col.width);
-    if (col.minWidth != null) {
-      return typeof col.minWidth === "number"
-        ? `minmax(${col.minWidth}px, 1fr)`
-        : String(col.minWidth);
-    }
-    return "minmax(80px, 1fr)";
-  });
-});
-const skeletonGridStyle = computed(() => ({
-  gridTemplateColumns: skeletonColumns.value.join(" "),
-}));
-const skeletonRowCount = computed(() => {
-  const pageSize = Number(props.pagination?.size);
-  return Math.min(Math.max(Number.isFinite(pageSize) && pageSize > 0 ? pageSize : 8, 5), 10);
-});
 const mobileCardsActive = computed(() => props.mobileCards && width.value < 1025);
 
 function getRowValue(row: Record<string, unknown>, path: string): unknown {
@@ -529,29 +454,16 @@ const mobileOperationColumn = computed(() =>
   displayColumns.value.find((col) => col.prop === "operation")
 );
 
-const hasSelectionColumn = computed(() =>
-  displayColumns.value.some((col) => col.type === "selection")
-);
-
-const mobileListRows = computed(
-  () =>
-    props.mobileRows ??
-    (props.data ?? []).map((row) => ({ row: row as Record<string, any>, depth: 0 }))
-);
-
 const mobileSelectedRows = ref<Record<string, unknown>[]>([]);
 
-const mobileVisibleRows = computed(() => mobileListRows.value.map((item) => item.row));
-
 const mobileAllSelected = computed(() => {
-  const rows = mobileVisibleRows.value;
-  return rows.length > 0 && rows.every((row) => mobileSelectedRows.value.includes(row));
+  const rows = props.data ?? [];
+  return rows.length > 0 && mobileSelectedRows.value.length === rows.length;
 });
 
 const mobilePartiallySelected = computed(() => {
-  const rows = mobileVisibleRows.value;
-  const selectedCount = rows.filter((row) => mobileSelectedRows.value.includes(row)).length;
-  return selectedCount > 0 && selectedCount < rows.length;
+  const count = mobileSelectedRows.value.length;
+  return count > 0 && count < (props.data?.length ?? 0);
 });
 
 function isMobileRowSelected(row: Record<string, unknown>): boolean {
@@ -570,7 +482,7 @@ function toggleMobileRow(row: Record<string, unknown>): void {
 }
 
 function toggleMobileAll(checked: boolean | string | number): void {
-  mobileSelectedRows.value = checked ? [...mobileVisibleRows.value] : [];
+  mobileSelectedRows.value = checked ? [...(props.data ?? [])] : [];
   emitMobileSelection();
 }
 
@@ -665,7 +577,6 @@ interface Emits {
   (e: "pagination:current-change", val: number): void;
   (e: "update:data", val: Record<string, unknown>[]): void;
   (e: "row-order-change", val: Record<string, unknown>[]): void;
-  (e: "retry"): void;
 }
 
 const emit = defineEmits<Emits>();
@@ -1038,6 +949,7 @@ defineExpose({
 
     .fa-table-skeleton__header {
       display: grid;
+      grid-template-columns: 56px 1fr 1fr 120px 1fr 100px;
       gap: 4px;
       padding: 10px 16px;
       margin-bottom: 4px;
@@ -1050,10 +962,35 @@ defineExpose({
 
     .fa-table-skeleton__row {
       display: grid;
+      grid-template-columns: 56px 1fr 1fr 120px 1fr 100px;
       gap: 4px;
       align-items: center;
-      min-height: 51px;
       padding: 12px 16px;
+    }
+
+    /* 每行 6 列宽度的别名 */
+    .sk-c-1 {
+      grid-column: 1;
+    }
+
+    .sk-c-2 {
+      grid-column: 2;
+    }
+
+    .sk-c-3 {
+      grid-column: 3;
+    }
+
+    .sk-c-4 {
+      grid-column: 4;
+    }
+
+    .sk-c-5 {
+      grid-column: 5;
+    }
+
+    .sk-c-6 {
+      grid-column: 6;
     }
   }
 
@@ -1158,15 +1095,6 @@ defineExpose({
   :deep(.cell.highlight .fa-filter-icon) {
     color: var(--theme-color);
   }
-}
-
-.fa-table__error {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  min-height: 240px;
-  padding: 32px 16px;
 }
 
 .fa-table__mobile-cards {

@@ -21,7 +21,6 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
 import type { ISelectConfig } from "@/components/tables/fa-table-select/index.vue";
 import FaTableSelect from "@/components/tables/fa-table-select/index.vue";
 import UserAPI, { UserPageQuery } from "@/api/module_system/user";
@@ -30,14 +29,9 @@ defineOptions({ name: "FaUserTableSelect" });
 
 interface Props {
   modelValue?: number;
-  placeholder?: string;
-  /** 编辑回显用：未在本组件内重新选择时显示已有用户 */
-  displayText?: string;
 }
 
-const props = withDefaults(defineProps<Props>(), {
-  placeholder: "请选择用户",
-});
+const props = withDefaults(defineProps<Props>(), {});
 
 interface Emits {
   confirmClick: [data: IUser[]];
@@ -46,11 +40,11 @@ interface Emits {
 
 const emit = defineEmits<Emits>();
 
-const selectConfig = computed<ISelectConfig>(() => ({
+const selectConfig: ISelectConfig = {
   pk: "id",
   /** 与 FaSearchBar 栅格内 ElInput 一致，占满表单项内容区 */
   width: "100%",
-  placeholder: props.placeholder,
+  placeholder: "请选择用户",
   popover: {
     width: 720, // 弹出层宽度，提升可用性（约 720px）
   },
@@ -103,7 +97,7 @@ const selectConfig = computed<ISelectConfig>(() => ({
       slotName: "status",
     },
   ],
-}));
+};
 
 interface IUser {
   id: number;
@@ -141,8 +135,6 @@ watch(
 );
 
 const text = computed(() => {
-  return selectedUser.value
-    ? `${selectedUser.value.username} - ${selectedUser.value.name}`
-    : props.displayText || "";
+  return selectedUser.value ? `${selectedUser.value.username} - ${selectedUser.value.name}` : "";
 });
 </script>

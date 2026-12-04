@@ -6,11 +6,13 @@
 // TypeScript 类型提示都为 string： https://github.com/vitejs/vite/issues/6930
 interface ImportMetaEnv {
   /** 环境标识 */
+  VITE_APP_ENV: string;
 
   /** 项目名称 */
   VITE_APP_TITLE: string;
 
   /** API 请求基础路径 */
+  VITE_API_URL: string;
 
   /** 开发环境代理目标地址 */
   VITE_API_BASE_URL: string;
@@ -24,14 +26,8 @@ interface ImportMetaEnv {
   /** 网络请求超时时间（毫秒） */
   VITE_API_TIMEOUT: number;
 
-  /** WebSocket/SSE 可选端点；留空自动同源 */
-  VITE_APP_WS_ENDPOINT?: string;
-
-  /** 登录页演示账号快捷选择（构建期开关） */
-  VITE_APP_SHOW_DEMO_LOGIN: string;
-
-  /** 顶栏系统设置面板（构建期开关） */
-  VITE_APP_SHOW_SETTINGS_PANEL: string;
+  /** WebSocket 端点 */
+  VITE_APP_WS_ENDPOINT: string;
 
   /** 应用部署基础路径 */
   VITE_BASE_URL: string;
@@ -49,6 +45,7 @@ interface ImportMetaEnv {
   VITE_LOCK_ENCRYPT_KEY: string;
 
   /** 是否删除控制台输出 */
+  VITE_DROP_CONSOLE: string;
 
   /** 应用版本号 */
   VITE_VERSION: string;

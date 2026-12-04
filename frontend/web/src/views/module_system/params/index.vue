@@ -21,7 +21,6 @@
           <ParamTabPane
             v-if="activeTab === 'brand'"
             :title="$t('common.params.brand')"
-            description="品牌 Logo、Favicon 与登录背景图"
             :modified="brandModified"
             @save-group="saveGroup(fieldsMap.brand)"
           >
@@ -47,7 +46,6 @@
           <ParamTabPane
             v-if="activeTab === 'website'"
             :title="$t('common.params.siteInfo')"
-            description="系统名称、登录页文案与版权信息"
             :modified="websiteModified"
             @save-group="saveGroup(fieldsMap.website)"
           >
@@ -72,7 +70,6 @@
           <ParamTabPane
             v-if="activeTab === 'security'"
             :title="$t('common.params.externalLinks')"
-            description="隐私政策与用户协议地址"
             :modified="securityModified"
             @save-group="saveGroup(fieldsMap.security)"
           >
@@ -97,7 +94,6 @@
           <ParamTabPane
             v-if="activeTab === 'access'"
             :title="$t('common.params.security')"
-            description="IP 归属地查询与访问黑名单"
             :modified="accessModified"
             @save-group="saveGroup(fieldsMap.access)"
           >
@@ -129,13 +125,42 @@
               <ParamFieldCard
                 :label="fieldsMap.access[1]!.label"
                 :modified="fieldsMap.access[1]!.modified"
-                multiline
                 @save="saveField(fieldsMap.access[1]!)"
               >
-                <AccessListEditor
-                  v-model="fieldsMap.access[1]!.localValue"
-                  @update:model-value="onFieldChange(fieldsMap.access[1]!)"
-                />
+                <div class="flex flex-wrap gap-2 mb-2">
+                  <ElTag
+                    v-for="(ip, idx) in fieldsMap.access[1]!.ipList"
+                    :key="idx"
+                    type="danger"
+                    closable
+                    :disable-transitions="false"
+                    @close="removeIp(fieldsMap.access[1]!, idx)"
+                  >
+                    {{ ip }}
+                  </ElTag>
+                  <span
+                    v-if="fieldsMap.access[1]!.ipList.length === 0"
+                    class="text-xs text-(--el-text-color-placeholder) leading-8"
+                    >{{ $t("common.params.noIp") }}</span
+                  >
+                </div>
+                <div class="flex gap-2">
+                  <ElInput
+                    v-model="fieldsMap.access[1]!.newIp"
+                    :placeholder="$t('common.params.ipPlaceholder')"
+                    size="small"
+                    class="w-48!"
+                    @keyup.enter="addIp(fieldsMap.access[1]!)"
+                    :aria-label="$t('common.params.ipPlaceholder')"
+                  />
+                  <ElButton
+                    size="small"
+                    type="primary"
+                    :disabled="!fieldsMap.access[1]!.newIp.trim()"
+                    @click="addIp(fieldsMap.access[1]!)"
+                    >{{ $t("common.params.add") }}</ElButton
+                  >
+                </div>
               </ParamFieldCard>
             </template>
           </ParamTabPane>
@@ -144,7 +169,6 @@
           <ParamTabPane
             v-if="activeTab === 'demo'"
             :title="$t('common.params.demoEnv')"
-            description="演示模式与 IP 白名单"
             :modified="demoModified"
             @save-group="saveGroup(fieldsMap.demo)"
           >
@@ -176,13 +200,42 @@
               <ParamFieldCard
                 :label="fieldsMap.demo[1]!.label"
                 :modified="fieldsMap.demo[1]!.modified"
-                multiline
                 @save="saveField(fieldsMap.demo[1]!)"
               >
-                <AccessListEditor
-                  v-model="fieldsMap.demo[1]!.localValue"
-                  @update:model-value="onFieldChange(fieldsMap.demo[1]!)"
-                />
+                <div class="flex flex-wrap gap-2 mb-2">
+                  <ElTag
+                    v-for="(ip, idx) in fieldsMap.demo[1]!.ipList"
+                    :key="idx"
+                    type="success"
+                    closable
+                    :disable-transitions="false"
+                    @close="removeIp(fieldsMap.demo[1]!, idx)"
+                  >
+                    {{ ip }}
+                  </ElTag>
+                  <span
+                    v-if="fieldsMap.demo[1]!.ipList.length === 0"
+                    class="text-xs text-(--el-text-color-placeholder) leading-8"
+                    >{{ $t("common.params.noIp") }}</span
+                  >
+                </div>
+                <div class="flex gap-2">
+                  <ElInput
+                    v-model="fieldsMap.demo[1]!.newIp"
+                    :placeholder="$t('common.params.ipPlaceholder')"
+                    size="small"
+                    class="w-48!"
+                    @keyup.enter="addIp(fieldsMap.demo[1]!)"
+                    :aria-label="$t('common.params.ipPlaceholder')"
+                  />
+                  <ElButton
+                    size="small"
+                    type="primary"
+                    :disabled="!fieldsMap.demo[1]!.newIp.trim()"
+                    @click="addIp(fieldsMap.demo[1]!)"
+                    >{{ $t("common.params.add") }}</ElButton
+                  >
+                </div>
               </ParamFieldCard>
             </template>
           </ParamTabPane>
@@ -202,7 +255,6 @@ import { ElMessage } from "element-plus";
 import ParamsAPI from "@/api/module_system/params";
 import { useConfigStore } from "@stores";
 import ParamTabPane from "./components/ParamTabPane.vue";
-import AccessListEditor from "./components/AccessListEditor.vue";
 import ParamFieldCard from "./components/ParamFieldCard.vue";
 
 // 与菜单 route_name 一致：KeepAlive 的 include/exclude 按组件 name 匹配
@@ -229,6 +281,8 @@ interface ParamField {
   id?: number;
   configName?: string;
   configKey?: string;
+  ipList: string[];
+  newIp: string;
   modified: boolean;
 }
 
@@ -238,6 +292,15 @@ function buildField(key: string, label: string): ParamField {
   const param = configStore.configData[key];
   const raw = param?.config_value ?? "";
   const display = typeof raw === "string" && raw.trim() ? raw.trim() : "";
+  let ipArr: string[] = [];
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) ipArr = parsed;
+    } catch {
+      // 不是 JSON 数组，当纯文本处理
+    }
+  }
   return {
     key,
     label,
@@ -246,6 +309,8 @@ function buildField(key: string, label: string): ParamField {
     id: param?.id,
     configName: param?.config_name,
     configKey: param?.config_key,
+    ipList: ipArr,
+    newIp: "",
     modified: false,
   };
 }
@@ -294,6 +359,31 @@ const websiteModified = computed(() => fieldsMap.website.some((f) => f.modified)
 const securityModified = computed(() => fieldsMap.security.some((f) => f.modified));
 const accessModified = computed(() => fieldsMap.access.some((f) => f.modified));
 const demoModified = computed(() => fieldsMap.demo.some((f) => f.modified));
+
+// ─── IP 操作 ───
+
+function addIp(field: ParamField) {
+  const ip = field.newIp.trim();
+  if (!ip) return;
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) {
+    ElMessage.warning("请输入有效的 IP 地址");
+    return;
+  }
+  if (field.ipList.includes(ip)) {
+    ElMessage.info("该 IP 已存在");
+    return;
+  }
+  field.ipList.push(ip);
+  field.localValue = JSON.stringify(field.ipList);
+  field.modified = true;
+  field.newIp = "";
+}
+
+function removeIp(field: ParamField, index: number) {
+  field.ipList.splice(index, 1);
+  field.localValue = JSON.stringify(field.ipList);
+  field.modified = true;
+}
 
 // ─── 保存 ───
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=虚拟电厂数据融合系统 数仓日更定时
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -20,7 +20,6 @@ const toast = useToast()
 const userStore = useUserStore()
 
 const loading = ref(false)
-const loadError = ref(false)
 const saving = ref(false)
 const userProfile = ref<UserInfo>()
 
@@ -64,23 +63,15 @@ const genderText = computed(() => {
   return gender === '0' ? t('profile.male') : gender === '1' ? t('profile.female') : t('profile.unknown')
 })
 const deptText = computed(() => userProfile.value?.dept_name || '-')
-const roleText = computed(() => {
-  const names = userProfile.value?.role_names?.filter(Boolean)
-  if (names?.length)
-    return names.join('、')
-  const roles = userProfile.value?.roles?.map(role => role.name).filter(Boolean)
-  return roles?.length ? roles.join('、') : '-'
-})
+const roleText = computed(() => userProfile.value?.role_names?.join('、') || '-')
 
 async function loadUserProfile() {
   loading.value = true
-  loadError.value = false
   try {
     userProfile.value = await UserAPI.getCurrentUserInfo()
   }
   catch {
-    // http 层已统一错误提示，页面保留错误态与重试入口
-    loadError.value = true
+    // http 层已统一错误提示
   }
   finally {
     loading.value = false
@@ -180,17 +171,9 @@ onLoad(() => {
   <view class="page-wraper py-3">
     <SkeletonPage v-if="loading && !userProfile" :rows="6" />
 
-    <view v-else-if="loadError && !userProfile" class="mx-4 flex flex-col items-center gap-3 py-12">
-      <wd-icon name="no-result" size="40px" color="var(--wot-text-auxiliary)" />
-      <wd-text class="wot-text-text-secondary text-3.5" :text="t('profile.loadFailed')" />
-      <wd-button size="small" plain @click="loadUserProfile">
-        {{ t('common.retry') }}
-      </wd-button>
-    </view>
-
     <template v-else>
       <!-- 头像 + 昵称（点击头像即上传更换） -->
-      <view class="mx-4 mb-6 flex flex-col items-center gap-2 py-4">
+      <view class="mx-4 mb-4 flex flex-col items-center gap-2 py-4">
         <wd-upload
           v-model:file-list="avatarFileList"
           :upload-method="uploadAvatar"
@@ -221,28 +204,20 @@ onLoad(() => {
       </view>
 
       <!-- 资料列表 -->
-      <view class="mx-4 mb-6">
-        <wd-cell-group border custom-class="rounded-4! overflow-hidden">
+      <view class="mx-4 mb-4">
+        <wd-cell-group border custom-class="rounded-3! overflow-hidden">
           <wd-cell :title="t('profile.nickname')" is-link @click="openEdit('name')">
-            <view class="profile-value">
-              <wd-text class="wot-text-text-secondary block truncate" :text="userProfile?.name || t('profile.notSet')" />
-            </view>
+            <wd-text class="wot-text-text-secondary" :text="userProfile?.name || t('profile.notSet')" />
           </wd-cell>
           <wd-cell :title="t('profile.gender')" is-link @click="openEdit('gender')">
-            <view class="profile-value">
-              <wd-text class="wot-text-text-secondary block truncate" :text="genderText" />
-            </view>
+            <wd-text class="wot-text-text-secondary" :text="genderText" />
           </wd-cell>
           <wd-cell :title="t('profile.username')" :value="userProfile?.username || '-'" />
           <wd-cell :title="t('profile.mobile')">
-            <view class="profile-value">
-              <wd-text class="wot-text-text-secondary block truncate" :text="userProfile?.mobile || t('profile.notBound')" />
-            </view>
+            <wd-text class="wot-text-text-secondary" :text="userProfile?.mobile || t('profile.notBound')" />
           </wd-cell>
           <wd-cell :title="t('profile.email')">
-            <view class="profile-value">
-              <wd-text class="wot-text-text-secondary block truncate" :text="userProfile?.email || t('profile.notBound')" />
-            </view>
+            <wd-text class="wot-text-text-secondary" :text="userProfile?.email || t('profile.notBound')" />
           </wd-cell>
           <wd-cell :title="t('profile.dept')" :value="deptText" />
           <wd-cell :title="t('profile.roles')" :value="roleText" />
@@ -275,32 +250,13 @@ onLoad(() => {
             </wd-radio>
           </wd-radio-group>
           <view class="mt-4">
-            <wd-button type="primary" block :loading="saving" @click="handleEditSubmit">
+            <wd-button type="primary" round block :loading="saving" @click="handleEditSubmit">
               {{ t('common.save') }}
             </wd-button>
           </view>
         </view>
+        <wd-gap :height="20" />
       </wd-popup>
     </template>
   </view>
 </template>
-
-<style lang="scss" scoped>
-/* 资料值过长时省略（如邮箱），避免换行把行高撑开 */
-.profile-value {
-  max-width: 62%;
-  margin-left: auto;
-  overflow: hidden;
-  text-align: right;
-}
-
-/* 邮箱等长值单行省略，避免把单元格撑成两行破坏行高节奏 */
-.profile-value :deep(.wd-text) {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  font-size: 26rpx;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-</style>

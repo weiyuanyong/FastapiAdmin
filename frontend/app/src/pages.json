@@ -51,9 +51,7 @@
       "type": "page",
       "name": "login",
       "style": {
-        "navigationBarTitleText": "登录",
-        "navigationBarTextStyle": "white",
-        "navigationStyle": "custom"
+        "navigationBarTitleText": "登录"
       }
     },
     {

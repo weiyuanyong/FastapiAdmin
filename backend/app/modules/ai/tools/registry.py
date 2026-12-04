@@ -1,7 +1,7 @@
 """AI 只读工具注册表（FastHub ``ai_tools`` 的只读子集）。
 
 设计要点：
-- **只读**：服务器状态、定时任务、Redis 键名；不提供写入/删除/执行命令类工具
+- **只读**：服务器状态、存储源清单、存储文件列表、定时任务、Redis 键名；不提供写入/删除/执行命令类工具
   （FastHub 的 ``run_host_command`` / 本机终端在多租户 Web 下等于 RCE，明确不移植）；
 - **工具签名只允许模型可填的参数**：``auth`` / ``redis`` 通过闭包捕获，绝不放进函数签名，
   否则会被当成「需要模型提供的参数」而诱发无效调用；
@@ -22,6 +22,9 @@ from app.core.logger import logger
 from app.modules.monitor.cache.browser import RedisBrowserService
 from app.modules.monitor.server.service import ServerService
 from app.modules.task.cronjob.job.model import JobModel
+from app.modules.task.storage.browse.service import StorageFileService
+from app.modules.task.storage.core.base import StoragePage
+from app.modules.task.storage.node.service import StorageNodeService
 
 # 单次返回的条目上限（防止把大结果塞进上下文）
 _MAX_ENTRIES = 200
@@ -43,18 +46,8 @@ def _error(action: str, exc: BaseException) -> dict[str, Any]:
     return {"error": f"{action}失败: {type(exc).__name__}: {exc}"[:300]}
 
 
-def _has_permission(auth: AuthSchema | None, permission: str) -> bool:
-    """工具必须与对应接口使用同一权限，不能只靠聊天权限绕过。"""
-    if auth is None:
-        return False
-    user = getattr(auth, "user", None)
-    if getattr(user, "is_superuser", False):
-        return True
-    return permission in (auth.permissions or [])
-
-
 def build_readonly_tools(auth: AuthSchema, redis: Any | None = None) -> list[ReadonlyToolSpec]:
-    """构造当前用户可用的只读工具列表；按接口权限逐项授权。"""
+    """构造当前用户可用的只读工具列表（auth/redis 以闭包捕获）。"""
 
     async def server_status() -> dict[str, Any]:
         """查询服务器资源状态：CPU、内存、磁盘使用率。"""
@@ -67,6 +60,61 @@ def build_readonly_tools(auth: AuthSchema, redis: Any | None = None) -> list[Rea
             }
         except Exception as exc:
             return _error("查询服务器状态", exc)
+
+    async def storage_sources() -> list[dict[str, Any]]:
+        """列出已配置的存储源（名称、协议、状态；不含地址与凭据）。"""
+        try:
+            async with async_db_session() as db:
+                nodes = await StorageNodeService(auth, db).get_list()
+                return [
+                    {
+                        "id": node.id,
+                        "name": node.name,
+                        "protocol": node.protocol,
+                        "status": node.status,
+                        "is_default": node.is_default,
+                    }
+                    for node in nodes
+                ]
+        except Exception as exc:
+            return [_error("列出存储源", exc)]
+
+    async def storage_files(source_name: str, path: str = "", bucket: str = "") -> dict[str, Any]:
+        """列出某个存储源指定目录下的文件与子目录（source_name 必填）。"""
+        try:
+            async with async_db_session() as db:
+                nodes = await StorageNodeService(auth, db).get_list()
+                node = next((item for item in nodes if item.name == source_name), None)
+                if node is None:
+                    names = [item.name for item in nodes][:20]
+                    return {"error": f"存储源不存在: {source_name}", "available": names}
+                result = await StorageFileService(auth, db).list_files(
+                    source_id=node.id,
+                    prefix=path or "",
+                    bucket=bucket or None,
+                    page_size=_MAX_ENTRIES,
+                )
+            if isinstance(result, StoragePage):
+                return {
+                    "source": source_name,
+                    "path": path,
+                    "entries": [
+                        {"name": entry.name, "is_dir": entry.is_dir, "size": entry.size}
+                        for entry in result.items[:_MAX_ENTRIES]
+                    ],
+                    "has_next": result.has_next,
+                }
+            return {
+                "source": source_name,
+                "path": path,
+                "entries": [
+                    {"name": entry.name, "is_dir": entry.is_dir, "size": entry.size}
+                    for entry in result[:_MAX_ENTRIES]
+                ],
+                "has_next": False,
+            }
+        except Exception as exc:
+            return _error("列出存储文件", exc)
 
     async def cron_jobs(limit: int = 20) -> list[dict[str, Any]]:
         """列出定时任务（名称、触发方式、下次执行时间、状态）。"""
@@ -104,13 +152,13 @@ def build_readonly_tools(auth: AuthSchema, redis: Any | None = None) -> list[Rea
         except Exception as exc:
             return _error("浏览 Redis 键", exc)
 
-    tools: list[ReadonlyToolSpec] = []
-    if _has_permission(auth, "module_monitor:server:query"):
-        tools.append(ReadonlyToolSpec("server_status", "查询服务器 CPU/内存/磁盘使用率", server_status))
-    if _has_permission(auth, "module_task:cronjob:job:query"):
-        tools.append(ReadonlyToolSpec("cron_jobs", "列出最近的定时任务及其状态", cron_jobs))
-    if _has_permission(auth, "module_monitor:cache:query"):
-        tools.append(ReadonlyToolSpec("redis_keys", "按模式浏览 Redis 键名（只读，不读取值）", redis_keys))
+    tools = [
+        ReadonlyToolSpec("server_status", "查询服务器 CPU/内存/磁盘使用率", server_status),
+        ReadonlyToolSpec("storage_sources", "列出已配置的存储源（名称/协议/状态，不含凭据）", storage_sources),
+        ReadonlyToolSpec("storage_files", "列出某个存储源指定目录下的文件与子目录", storage_files),
+        ReadonlyToolSpec("cron_jobs", "列出最近的定时任务及其状态", cron_jobs),
+        ReadonlyToolSpec("redis_keys", "按模式浏览 Redis 键名（只读，不读取值）", redis_keys),
+    ]
     _assert_no_injected_params(tools)
     return tools
 

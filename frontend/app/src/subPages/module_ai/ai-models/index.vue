@@ -3,7 +3,6 @@ import type { AIModelConfig, AIModelForm } from '@/api/module_ai/chat'
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { formatMessage } from '@/locales/format'
 import { ChatAPI } from '@/api/module_ai/chat'
 import { useI18nNavTitle } from '@/composables/useI18nNavTitle'
 
@@ -15,9 +14,7 @@ useI18nNavTitle('aiModels.title')
 
 const { t } = useI18n()
 const toast = useToast()
-const dialog = useGlobalDialog()
 const loading = ref(false)
-const loadError = ref(false)
 const models = ref<AIModelConfig[]>([])
 /** 当前激活的模型配置 id（后端通过 active_id 集中管理激活态） */
 const activeId = ref<number | null>(null)
@@ -46,17 +43,13 @@ const temperature = computed<number>({
 
 async function loadModels() {
   loading.value = true
-  loadError.value = false
   try {
     const res = await ChatAPI.getModels()
     // 接口返回 { items, active_id }，取 items 并过滤 null/undefined 元素
     models.value = (res.items || []).filter((m): m is AIModelConfig => m != null)
     activeId.value = res.active_id ?? null
   }
-  catch {
-    loadError.value = true
-    toast.error(t('aiModels.loadFailed'))
-  }
+  catch { toast.error(t('aiModels.loadFailed')) }
   finally {
     loading.value = false
     uni.stopPullDownRefresh()
@@ -109,12 +102,12 @@ async function submitForm() {
   }
 }
 
-function handleDelete(configId: number) {
-  dialog.confirm({
+async function handleDelete(configId: number) {
+  uni.showModal({
     title: t('common.title'),
-    msg: t('aiModels.deleteConfirm'),
-    success: async ({ action }) => {
-      if (action !== 'confirm')
+    content: t('aiModels.deleteConfirm'),
+    success: async (res) => {
+      if (!res.confirm)
         return
       try {
         await ChatAPI.deleteModel(configId)
@@ -126,12 +119,12 @@ function handleDelete(configId: number) {
   })
 }
 
-function handleActivate(configId: number) {
-  dialog.confirm({
+async function handleActivate(configId: number) {
+  uni.showModal({
     title: t('common.title'),
-    msg: t('aiModels.activateConfirm'),
-    success: async ({ action }) => {
-      if (action !== 'confirm')
+    content: t('aiModels.activateConfirm'),
+    success: async (res) => {
+      if (!res.confirm)
         return
       try {
         await ChatAPI.activateModel(configId)
@@ -152,71 +145,55 @@ onLoad(() => {
 </script>
 
 <template>
-  <view class="page-wraper py-3">
+  <view class="page-wraper">
     <!-- List -->
     <SkeletonPage v-if="loading && models.length === 0" :rows="3" />
-    <view v-else-if="loadError && models.length === 0" class="mx-4 flex flex-col items-center gap-3 py-12">
-      <wd-icon name="no-result" size="48px" color="var(--wot-text-auxiliary)" />
-      <wd-text class="wot-text-text-secondary text-3" :text="t('aiModels.loadFailed')" />
-      <wd-button size="small" type="primary" @click="loadModels">
-        {{ t('common.retry') }}
-      </wd-button>
-    </view>
     <template v-else>
       <view class="mx-4">
         <wd-empty v-if="!loading && models.length === 0" :tip="t('aiModels.empty')" />
-        <view v-else class="model-list wot-bg-filled-oppo overflow-hidden rounded-4">
-          <view class="model-list__head flex items-center justify-between">
-            <text class="model-list__title">{{ t('aiModels.groupTitle') }}</text>
-            <text class="model-list__count">{{ formatMessage(t, 'aiModels.count', { count: models.length }) }}</text>
-          </view>
-          <view v-for="model in models" :key="model.config_id" class="model-row">
-            <view class="flex items-start justify-between gap-3">
-              <view class="min-w-0 flex-1">
-                <view class="flex min-w-0 items-center gap-2">
-                  <text class="model-name truncate">{{ model.name || t('aiModels.unnamed') }}</text>
-                  <wd-tag v-if="model.config_id === activeId" size="small" type="success" round>
-                    {{ t('aiModels.inUse') }}
-                  </wd-tag>
-                  <view
-                    v-else
-                    class="tap-target shrink-0"
-                    aria-role="button"
-                    :aria-label="t('aiModels.activate')"
-                    @click.stop="handleActivate(model.config_id)"
-                  >
-                    <wd-text class="text-3" :text="t('aiModels.activate')" type="primary" />
-                  </view>
-                </view>
-                <view class="model-meta">
-                  {{ model.model_id }} · {{ t('aiModels.temperature') }} {{ model.temperature ?? '—' }}
-                </view>
-                <view class="model-meta">
-                  {{ model.base_url }}
-                </view>
+        <wd-cell-group v-else border custom-class="rounded-3! overflow-hidden">
+          <wd-cell :title="t('aiModels.groupTitle')" :value="t('aiModels.count', { count: models.length })" border />
+          <wd-cell v-for="model in models" :key="model.config_id" center>
+            <template #title>
+              <wd-text class="wot-text-text-main truncate text-3.5 font-medium" :text="model.name || t('aiModels.unnamed')" />
+            </template>
+            <template #label>
+              <view class="flex flex-col">
+                <wd-text class="wot-text-text-auxiliary truncate text-2.5" :text="`${model.model_id} · ${t('aiModels.temperature')} ${model.temperature ?? '—'}`" />
+                <wd-text class="wot-text-text-auxiliary truncate text-2.5" :text="model.base_url" />
               </view>
-              <view class="flex shrink-0 items-center">
-                <view class="icon-action" aria-role="button" :aria-label="t('common.edit')" @click.stop="openEdit(model)">
-                  <wd-icon name="edit" size="18px" color="var(--wot-text-auxiliary)" />
-                </view>
-                <view class="icon-action" aria-role="button" :aria-label="t('common.delete')" @click.stop="handleDelete(model.config_id)">
-                  <wd-icon name="delete" size="18px" color="var(--wot-danger-main)" />
-                </view>
+            </template>
+            <template #default>
+              <view class="flex items-center gap-2">
+                <wd-tag v-if="model.config_id === activeId" size="small" type="success" round>
+                  {{ t('aiModels.inUse') }}
+                </wd-tag>
+                <wd-button
+                  v-else
+                  size="mini"
+                  type="primary"
+                  variant="plain"
+                  @click.stop="handleActivate(model.config_id)"
+                >
+                  {{ t('aiModels.activate') }}
+                </wd-button>
+                <wd-icon name="edit" size="18px" color="var(--wot-text-auxiliary)" @click.stop="openEdit(model)" />
+                <wd-icon name="delete" size="18px" color="var(--wot-danger-main)" @click.stop="handleDelete(model.config_id)" />
               </view>
-            </view>
-          </view>
-        </view>
+            </template>
+          </wd-cell>
+        </wd-cell-group>
       </view>
     </template>
 
     <!-- 新增悬浮按钮（bottom gap 上移避让 Home 条） -->
-    <wd-fab v-if="!showForm" position="right-bottom" :expandable="false" :gap="{ bottom: 40 }" @click="openCreate" />
+    <wd-fab position="right-bottom" :expandable="false" :gap="{ bottom: 40 }" @click="openCreate" />
 
     <!-- Form Popup -->
     <wd-popup v-model="showForm" position="bottom" round custom-style="max-height: 80vh; overflow-y: auto;" @close="showForm = false">
-      <view class="px-4 pb-4 pt-2">
+      <view class="p-xl">
         <wd-navbar :title="formTitle" left-arrow @click-left="showForm = false" />
-        <wd-form :model="form" class="mt-4">
+        <wd-form :model="form" class="mt-lg">
           <wd-collapse v-model="activeCollapse" :border="false">
             <wd-collapse-item :title="t('aiModels.basic')" name="basic" :border="false">
               <wd-form-item :label="t('aiModels.name')" border>
@@ -242,7 +219,7 @@ onLoad(() => {
             </wd-collapse-item>
           </wd-collapse>
         </wd-form>
-        <view class="mt-4 flex gap-3">
+        <view class="mt-xl flex gap-3">
           <wd-button variant="plain" block @click="showForm = false">
             {{ t('common.cancel') }}
           </wd-button>
@@ -254,51 +231,3 @@ onLoad(() => {
     </wd-popup>
   </view>
 </template>
-
-<style lang="scss" scoped>
-/* 模型行：文字列与操作列分离，长文本单行省略，不再被操作按钮挤到断词 */
-.model-list {
-  border: 1px solid var(--wot-border-main);
-}
-
-.model-list__head {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--wot-border-main);
-}
-
-.model-list__title {
-  color: var(--fa-text-1);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.model-list__count {
-  color: var(--fa-text-3);
-  font-size: 12.5px;
-}
-
-.model-row {
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--wot-border-main);
-}
-
-.model-row:last-child {
-  border-bottom: none;
-}
-
-.model-name {
-  min-width: 0;
-  color: var(--fa-text-1);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.model-meta {
-  margin-top: 2px;
-  overflow: hidden;
-  color: var(--fa-text-3);
-  font-size: 12.5px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-</style>

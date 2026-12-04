@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>负荷外特性 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<script src="assets/vpp-api.js"></script>
+<style>
+.note{font-size:11.5px;color:var(--ink-3);padding:8px 16px 12px;line-height:1.7}.note b{color:var(--cyan);font-family:var(--mono)}
+.fld{display:flex;align-items:center;gap:7px;background:rgba(9,16,30,.6);border:1px solid var(--bd);border-radius:9px;padding:6px 11px;font-size:12.5px;color:var(--ink-2)}
+.fld select{background:transparent;border:0;color:var(--ink);font-size:12.5px;outline:none;font-family:inherit}
+.fld select option{background:#0A1424}
+/* 下拉胶囊:与地市/区县两页同一套 —— 系统箭头紧贴文字、无悬停/聚焦态、可点区域只有文字那 17px 高;
+   浅色模式下 theme-light.css 的 body.light .fld select{background:#fff!important} 还会在灰底胶囊里抠出一块白。
+   闭合态在这里接管(箭头自绘、深浅两套),展开的面板交给 vpp-select.js。 */
+.fld.fldsel{padding:0 11px;cursor:pointer;transition:border-color .15s ease,background-color .15s ease}
+.fld.fldsel:hover{border-color:var(--cyan);background:rgba(56,189,248,.08)}
+.fld.fldsel:focus-within{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(56,189,248,.15)}
+.fld.fldsel select.fsel{-webkit-appearance:none;appearance:none;cursor:pointer;font-weight:500;
+  padding:7px 19px 7px 0;background-color:transparent;background-repeat:no-repeat;
+  background-position:right 1px center;background-size:10px 6px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2393A6C4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+body.light .fld.fldsel select.fsel,
+body.light .fld.fldsel select.fsel:focus{background-color:transparent!important;background-repeat:no-repeat!important;
+  background-position:right 1px center!important;background-size:10px 6px!important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23475569' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")!important}
+.proj3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.proj{padding:18px 20px;display:flex;flex-direction:column;gap:8px;border-top:2px solid var(--pc,#F6B83C)}
+.proj .pt{font-size:13px;color:var(--ink-2);display:flex;align-items:center;gap:8px}
+.proj .pv{font-size:30px;font-weight:600;color:#fff;font-family:var(--mono)}
+.proj .pv small{font-size:13px;color:var(--ink-3)}
+.proj .ps{font-size:11.5px;color:var(--ink-3);line-height:1.75}
+.proj .ps b{color:var(--ink-2);font-family:var(--mono);font-weight:700}
+.proj .pt b{font-weight:600;font-family:var(--mono)}
+.proj .pt .pd{color:var(--ink-3);font-size:11.5px;margin-left:-2px}
+.tcell{display:inline-block;width:18px;height:18px;border-radius:5px;vertical-align:middle;margin-right:8px}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>负荷外特性</h1><span class="desc">温度-负荷敏感性 · 迎峰度夏推演 · 行业温敏排名</span>
+      <span class="sp"></span>
+      <span class="seg" id="segScope"><b class="on">全省</b><b>分行业</b></span>
+      <span class="fld fldsel" id="indWrap" style="margin-left:8px;display:none">行业 <select class="fsel" id="indSel"><option>黑色金属</option><option>化工</option><option>纺织</option><option>商业综合体</option><option>数据中心</option><option>居民</option></select></span>
+      <span class="btn sm" onclick="exportCsv()" style="margin-left:8px">⤓ 导出</span>
+    </div>
+
+    <!-- KPI×4 -->
+    <div class="grid cols-4" style="margin-bottom:18px" id="kpiRow"></div>
+
+    <!-- 温度-负荷特性曲线 -->
+    <div class="glass panel" style="margin-bottom:18px">
+      <div class="ph"><span class="bar"></span><span class="t">温度-负荷特性曲线</span><span class="en">Temp-Load</span><span class="sp"></span>
+        <span class="seg" id="segBucket"><b class="on">1℃</b><b>2℃</b><b>3℃</b></span>
+      </div>
+      <div class="pb"><div class="chart" id="cScatter" style="height:340px"></div></div>
+      <div class="note" id="scatterNote">制冷段(红,≥<b>24.6℃</b>)斜率 <b>+18.4</b> 万kW/℃,供暖段(蓝,≤<b>14.2℃</b>)斜率 <b>-11.2</b> 万kW/℃,平衡点温度 <b>21.3℃</b>。高温区负荷对温度高度敏感,迎峰度夏需重点防控。</div>
+    </div>
+
+    <!-- 迎峰度夏推演 -->
+    <div class="ph" style="padding-left:2px"><span class="bar"></span><span class="t">迎峰度夏负荷推演</span><span class="en">Summer Projection</span><span class="sp"></span><span class="tag">基于温敏外推</span></div>
+    <div class="note" id="projBase" style="padding:0 2px 10px"></div>
+    <div class="proj3" id="projGrid" style="margin-bottom:18px"></div>
+
+    <!-- 行业温敏排名 + 温度桶热力表 -->
+    <div class="grid cols-2">
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">分行业温度敏感度 Top15</span><span class="en">Sensitivity</span><span class="sp"></span><span class="tag">高温较温和抬升%</span></div>
+        <div class="pb"><div class="chart" id="cSens" style="height:420px"></div></div>
+      </div>
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">温度桶热力明细</span><span class="en">Temp Buckets</span><span class="sp"></span><span class="tag">平衡点高亮</span></div>
+        <div class="pb" style="overflow:auto;max-height:420px"><table class="vtable" id="tblBucket"></table></div>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="proto-badge">真实数据接入</div>
+
+<script>window.VPP_PAGE={page:'fc-char',crumb:['负荷预测','负荷外特性']};</script>
+<script src="vpp-shell.js"></script>
+<script src="vpp-select.js"></script>
+<script>
+var AX='rgba(140,170,225,.10)', AT='#7E90B0', YL='#AEBED6';
+function grad(a,b,v){return new echarts.graphic.LinearGradient(0,0,v?0:1,v?1:0,[{offset:0,color:a},{offset:1,color:b}]);}
+function tip(o){o.backgroundColor='rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px;backdrop-filter:blur(4px)';return o;}
+function bindSeg(id,cb){var s=document.getElementById(id);if(!s)return;s.querySelectorAll('b').forEach(function(b,i){b.onclick=function(){s.querySelectorAll('b').forEach(function(x){x.classList.remove('on');});b.classList.add('on');cb(i,b.textContent);};});}
+function dl(name,rows){var c=rows.map(function(r){return r.map(function(x){var s=String(x==null?'':x);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\n');var b=new Blob(['﻿'+c],{type:'text/csv;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},800);}
+
+/* ===== 全省/分行业 数据模型 ===== */
+var CHARMODEL={
+ '黑色金属':{base:486,cool:5.6,heat:3.8,ac:9.8},'化工':{base:412,cool:7.2,heat:4.0,ac:12.4},
+ '纺织':{base:358,cool:8.1,heat:4.4,ac:14.6},'商业综合体':{base:120,cool:9.4,heat:3.2,ac:34.2},
+ '数据中心':{base:198,cool:3.1,heat:1.6,ac:8.5},'居民':{base:240,cool:11.6,heat:6.8,ac:41.5}
+};
+var charScope='全省',charBucket=1,apiData=null,INDUSTRIES_READY=false;
+/* 「高温」的口径:气温 ≥ HOT_T℃ 的时段(高温峰值负荷 hotPeakWan 就是该时段的峰值)。
+   后端若哪天下发阈值字段则跟随,否则用 28℃——KPI 副标题与推演卡共用同一个值,避免两处口径打架。 */
+var HOT_T_DEF=28;
+function hotT(){var s=(apiData&&apiData.summary)||{},ks=['hotThresholdTemp','hotTemp','hotStartTemp'];
+  for(var i=0;i<ks.length;i++){if(s[ks[i]]!=null&&!isNaN(+s[ks[i]]))return +s[ks[i]];}
+  return HOT_T_DEF;}
+function curModel(){
+  if(apiData){
+    var s=apiData.summary||{};
+    return {name:(charScope==='全省'?'全省':(apiData.dim||document.getElementById('indSel').value)),
+      base:(s.basePeakWan!=null?s.basePeakWan:2900),
+      cool:(s.coolingSensWan!=null?s.coolingSensWan:18.4),
+      heat:(s.heatingSensWan!=null?Math.abs(s.heatingSensWan):11.2),
+      bal:(s.balancePointTemp!=null?s.balancePointTemp:21.3),
+      peak:(s.hotPeakWan!=null?Math.round(s.hotPeakWan):3612),
+      ac:(s.acSharePct!=null?s.acSharePct:21.4)};
+  }
+  if(charScope==='全省')return {name:'全省',base:2900,cool:18.4,heat:11.2,bal:21.3,peak:3612,ac:21.4};
+  var nm=document.getElementById('indSel').value,m=CHARMODEL[nm]||{base:300,cool:4,heat:2.4,ac:12};
+  return {name:nm,base:m.base,cool:m.cool,heat:m.heat,bal:21.3,peak:Math.round(m.base+(34-21.3)*m.cool),ac:m.ac};
+}
+/* KPI×4 */
+function kc(k){return '<div class="glass kpi" style="--c1:'+(k.c1||'#38BDF8')+';--c2:'+(k.c2||'#2DD4BF')+'"><div class="lab"><span class="ic">'+k.ic+'</span>'+k.lab+'</div><div class="val">'+k.v+'<span class="u">'+k.u+'</span></div><div class="sub">'+k.sub+'</div></div>';}
+function renderKpi(){var m=curModel();var KPI=[
+ {lab:'平衡点温度',ic:'⊙',v:''+m.bal,u:'℃',sub:'制冷/供暖负荷拐点',c1:'#2DD4BF',c2:'#34D399'},
+ {lab:'制冷敏感度',ic:'☀',v:''+m.cool,u:'万kW/℃',sub:'<span class="chip up">≥平衡点斜率</span>',c1:'#F6B83C',c2:'#F59E0B'},
+ {lab:'高温峰值负荷',ic:'▲',v:m.peak.toLocaleString(),u:'万千瓦',sub:'气温 ≥'+hotT()+'℃ 时段',c1:'#F4789B',c2:'#9B8CFA'},
+ {lab:'空调负荷占比估',ic:'❄',v:''+m.ac,u:'%',sub:'高温日峰段估算',c1:'#38BDF8',c2:'#2DD4BF'}
+];document.getElementById('kpiRow').innerHTML=KPI.map(kc).join('');}
+renderKpi();
+
+/* 温度-负荷散点 */
+var cScatter=echarts.init(document.getElementById('cScatter'));
+function drawScatter(){
+  var m=curModel(),step=charBucket,cold=[],heat=[],noise=m.base*0.02+8;
+  for(var temp=2;temp<=40;temp+=step){
+    for(var s=0;s<2;s++){
+      var base;
+      if(temp>=m.bal){base=m.base+(temp-m.bal)*m.cool+Math.random()*noise*2-noise;heat.push([+temp.toFixed(1),+base.toFixed(0)]);}
+      else{base=m.base+(m.bal-temp)*m.heat+Math.random()*noise*2-noise;cold.push([+temp.toFixed(1),+base.toFixed(0)]);}
+    }
+  }
+  var line=[];for(var temp=2;temp<=40;temp+=1){var v=temp>=m.bal?m.base+(temp-m.bal)*m.cool:m.base+(m.bal-temp)*m.heat;line.push([temp,+v.toFixed(0)]);}
+  var balCoord=[m.bal,m.base];
+  if(apiData&&apiData.points&&apiData.points.length){
+    var turn=(apiData.sensitivity&&apiData.sensitivity.turning_temp!=null)?apiData.sensitivity.turning_temp:m.bal;
+    cold=[];heat=[];line=[];var meanAtTurn=null;
+    apiData.points.forEach(function(p){
+      var pk=Math.round(p.peakWan);
+      if(p.temp>=turn)heat.push([p.temp,pk]);
+      if(p.temp<=turn)cold.push([p.temp,pk]);
+      line.push([p.temp,Math.round(p.meanWan)]);
+      if(p.temp===turn)meanAtTurn=Math.round(p.meanWan);
+    });
+    balCoord=[turn,(meanAtTurn!=null?meanAtTurn:m.base)];
+  }
+  cScatter.setOption({
+    tooltip:tip({trigger:'item',formatter:function(p){return p.value[0]+'℃ · '+p.value[1]+' 万kW';}}),
+    legend:{top:0,right:6,itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:['制冷段','供暖段','均值平滑']},
+    grid:{left:6,right:16,top:30,bottom:6,containLabel:true},
+    xAxis:{type:'value',name:'温度 ℃',nameTextStyle:{color:AT,fontSize:10},min:0,max:42,splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10},axisLine:{lineStyle:{color:AX}}},
+    yAxis:{type:'value',name:'负荷 万kW',nameTextStyle:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10}},
+    series:[
+      {name:'供暖段',type:'scatter',data:cold,symbolSize:7,itemStyle:{color:'rgba(56,189,248,.6)'}},
+      {name:'制冷段',type:'scatter',data:heat,symbolSize:7,itemStyle:{color:'rgba(244,120,155,.7)'}},
+      {name:'均值平滑',type:'line',data:line,smooth:true,symbol:'none',lineStyle:{width:2.4,color:'#F6B83C',shadowBlur:8,shadowColor:'rgba(246,184,60,.4)'},
+        markPoint:{symbol:'pin',symbolSize:46,data:[{coord:balCoord,value:'平衡点',itemStyle:{color:'#34D399'},label:{color:'#04101c',fontSize:10,fontWeight:600}}]}}
+    ]
+  },true);
+  document.getElementById('scatterNote').innerHTML='['+m.name+'] 制冷段(红,≥<b>'+m.bal+'℃</b>)斜率 <b>+'+m.cool+'</b> 万kW/℃,供暖段(蓝)斜率 <b>-'+m.heat+'</b> 万kW/℃,平衡点温度 <b>'+m.bal+'℃</b>,分桶粒度 <b>'+charBucket+'℃</b>。高温区负荷对温度高度敏感,迎峰度夏需重点防控。';
+}
+drawScatter();
+/* 切分桶粒度:原来先 apiData=null 再用内置模型重画一遍散点和分桶表,reload() 回来又画一遍 ——
+   一次切换数字/图动两回。真值留着,等 reload() 的响应到位一次性替换,与地市、区县两页同一节奏。 */
+bindSeg('segBucket',function(i,txt){charBucket=+txt.replace('℃','');reload();});
+
+/* 迎峰度夏推演:统一由 curModel() 算(无后端时 curModel 自带兜底值),
+   卡片写明"在什么基础上加"——基准=高温峰值负荷,增量=温敏斜率×温升 */
+function renderProj(){
+  var m=curModel(),cool=m.cool,peak=m.peak,t0=hotT(),defs=[{pc:'#F6B83C',n:1},{pc:'#F59E0B',n:2},{pc:'#F4789B',n:3}];
+  document.getElementById('projGrid').innerHTML=defs.map(function(d){
+    var add=cool*d.n,pk=Math.round(peak+add);
+    return '<div class="glass proj" style="--pc:'+d.pc+'">'
+      +'<div class="pt">☀ 高温 <b>'+t0+'℃</b> → <b style="color:'+d.pc+'">'+(t0+d.n)+'℃</b><span class="pd">(+'+d.n+'℃)</span></div>'
+      +'<div class="pv" style="color:'+d.pc+'">+'+add.toFixed(1)+' <small>万kW</small></div>'
+      +'<div class="ps">峰值 <b>'+peak.toLocaleString()+'</b>('+t0+'℃基准) → <b>'+pk.toLocaleString()+'</b> 万千瓦<br>'
+      +'算式 '+cool+' 万kW/℃ × '+d.n+'℃ · 较基准 +'+(peak>0?(add/peak*100).toFixed(1):'0.0')+'%</div>'
+      +'</div>';}).join('');
+  var pb=document.getElementById('projBase');
+  if(pb)pb.innerHTML='口径:「高温」指气温 <b>≥'+t0+'℃</b> 的时段,该时段 '+m.name+' 峰值 <b>'+peak.toLocaleString()+'</b> 万千瓦即下方推演的基准;'
+    +'温度敏感度(制冷段斜率)<b>+'+cool+'</b> 万千瓦/℃。三张卡分别是高温从 '+t0+'℃ 再升至 '+(t0+1)+'/'+(t0+2)+'/'+(t0+3)+'℃ 时的负荷增量与推演峰值。';
+}
+renderProj();
+
+/* 行业温敏排名 Top15 */
+var SENS=[['黑色金属',4.2],['化工',5.8],['纺织',6.4],['非金属矿物',5.1],['电气机械',7.2],['通用设备',6.0],['数据中心',9.6],['造纸印刷',4.8],['橡胶塑料',6.7],['汽车制造',5.4],['食品加工',8.1],['医药',7.6],['商业综合体',14.2],['居民生活',16.8],['酒店餐饮',12.5]];
+SENS.sort(function(a,b){return a[1]-b[1];});
+var cSensChart=echarts.init(document.getElementById('cSens'));
+function renderSens(){
+  var data;
+  if(apiData&&apiData.byIndustry&&apiData.byIndustry.length){
+    data=apiData.byIndustry.slice().sort(function(a,b){return b.upliftPct-a.upliftPct;}).slice(0,15).map(function(it){return [it.industry,it.upliftPct];}).sort(function(a,b){return a[1]-b[1];});
+  } else { data=SENS; }
+  cSensChart.setOption({
+    tooltip:tip({trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){return v+' % 抬升';}}),
+    grid:{left:6,right:54,top:8,bottom:6,containLabel:true},
+    xAxis:{type:'value',name:'高温较温和负荷抬升 %',nameTextStyle:{color:AT,fontSize:10},nameLocation:'middle',nameGap:26,splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10},axisLine:{show:false},axisTick:{show:false}},
+    yAxis:{type:'category',data:data.map(function(d){return d[0];}),axisLabel:{color:YL,fontSize:11},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    series:[{type:'bar',barWidth:'58%',data:data.map(function(d,i){return {value:d[1],itemStyle:{borderRadius:[0,5,5,0],color:grad(i>=data.length-3?'rgba(244,120,155,.25)':'rgba(56,189,248,.15)',i>=data.length-3?'#F4789B':'#38BDF8')}};}),label:{show:true,position:'right',formatter:'{c}%',color:'#CFE0EE',fontSize:11,fontFamily:'Space Grotesk'}}]
+  },true);
+}
+renderSens();
+
+/* 温度桶热力表 */
+/* 每行开头那块 18px 色卡:按边际敏感度分六档,冷端蓝 → 中性绿 → 热端粉,是条发散色带。
+   原来只有一套(为深底调的)色值:#1E3A8A 这类深海军蓝、#2563EB、#F4789B,其中
+   #1E3A8A / #2563EB / #F59E0B 压根不在 theme-persist 的 TOKENS 表里,浅色下原样保留;
+   在表里的那三个又被换成 -700 深阶。实测浅色下六块色卡白底对比度散在 2.15~10.36:1 —— 
+   #1E3A8A 那块 10.36:1 基本就是黑的,而且深浅乱跳,整列看着像一串黑疙瘩。
+   这里给浅色单独一条色带,收到 2.17~3.38:1:两端(强供暖/极端制冷)略重、中段轻,
+   发散语义还在,但没有一块是深色。深色主题原样不动。 */
+function tLight(){try{return !!(document.body&&document.body.classList.contains('light'))||localStorage.getItem('vpp_theme')==='light';}catch(e){return !!(document.body&&document.body.classList.contains('light'));}}
+function tcolor(v){var L=tLight();
+  if(v<=-9) return L?'#4A8BEE':'#1E3A8A';   /* 强供暖   白底 3.38 (原 10.36) */
+  if(v<=-3) return L?'#7FB4EE':'#2563EB';   /* 供暖     白底 2.17 (原  5.17) */
+  if(v<=1)  return L?'#10B57F':'#34D399';   /* 中性平衡 白底 2.65 (原  5.48) */
+  if(v<=10) return L?'#E09A12':'#F6B83C';   /* 制冷     白底 2.39 (原  5.02) */
+  if(v<=18) return L?'#F0821F':'#F59E0B';   /* 强制冷   白底 2.65 (原  2.15) */
+  return              L?'#EA5C82':'#F4789B';/* 极端制冷 白底 3.31 (原  6.04) */
+}
+function tregion(mid){var R=[[0,'严寒'],[8,'寒冷'],[13,'凉'],[18,'温和偏凉'],[21,'舒适'],[24,'平衡区'],[27,'温暖'],[30,'偏热'],[33,'炎热'],[36,'酷热'],[99,'极端高温']];for(var i=0;i<R.length;i++){if(mid<R[i][0])return R[i][1];}return '极端高温';}
+var bucketRows=[];
+function buildBucketTable(){
+  var m=curModel(),w=charBucket,bal=m.bal;bucketRows=[];
+  if(apiData&&apiData.points&&apiData.points.length){
+    var pts=apiData.points;
+    pts.forEach(function(p,i){
+      var t0=p.temp,t1=Math.min(40,p.temp+w),mid=(t0+t1)/2;
+      var marg=i>0?((p.peakWan-pts[i-1].peakWan)/Math.max(1,(p.temp-pts[i-1].temp))):0;
+      bucketRows.push([+t0.toFixed(1),+t1.toFixed(1),tregion(mid),(p.humidity!=null?p.humidity:0),p.days,Math.round(p.peakWan),Math.round(p.meanWan),+marg.toFixed(1)]);
+    });
+  } else {
+  for(var t=-2;t<40;t+=w){
+    var t0=t,t1=Math.min(40,t+w),mid=(t0+t1)/2;
+    var load=mid>=bal?m.base+(mid-bal)*m.cool:m.base+(bal-mid)*m.heat;
+    var peak=load*1.06+Math.abs(Math.sin(mid))*m.base*0.01;
+    var marg=mid>=bal?m.cool*w:-m.heat*w;
+    var humid=Math.round(58+Math.max(0,mid)*0.7+Math.sin(mid)*3);if(humid>92)humid=92;
+    var days=Math.max(3,Math.round(26-Math.abs(mid-18)*0.7+Math.cos(mid)*4));
+    bucketRows.push([+t0.toFixed(1),+t1.toFixed(1),tregion(mid),humid,days,Math.round(peak),Math.round(load),+marg.toFixed(1)]);
+  }
+  }
+  document.getElementById('tblBucket').innerHTML='<thead><tr><th>温度桶</th><th>区段</th><th class="num">平均湿度%</th><th class="num">样本天数</th><th class="num">峰值负荷</th><th class="num">均值负荷</th><th class="num">边际敏感度</th></tr></thead><tbody>'+
+    bucketRows.map(function(r){var bal2=(r[0]<=m.bal&&r[1]>m.bal);var arrow=r[7]>0.5?'▲':(r[7]<-0.5?'▼':'—');var ac=r[7]>0.5?'#FCA5A5':(r[7]<-0.5?'#34D399':'#7E90B0');
+      return '<tr style="'+(bal2?'background:rgba(52,211,153,.08)':'')+'"><td><span class="tcell" style="background:'+tcolor(r[7])+'"></span>'+r[0]+'~'+r[1]+'℃'+(bal2?' <span class="badge ok" style="margin-left:4px">平衡</span>':'')+'</td><td>'+r[2]+'</td><td class="num">'+r[3]+'</td><td class="num">'+r[4]+'</td><td class="num">'+r[5]+'</td><td class="num">'+r[6]+'</td><td class="num" style="color:'+ac+'">'+arrow+' '+Math.abs(r[7])+'</td></tr>';}).join('')+'</tbody>';
+}
+buildBucketTable();
+/* 切主题时重建这张表 —— 上面那条浅色色带的取值全站独有、不在 TOKENS 表内,
+   theme-persist 的同位色替换够不着它们,不重建的话切回深色会一直留着浅色卡。 */
+window.addEventListener('vpp:themechange',function(){setTimeout(buildBucketTable,0);});
+
+/* 范围控制 */
+function recompChar(){renderKpi();drawScatter();buildBucketTable();renderProj();renderSens();}
+/* 切全省/分行业:行业下拉的显隐是纯结构,立刻跟手;数字等 reload() 回来再换 */
+bindSeg('segScope',function(i){charScope=i===1?'分行业':'全省';document.getElementById('indWrap').style.display=i===1?'flex':'none';reload();});
+document.getElementById('indSel').onchange=function(){if(charScope==='分行业')reload();};
+
+/* ===== 真实后端接入:/api/forecast/load-characteristic?level=&bucket=(&dim=) ===== */
+/* 取数代次:连着切粒度/范围/行业时请求并发发出,回来顺序不保证 —— 慢响应后到会把上一档的结果
+   盖在新选项下面。回调只认最新一代。 */
+var _gen=0;
+/* 取不到真值(断网/接口报错/没有 API 客户端)时才用内置模型现算一版 ——
+   注意不能拿 !VPP.api 当"没有后端"的判据:vpp-api.js 无论后端在不在都会定义 VPP.api,
+   真正的信号是请求失败。判错了会变成"离线切了选项整页纹丝不动"。 */
+function fallbackLocal(g){ if(g!==_gen)return; apiData=null; recompChar(); }
+function reload(){
+  var g=++_gen;
+  if(!window.VPP||!VPP.api){fallbackLocal(g);return;}
+  var lvl=(charScope==='全省')?'province':'industry';
+  var q='/api/forecast/load-characteristic?level='+lvl+'&bucket='+charBucket;
+  if(lvl==='industry'){q+='&dim='+encodeURIComponent(document.getElementById('indSel').value);}
+  VPP.api(q).then(function(d){
+    if(g!==_gen)return;
+    if(!d||d.error){console.warn('[load-characteristic]',(d&&d.error)||'空响应,回落内置模型');fallbackLocal(g);return;}
+    apiData=d;
+    if(d.byIndustry&&d.byIndustry.length&&!INDUSTRIES_READY){
+      var sel=document.getElementById('indSel');
+      sel.innerHTML=d.byIndustry.slice().sort(function(a,b){return b.hotWan-a.hotWan;}).map(function(it){return '<option>'+it.industry+'</option>';}).join('');
+      INDUSTRIES_READY=true;
+    }
+    renderKpi();drawScatter();buildBucketTable();renderProj();renderSens();
+  }).catch(function(e){console.warn('[load-characteristic] 加载失败,回落内置模型',e);fallbackLocal(g);});
+}
+reload();
+function exportCsv(){
+  var m=curModel();
+  var rows=[['范围','分桶粒度','温度桶','区段','平均湿度%','样本天数','峰值负荷(万kW)','均值负荷(万kW)','边际敏感度(万kW)']];
+  bucketRows.forEach(function(r){rows.push([m.name,charBucket+'℃',r[0]+'~'+r[1]+'℃',r[2],r[3],r[4],r[5],r[6],r[7]]);});
+  dl('负荷外特性温度桶明细_'+m.name+'_'+charBucket+'℃.csv',rows);
+}
+</script>
+</body>
+</html>

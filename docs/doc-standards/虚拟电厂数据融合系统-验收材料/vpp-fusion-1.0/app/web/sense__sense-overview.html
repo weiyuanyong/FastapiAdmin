@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>感知总览 · 多元数据感知 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<style>
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{text-align:left;color:var(--ink-3);font-weight:600;padding:9px 12px;border-bottom:1px solid var(--bd);font-size:11.5px;letter-spacing:.02em;position:sticky;top:0;background:var(--glass-2);backdrop-filter:blur(6px)}
+.tbl td{padding:8px 12px;border-bottom:1px solid var(--bd-2);color:var(--ink-2)}
+.tbl td b{color:var(--ink);font-family:var(--mono);font-weight:600}
+.tbl tr:hover td{background:rgba(56,189,248,.05)}
+.tbl .num{text-align:right;font-family:var(--mono)}
+.rdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:middle}
+.sumbox{padding:14px 16px;border-radius:11px;background:var(--sunken);border:1px solid var(--bd-2)}
+.sumbox .st{font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:2px}
+.sumbox .sp{font-size:10.5px;color:var(--ink-3);margin-bottom:11px}
+.sumrow{display:flex;align-items:baseline;gap:10px;padding:5px 0;border-top:1px solid var(--bd-2)}
+.sumrow .sk{font-size:11.5px;color:var(--ink-2)}
+.sumrow .sv{margin-left:auto;font-size:15px;font-weight:700;font-family:var(--mono)}
+.sumrow .su{font-size:10.5px;color:var(--ink-3);font-weight:400;margin-left:3px}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'sense-overview',crumb:['多元数据感知','感知总览']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function(md){
+  var root = document.getElementById('root');
+  var res = md.resources;
+  var capw = function(o){ return o?o['cap_'+'wan']:0; }; // 读取资源可调容量
+
+  // 页头
+  var html = EXT.pageHead('感知总览',
+    '多元可调节资源感知总览（日内 96 点 / 15 分钟颗粒度）');
+
+  // 聚合商台账 + 采集质量(全站统一口径,见 ext-ui.js)
+  var TYPES = ['分布式光伏','工业可调负荷','储能','中央空调','充电桩'];
+  var AGG = EXT.aggregators(md);
+  var Q   = EXT.collectQuality(md);
+  function aggOf(t){ return AGG.filter(function(a){return a.res===t;}); }
+  var aggSum = +TYPES.reduce(function(s,t){
+    return s+aggOf(t).reduce(function(x,a){return x+a.cap;},0);
+  },0).toFixed(2);
+
+  // KPI:总可调 + 五类资源(六格一行)
+  var totalWan = md.meta.adjustableWan;
+  html += EXT.kpiRow([{label:'可调资源总量',value:totalWan,unit:'万kW',color:EXT.C.cyan,sub:'全省去重口径'}]
+    .concat(TYPES.map(function(t){
+      return {label:t,value:capw(res.find(function(r){return r.name===t;})),unit:'万kW',
+              color:EXT.RES_COLOR[t],sub:aggOf(t).length+' 家聚合商'};
+    })));
+
+  // 聚合商来源总览:可研「从各聚合商系统获取」——逐家列出接入的资源类型与容量
+  html += EXT.card('聚合商来源总览',
+    '<div style="max-height:360px;overflow-y:auto">'+
+      '<table class="tbl"><thead><tr><th>聚合商名称</th><th>接入资源类型</th>'+
+      '<th class="num">接入容量(万kW)</th></tr></thead><tbody>'+
+      TYPES.map(function(t){
+        return aggOf(t).map(function(a){
+          return '<tr><td>'+a.name+'</td>'+
+            '<td><span class="rdot" style="background:'+EXT.RES_COLOR[t]+'"></span>'+t+'</td>'+
+            '<td class="num"><b>'+a.cap.toFixed(2)+'</b></td></tr>';
+        }).join('');
+      }).join('')+
+      '</tbody></table></div>'+
+    '<div style="font-size:11.5px;color:var(--ink-3);padding-top:10px;line-height:1.6">共 '+AGG.length+
+      ' 家聚合商，按资源类型分摊合计 '+aggSum.toFixed(2)+' 万kW（'+
+      TYPES.map(function(t){return t+' '+aggOf(t).length+' 家';}).join('，')+
+      '）。KPI 的 '+totalWan+' 万kW 为全省去重后口径，与分类型合计口径不同。</div>',
+    {badge:AGG.length+' 家'});
+
+  /* 子功能核心数据汇总:p02 / p03 / p04 三个子功能各取核心指标。
+     p02 一组与 p03 前三项直接取自同一数据源与同一算法(EXT.collectQuality / md.meta),
+     不重新写死,子页改了这里跟着变。                                        */
+  var SUM=[
+    {t:'多元数据采集与监控',p:'p02',rows:[
+      ['接入聚合商',   Q.count,      '家',  EXT.C.cyan],
+      ['接入二级用户', md.meta.dedupUsers,      '户',  EXT.C.mint],
+      ['平均采集时延', Q.avgLatency, 'ms',  EXT.C.amber]]},
+    {t:'外部关联数据实时获取',p:'p03',rows:[
+      ['电网碳排因子', md.meta.gridCarbonFactor, 'kgCO₂/kWh', EXT.C.mint],
+      ['CEA 碳价',     md.meta.ceaCarbonPrice,   '元/吨',    EXT.C.teal],
+      ['气象覆盖',     md.weatherCities.length,  '城',       EXT.C.cyan],
+      ['分时电价档位', 4,                        '档',       EXT.C.amber]]},
+    {t:'可调节资源画像',p:'p04',rows:[
+      ['画像资源类型', TYPES.length,   '类', EXT.C.cyan],
+      // 与 p04 的 dims 一致:六维用能特征 + 调节潜力 + 碳排敏感度
+      ['画像维度',     8,              '维', EXT.C.teal],
+      // 与 p04 的 TAGS 表一致:五类资源各 4 个标签
+      ['特征标签总数', TYPES.length*4, '个', EXT.C.violet]]}
+  ];
+  html += EXT.card('子功能核心数据汇总',
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">'+
+    SUM.map(function(s){
+      return '<div class="sumbox"><div class="st">'+s.t+'</div>'+
+        s.rows.map(function(r){
+          return '<div class="sumrow"><span class="sk">'+r[0]+'</span>'+
+            '<span class="sv" style="color:'+r[3]+'">'+r[1]+'<span class="su">'+r[2]+'</span></span></div>';
+        }).join('')+'</div>';
+    }).join('')+'</div>',
+    {badge:'三个子功能'});
+
+  // 三个子功能入口
+  html += EXT.entryCards([
+    {icon:'⛃',title:'多元数据采集与监控',desc:'五类资源实时采集运行参数与用户行为,采集质量可监控',href:'sense__data-collect'},
+    {icon:'☁',title:'外部关联数据实时获取',desc:'气象/碳排因子(实时+预测)/碳价/电价四类外部数据',href:'sense__external-data'},
+    {icon:'◎',title:'可调节资源画像',desc:'采集侧+外部侧双路输入,动态生成可解释特征标签',href:'sense__resource-profile'}
+  ]);
+
+  root.innerHTML = html;
+});
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 <!-- 个人中心（Art 模版布局 + 当前用户接口） -->
 <template>
   <div class="w-full h-full p-0 bg-transparent border-none shadow-none">
-    <div class="relative flex justify-between mt-2.5 pb-5 max-md:block max-md:mt-1">
+    <div class="relative flex justify-between mt-2.5 max-md:block max-md:mt-1">
       <!-- 左侧卡片 -->
       <div class="w-md mr-5 max-md:w-full max-md:mr-0">
         <div class="fa-card-sm relative p-9 pb-6 overflow-hidden text-center">
@@ -26,7 +26,7 @@
                 src="@imgs/user/avatar.webp"
                 alt=""
               />
-              <FaUploadBase
+              <ElUpload
                 ref="uploadRef"
                 v-model:file-list="fileList"
                 class="profile-avatar-upload"
@@ -47,7 +47,7 @@
                     class="upload-trigger"
                   />
                 </template>
-              </FaUploadBase>
+              </ElUpload>
             </div>
           </div>
 
@@ -57,52 +57,46 @@
             {{ infoFormState.roles?.map((r) => r.name).join("、") || " " }}
           </p>
 
-          <div class="relative z-10 w-full mt-7.5 text-left">
-            <div class="grid grid-cols-2 gap-x-3 gap-y-2.5">
-              <div class="flex items-start min-w-0">
-                <FaSvgIcon icon="ri:user-3-line" class="text-g-700 shrink-0 mt-0.5" />
-                <span class="ml-2 text-xs break-all">{{ infoFormState.username || "—" }}</span>
-              </div>
-              <div class="flex items-start min-w-0">
-                <FaSvgIcon icon="ri:checkbox-circle-line" class="text-g-700 shrink-0 mt-0.5" />
-                <FaStatusTag
-                  :type="infoFormState.status === 0 ? 'success' : 'danger'"
-                  size="small"
-                  :label="infoFormState.status === 0 ? '启用' : '停用'"
-                />
-              </div>
-              <div class="flex items-start min-w-0">
-                <FaSvgIcon icon="ri:mail-line" class="text-g-700 shrink-0 mt-0.5" />
-                <span class="ml-2 text-xs break-all">{{ infoFormState.email || "—" }}</span>
-              </div>
-              <div class="flex items-start min-w-0">
-                <FaSvgIcon icon="ri:map-pin-line" class="text-g-700 shrink-0 mt-0.5" />
-                <span class="ml-2 text-xs break-all">{{ infoFormState.dept?.name || "—" }}</span>
-              </div>
-              <div class="flex items-start min-w-0">
-                <FaSvgIcon icon="ri:briefcase-line" class="text-g-700 shrink-0 mt-0.5" />
-                <span class="ml-2 text-xs break-all">
-                  {{ infoFormState.positions?.map((p) => p.name).join("、") || "—" }}
-                </span>
-              </div>
-              <div class="flex items-start min-w-0">
-                <FaSvgIcon icon="ri:calendar-line" class="text-g-700 shrink-0 mt-0.5" />
-                <span class="ml-2 text-xs break-all">
-                  注册:
-                  {{ infoFormState.created_time ? formatDate(infoFormState.created_time) : "—" }}
-                </span>
-              </div>
-              <div class="flex items-start min-w-0">
-                <FaSvgIcon icon="ri:time-line" class="text-g-700 shrink-0 mt-0.5" />
-                <span class="ml-2 text-xs break-all">
-                  更新:
-                  {{ infoFormState.updated_time ? formatDate(infoFormState.updated_time) : "—" }}
-                </span>
-              </div>
+          <div class="relative z-10 w-75 mx-auto mt-7.5 text-left">
+            <div class="mt-2.5 flex items-start">
+              <FaSvgIcon icon="ri:user-3-line" class="text-g-700 shrink-0 mt-0.5" />
+              <span class="ml-2 text-sm">{{ infoFormState.username || "—" }}</span>
+            </div>
+            <div class="mt-2.5 flex items-start">
+              <FaSvgIcon icon="ri:checkbox-circle-line" class="text-g-700 shrink-0 mt-0.5" />
+              <ElTag :type="infoFormState.status === 0 ? 'success' : 'danger'" size="small">
+                {{ infoFormState.status === 0 ? "启用" : "停用" }}
+              </ElTag>
+            </div>
+            <div class="mt-2.5 flex items-start">
+              <FaSvgIcon icon="ri:mail-line" class="text-g-700 shrink-0 mt-0.5" />
+              <span class="ml-2 text-sm break-all">{{ infoFormState.email || "—" }}</span>
+            </div>
+            <div class="mt-2.5 flex items-start">
+              <FaSvgIcon icon="ri:map-pin-line" class="text-g-700 shrink-0 mt-0.5" />
+              <span class="ml-2 text-sm">{{ infoFormState.dept?.name || "—" }}</span>
+            </div>
+            <div class="mt-2.5 flex items-start">
+              <FaSvgIcon icon="ri:briefcase-line" class="text-g-700 shrink-0 mt-0.5" />
+              <span class="ml-2 text-sm">
+                {{ infoFormState.positions?.map((p) => p.name).join("、") || "—" }}
+              </span>
+            </div>
+            <div class="mt-2.5 flex items-start">
+              <FaSvgIcon icon="ri:calendar-line" class="text-g-700 shrink-0 mt-0.5" />
+              <span class="ml-2 text-sm">
+                注册:
+                {{ infoFormState.created_time ? formatDate(infoFormState.created_time) : "—" }}
+              </span>
+            </div>
+            <div class="mt-2.5 flex items-start">
+              <FaSvgIcon icon="ri:time-line" class="text-g-700 shrink-0 mt-0.5" />
+              <span class="ml-2 text-sm">
+                更新:
+                {{ infoFormState.updated_time ? formatDate(infoFormState.updated_time) : "—" }}
+              </span>
             </div>
           </div>
-          <IdentityBindings embedded class="relative z-10" />
-
           <div v-if="roleTagList.length" class="relative z-10 mt-10">
             <h3 class="text-sm font-medium">角色</h3>
             <div class="flex flex-wrap justify-center mt-3.5">
@@ -112,6 +106,28 @@
                 class="py-1 px-1.5 mr-2.5 mb-2.5 text-xs border border-line rounded"
               >
                 {{ item }}
+              </div>
+            </div>
+          </div>
+
+          <div v-if="hasThirdPartyBindings" class="relative z-10 mt-10">
+            <h3 class="text-sm font-medium">第三方账号</h3>
+            <div class="flex flex-wrap justify-center mt-3.5 gap-3">
+              <div v-if="infoFormState.github_login" class="flex items-center text-xs text-g-600">
+                <FaSvgIcon icon="ri:github-fill" class="mr-1" />
+                {{ infoFormState.github_login }}
+              </div>
+              <div v-if="infoFormState.gitee_login" class="flex items-center text-xs text-g-600">
+                <FaSvgIcon icon="ri:gitee-fill" class="mr-1" />
+                {{ infoFormState.gitee_login }}
+              </div>
+              <div v-if="infoFormState.wx_login" class="flex items-center text-xs text-g-600">
+                <FaSvgIcon icon="ri:wechat-fill" class="mr-1" />
+                {{ infoFormState.wx_login }}
+              </div>
+              <div v-if="infoFormState.qq_login" class="flex items-center text-xs text-g-600">
+                <FaSvgIcon icon="ri:qq-fill" class="mr-1" />
+                {{ infoFormState.qq_login }}
               </div>
             </div>
           </div>
@@ -146,167 +162,185 @@
 
       <!-- 右侧表单 -->
       <div class="flex-1 overflow-hidden max-md:w-full max-md:mt-3.5">
-        <div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          <div class="fa-card-sm flex h-full flex-col">
-            <h1 class="p-4 text-xl font-normal border-b border-line">基本设置</h1>
+        <div class="fa-card-sm">
+          <h1 class="p-4 text-xl font-normal border-b border-line">基本设置</h1>
 
-            <ElForm
-              ref="infoFormRef"
-              :model="infoFormState"
-              class="box-border p-5 flex flex-1 flex-col [&>.el-row_.el-form-item]:w-[calc(50%-10px)] [&_.el-input]:w-full [&_.el-select]:w-full"
-              :rules="rules"
-              label-width="96px"
-              label-position="top"
-            >
-              <ElRow>
-                <ElFormItem label="姓名" prop="name">
-                  <ElInput
-                    v-model="infoFormState.name"
-                    :disabled="!isEdit"
-                    placeholder="请输入姓名"
-                  />
-                </ElFormItem>
-                <ElFormItem label="性别" prop="gender" class="ml-5">
-                  <ElSelect
-                    v-model="infoFormState.gender"
-                    placeholder="请选择"
-                    :disabled="!isEdit"
-                    class="w-full"
-                  >
-                    <ElOption
-                      v-for="item in dictDataStore['sys_user_sex']"
-                      :key="String(item.dict_value)"
-                      :label="item.dict_label"
-                      :value="normalizeGenderValue(item.dict_value)"
-                    />
-                  </ElSelect>
-                </ElFormItem>
-              </ElRow>
-
-              <ElRow>
-                <ElFormItem label="邮箱" prop="email">
-                  <ElInput
-                    v-model="infoFormState.email"
-                    :disabled="!isEdit"
-                    placeholder="请输入邮箱"
-                  />
-                </ElFormItem>
-                <ElFormItem label="手机" prop="mobile" class="ml-5">
-                  <ElInput
-                    v-model="infoFormState.mobile"
-                    :disabled="!isEdit"
-                    placeholder="请输入手机号码"
-                  />
-                </ElFormItem>
-              </ElRow>
-
-              <ElRow class="mb-4">
-                <ElFormItem label="描述" prop="description" class="w-full!">
-                  <ElInput
-                    v-model="infoFormState.description"
-                    :disabled="!isEdit"
-                    type="textarea"
-                    :rows="4"
-                    placeholder="请输入描述"
-                  />
-                </ElFormItem>
-              </ElRow>
-
-              <div class="mt-auto flex items-center justify-end [&_.el-button]:w-27.5!">
-                <ElButton
-                  type="primary"
-                  class="w-22.5"
-                  :loading="infoSubmitting"
-                  v-ripple
-                  @click="onBasicToggleSave"
+          <ElForm
+            ref="infoFormRef"
+            :model="infoFormState"
+            class="box-border p-5 [&>.el-row_.el-form-item]:w-[calc(50%-10px)] [&>.el-row_.el-input]:w-full [&>.el-row_.el-select]:w-full"
+            :rules="rules"
+            label-width="96px"
+            label-position="top"
+          >
+            <ElRow>
+              <ElFormItem label="姓名" prop="name">
+                <ElInput
+                  v-model="infoFormState.name"
+                  :disabled="!isEdit"
+                  placeholder="请输入姓名"
+                />
+              </ElFormItem>
+              <ElFormItem label="性别" prop="gender" class="ml-5">
+                <ElSelect
+                  v-model="infoFormState.gender"
+                  placeholder="请选择"
+                  :disabled="!isEdit"
+                  class="w-full"
                 >
-                  {{ isEdit ? "保存" : "编辑" }}
-                </ElButton>
-              </div>
-            </ElForm>
-          </div>
+                  <ElOption
+                    v-for="item in dictDataStore['sys_user_sex']"
+                    :key="String(item.dict_value)"
+                    :label="item.dict_label"
+                    :value="normalizeGenderValue(item.dict_value)"
+                  />
+                </ElSelect>
+              </ElFormItem>
+            </ElRow>
 
-          <div class="fa-card-sm flex h-full flex-col">
-            <h1 class="p-4 text-xl font-normal border-b border-line">更改密码</h1>
-
-            <ElForm
-              ref="passwordFormRef"
-              :model="passwordFormState"
-              class="box-border p-5 flex flex-1 flex-col"
-              :rules="resetPasswordRules"
-              label-width="96px"
-              label-position="top"
-            >
-              <ElFormItem label="当前密码" prop="old_password">
+            <ElRow>
+              <ElFormItem label="邮箱" prop="email">
                 <ElInput
-                  v-model="passwordFormState.old_password"
-                  type="password"
-                  :disabled="!isEditPwd"
-                  show-password
+                  v-model="infoFormState.email"
+                  :disabled="!isEdit"
+                  placeholder="请输入邮箱"
                 />
               </ElFormItem>
-
-              <ElFormItem label="新密码" prop="new_password">
+              <ElFormItem label="手机" prop="mobile" class="ml-5">
                 <ElInput
-                  v-model="passwordFormState.new_password"
-                  type="password"
-                  :disabled="!isEditPwd"
-                  show-password
+                  v-model="infoFormState.mobile"
+                  :disabled="!isEdit"
+                  placeholder="请输入手机号码"
                 />
               </ElFormItem>
+            </ElRow>
 
-              <ElFormItem label="确认新密码" prop="confirm_password">
+            <ElRow class="mb-4">
+              <ElFormItem label="描述" prop="description" class="w-full!">
                 <ElInput
-                  v-model="passwordFormState.confirm_password"
-                  type="password"
-                  :disabled="!isEditPwd"
-                  show-password
+                  v-model="infoFormState.description"
+                  :disabled="!isEdit"
+                  type="textarea"
+                  :rows="4"
+                  placeholder="请输入描述"
                 />
               </ElFormItem>
+            </ElRow>
 
-              <div class="mt-auto flex items-center justify-end [&_.el-button]:w-27.5!">
-                <ElButton
-                  type="primary"
-                  class="w-22.5"
-                  :loading="passwordChanging"
-                  v-ripple
-                  @click="onPasswordToggleSave"
-                >
-                  {{ isEditPwd ? "保存" : "编辑" }}
-                </ElButton>
-              </div>
-            </ElForm>
-          </div>
+            <div class="flex items-center justify-end [&_.el-button]:w-27.5!">
+              <ElButton
+                type="primary"
+                class="w-22.5"
+                :loading="infoSubmitting"
+                v-ripple
+                @click="onBasicToggleSave"
+              >
+                {{ isEdit ? "保存" : "编辑" }}
+              </ElButton>
+            </div>
+          </ElForm>
         </div>
 
-        <div class="fa-card-sm mt-5">
+        <div class="fa-card-sm my-5">
           <h1 class="p-4 text-xl font-normal border-b border-line">登录会话</h1>
 
-          <FaTable
-            :loading="loadingSessions"
+          <div v-if="loadingSessions" class="flex justify-center py-6">
+            <ElIcon class="is-loading" :size="20">
+              <Loading />
+            </ElIcon>
+          </div>
+
+          <div v-else-if="currentSessions.length === 0" class="p-5 text-sm text-g-400 text-center">
+            暂无活跃会话
+          </div>
+
+          <ElTable
+            v-else
             :data="currentSessions"
-            :columns="sessionColumns"
             stripe
             table-layout="fixed"
             max-height="240"
             class="w-full p-4"
             size="small"
           >
-            <template #empty>
-              <FaEmptyState icon="ri:computer-line" title="暂无活跃会话" compact />
-            </template>
-            <template #browser="{ row }">
-              <FaDeviceIcon :browser="row.browser" variant="fill" class="mr-1" />{{
-                row.browser || "—"
-              }}
-            </template>
-            <template #os="{ row }">
-              <FaDeviceIcon :os="row.os" variant="fill" class="mr-1" />{{ row.os || "—" }}
-            </template>
-            <template #login_time="{ row }">
-              {{ row.login_time ? formatDate(row.login_time) : "—" }}
-            </template>
-          </FaTable>
+            <ElTableColumn type="index" label="#" width="50" />
+            <ElTableColumn label="浏览器" min-width="110" show-overflow-tooltip>
+              <template #default="{ row }">
+                <FaSvgIcon :icon="getBrowserIcon(row.browser)" class="mr-1" />{{
+                  row.browser || "—"
+                }}
+              </template>
+            </ElTableColumn>
+            <ElTableColumn label="操作系统" min-width="110" show-overflow-tooltip>
+              <template #default="{ row }">
+                <FaSvgIcon :icon="getOsIcon(row.os)" class="mr-1" />{{ row.os || "—" }}
+              </template>
+            </ElTableColumn>
+            <ElTableColumn prop="ipaddr" label="IP 地址" min-width="120" show-overflow-tooltip />
+            <ElTableColumn
+              prop="login_location"
+              label="登录位置"
+              min-width="110"
+              show-overflow-tooltip
+            />
+            <ElTableColumn label="登录时间" min-width="160" show-overflow-tooltip>
+              <template #default="{ row }">
+                {{ row.login_time ? formatDate(row.login_time) : "—" }}
+              </template>
+            </ElTableColumn>
+          </ElTable>
+        </div>
+
+        <div class="fa-card-sm my-5">
+          <h1 class="p-4 text-xl font-normal border-b border-line">更改密码</h1>
+
+          <ElForm
+            ref="passwordFormRef"
+            :model="passwordFormState"
+            class="box-border p-5"
+            :rules="resetPasswordRules"
+            label-width="96px"
+            label-position="top"
+          >
+            <ElFormItem label="当前密码" prop="old_password">
+              <ElInput
+                v-model="passwordFormState.old_password"
+                type="password"
+                :disabled="!isEditPwd"
+                show-password
+              />
+            </ElFormItem>
+
+            <ElFormItem label="新密码" prop="new_password">
+              <ElInput
+                v-model="passwordFormState.new_password"
+                type="password"
+                :disabled="!isEditPwd"
+                show-password
+              />
+            </ElFormItem>
+
+            <ElFormItem label="确认新密码" prop="confirm_password">
+              <ElInput
+                v-model="passwordFormState.confirm_password"
+                type="password"
+                :disabled="!isEditPwd"
+                show-password
+              />
+            </ElFormItem>
+
+            <div class="flex items-center justify-end [&_.el-button]:w-27.5!">
+              <ElButton
+                type="primary"
+                class="w-22.5"
+                :loading="passwordChanging"
+                v-ripple
+                @click="onPasswordToggleSave"
+              >
+                {{ isEditPwd ? "保存" : "编辑" }}
+              </ElButton>
+            </div>
+          </ElForm>
         </div>
       </div>
     </div>
@@ -320,12 +354,10 @@ import UserAPI, { type InfoFormState, type PasswordFormState } from "@/api/modul
 import OnlineAPI from "@/api/module_monitor/online";
 import type { OnlineUserTable } from "@/api/module_monitor/online";
 import { useUserStore, useDictStore } from "@stores";
-import { Camera } from "@element-plus/icons-vue";
+import { Camera, Loading } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
-import IdentityBindings from "./components/IdentityBindings.vue";
 import { useI18n } from "vue-i18n";
 import { redirectToLogin, dataURLToFile, formatToDateTime } from "@utils";
-import type { ColumnOption } from "@/types/component";
 
 // 与路由 name 一致：KeepAlive 的 include/exclude 按组件 name 匹配
 defineOptions({ name: "FastlinkProfile" });
@@ -353,15 +385,29 @@ const roleTagList = computed(() =>
 );
 
 const currentSessions = ref<OnlineUserTable[]>([]);
-const sessionColumns: ColumnOption[] = [
-  { type: "globalIndex", label: "序号", width: 60 },
-  { prop: "browser", label: "浏览器", minWidth: 110, useSlot: true },
-  { prop: "os", label: "操作系统", minWidth: 110, useSlot: true },
-  { prop: "ipaddr", label: "IP 地址", minWidth: 120, showOverflowTooltip: true },
-  { prop: "login_location", label: "登录位置", minWidth: 110, showOverflowTooltip: true },
-  { prop: "login_time", label: "登录时间", minWidth: 160, useSlot: true },
-];
 const loadingSessions = ref(false);
+
+function getBrowserIcon(browser?: string): string {
+  if (!browser) return "ri:question-line";
+  const lower = browser.toLowerCase();
+  if (lower.includes("chrome")) return "ri:chrome-fill";
+  if (lower.includes("firefox") || lower.includes("mozilla")) return "ri:firefox-fill";
+  if (lower.includes("safari")) return "ri:safari-fill";
+  if (lower.includes("edge")) return "ri:edge-fill";
+  if (lower.includes("opera")) return "ri:opera-fill";
+  return "ri:earth-line";
+}
+
+function getOsIcon(os?: string): string {
+  if (!os) return "ri:question-line";
+  const lower = os.toLowerCase();
+  if (lower.includes("windows")) return "ri:windows-fill";
+  if (lower.includes("mac") || lower.includes("darwin")) return "ri:apple-fill";
+  if (lower.includes("linux")) return "ri:linux-fill";
+  if (lower.includes("android")) return "ri:android-fill";
+  if (lower.includes("ios")) return "ri:apple-fill";
+  return "ri:computer-line";
+}
 
 async function fetchCurrentSessions() {
   loadingSessions.value = true;
@@ -376,6 +422,16 @@ async function fetchCurrentSessions() {
     loadingSessions.value = false;
   }
 }
+
+const hasThirdPartyBindings = computed(
+  () =>
+    !!(
+      infoFormState.github_login ||
+      infoFormState.gitee_login ||
+      infoFormState.wx_login ||
+      infoFormState.qq_login
+    )
+);
 
 function formatDate(dateStr: string | undefined): string {
   if (!dateStr) return "—";
@@ -412,7 +468,7 @@ const passwordFormState = reactive<PasswordFormState>({
 });
 
 const fileList = ref<any[]>([]);
-const uploadRef = ref<{ elUploadRef?: InstanceType<typeof ElUpload> }>();
+const uploadRef = ref<InstanceType<typeof ElUpload>>();
 
 /** 远程头像加载失败时回退到本地默认头像 */
 const avatarLoadFailed = ref(false);
@@ -453,7 +509,7 @@ async function onAvatarCropConfirm(dataURL: string) {
     if (response.data.code === 0 && response.data.data) {
       const fileUrl = response.data.data.file_url;
       updateAvatar(fileUrl);
-      uploadRef.value?.elUploadRef?.clearFiles();
+      uploadRef.value?.clearFiles();
       fileList.value = [];
       ElMessage.success("头像已更新，请保存基本设置以同步资料（如需）");
       avatarCropVisible.value = false;
@@ -595,7 +651,7 @@ const handleUpload = async (options: UploadRequestOptions) => {
       const fileUrl = response.data.data.file_url;
       updateAvatar(fileUrl);
       options.onSuccess(response);
-      uploadRef.value?.elUploadRef?.clearFiles();
+      uploadRef.value?.clearFiles();
       fileList.value = [];
       ElMessage.success("头像已更新，请保存基本设置以同步资料（如需）");
     } else {
@@ -625,7 +681,7 @@ const handleAvatarFileChange = (file: UploadFile) => {
     return;
   }
   if (!handleBeforeUpload(file.raw)) {
-    uploadRef.value?.elUploadRef?.clearFiles();
+    uploadRef.value?.clearFiles();
     fileList.value = [];
     return;
   }
@@ -635,14 +691,14 @@ const handleAvatarFileChange = (file: UploadFile) => {
 
   // 非 canvas 兼容格式（如 svg），跳过裁剪直接上传原文件
   if (raw.type !== "image/png" && raw.type !== "image/jpeg" && raw.type !== "image/webp") {
-    uploadRef.value?.elUploadRef?.submit();
+    uploadRef.value?.submit();
     return;
   }
 
   revokeAvatarCropSrc();
   avatarCropSrc.value = URL.createObjectURL(raw);
   avatarCropVisible.value = true;
-  uploadRef.value?.elUploadRef?.clearFiles();
+  uploadRef.value?.clearFiles();
   fileList.value = [];
 };
 

@@ -1,4 +1,4 @@
-<!-- 手机号短信验证码登录 -->
+<!-- 手机号登录（无后端接口，演示交互） -->
 <template>
   <div>
     <div class="login-page-form login-mobile-flow">
@@ -34,9 +34,8 @@
         <ElButton
           class="login-mobile-sms-btn h-10 shrink-0 px-3 sm:px-4"
           plain
-          :disabled="smsCountdown > 0 || sending"
-          :loading="sending"
-          @click="sendSmsCode"
+          :disabled="smsCountdown > 0"
+          @click="sendSmsCodeMock"
         >
           {{ smsCountdown > 0 ? `${smsCountdown}s` : $t("login.getSmsCode") }}
         </ElButton>
@@ -47,7 +46,6 @@
           type="primary"
           class="h-11 w-full min-w-0 rounded-lg! text-base font-medium"
           v-ripple
-          :loading="sending"
           @click="submitMobileLogin"
         >
           {{ $t("login.btnText") }}
@@ -73,19 +71,15 @@
 <script setup lang="ts">
 import { Iphone } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
-import { useUserStore } from "@stores";
-import AuthAPI from "@/api/module_system/auth";
 
 defineOptions({ name: "FaLoginMobilePanel" });
 
 interface Emits {
   back: [];
   register: [];
-  success: [];
 }
 
-const emit = defineEmits<Emits>();
-const userStore = useUserStore();
+defineEmits<Emits>();
 
 const { t } = useI18n();
 
@@ -94,7 +88,6 @@ const mobileForm = reactive({
 });
 
 const otpCode = ref("");
-const sending = ref(false);
 
 const smsCountdown = ref(0);
 let smsTimerId: number | null = null;
@@ -115,34 +108,29 @@ function resetMobileLoginUi() {
 
 defineExpose({ resetMobileLoginUi });
 
-async function sendSmsCode() {
+function sendSmsCodeMock() {
   const phone = mobileForm.phone.trim();
   if (!/^1\d{10}$/.test(phone)) {
     ElMessage.warning(t("login.message.mobile.invalid"));
     return;
   }
-  if (smsCountdown.value > 0 || sending.value) return;
-  sending.value = true;
-  try {
-    await AuthAPI.sendSmsCode(phone);
-    smsCountdown.value = 60;
-    clearSmsTimer();
-    smsTimerId = window.setInterval(() => {
-      smsCountdown.value--;
-      if (smsCountdown.value <= 0) {
-        clearSmsTimer();
-      }
-    }, 1000);
-  } finally {
-    sending.value = false;
-  }
+  if (smsCountdown.value > 0) return;
+  ElMessage.success(t("login.smsCodeSentMock"));
+  smsCountdown.value = 60;
+  clearSmsTimer();
+  smsTimerId = window.setInterval(() => {
+    smsCountdown.value--;
+    if (smsCountdown.value <= 0) {
+      clearSmsTimer();
+    }
+  }, 1000);
 }
 
 function onOtpFilled(value: string) {
   otpCode.value = value;
 }
 
-async function submitMobileLogin() {
+function submitMobileLogin() {
   const phone = mobileForm.phone.trim();
   if (!/^1\d{10}$/.test(phone)) {
     ElMessage.warning(t("login.message.mobile.invalid"));
@@ -152,14 +140,7 @@ async function submitMobileLogin() {
     ElMessage.warning(t("login.smsCodeRequired"));
     return;
   }
-  if (sending.value) return;
-  sending.value = true;
-  try {
-    await userStore.smsLogin(phone, otpCode.value);
-    emit("success");
-  } finally {
-    sending.value = false;
-  }
+  ElMessage.info(t("login.mobileLoginPending"));
 }
 
 onBeforeUnmount(() => {

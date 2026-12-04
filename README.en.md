@@ -2,7 +2,7 @@
      <p align="center">
           <img src="./frontend/web/public/logo.png" width="150" height="150" alt="logo" />
      </p>
-     <h1>FastApiAdmin <sup style="background-color: #28a745; color: white; padding: 2px 6px; border-radius: 3px; font-size: 0.4em; vertical-align: super; margin-left: 5px;">v3.4.1</sup></h1>
+     <h1>FastApiAdmin <sup style="background-color: #28a745; color: white; padding: 2px 6px; border-radius: 3px; font-size: 0.4em; vertical-align: super; margin-left: 5px;">v3.0.0</sup></h1>
      <h3>🚀 One codebase for Web, H5 and Mini Program — AI code generation + RBAC + Docker, ready to ship</h3>
      <p>An enterprise full-stack foundation built on <b>FastAPI + Vue3 + TypeScript</b>: shared types, complete permissions, one source for all surfaces.</p>
      <p align="center">
@@ -38,27 +38,11 @@ English | [简体中文](./README.md)
 
 </div>
 
-<p align="center">
-  <img src="./skills/fastapiadmin-dev/assets/docs/demo.gif" alt="30-second demo: one table to Web / H5 / mini program CRUD" width="880" />
-</p>
-<p align="center">
-  <b>30 seconds: one table → typed backend + frontend code → Web / H5 / mini program</b><br/>
-  <a href="https://service.fastapiadmin.com/web">Live demo</a> ·
-  <a href="https://service.fastapiadmin.com">Docs</a> ·
-  <a href="https://github.com/fastapiadmin/FastapiAdmin">GitHub</a>
-</p>
-
-> If this project saves you time, please give it a ⭐ Star so more developers can find it.
-
 ## 🖥️ Screenshots
 
 **Web**
 
 ![Dashboard](frontend/web/public/dashboard.png)
-
-**Workflow orchestration (demo)**: canvas, branches, node config and run panel
-
-![Workflow orchestration](./skills/fastapiadmin-dev/assets/docs/workflow-demo.gif)
 
 **Mobile (H5 / Mini Program / App from one codebase)**
 
@@ -119,10 +103,10 @@ cd backend && uv sync && uv run main.py run --env=dev
 # 4. Start frontend
 cd ../frontend/web && pnpm install && pnpm run dev
 
-# ✅ Open http://127.0.0.1:5180, login with admin/123456
+# ✅ Open http://127.0.0.1:5173, login with admin/123456
 ```
 
-> First launch creates tables and demo data automatically. Backend defaults to `8001`, frontend to `5180`. Use Alembic migrations and dedicated secrets in production.
+> First launch creates tables and demo data automatically. Backend defaults to `8001`, frontend to `5173`. Use Alembic migrations and dedicated secrets in production.
 
 | Requirements | |
 |-------------|------|
@@ -146,11 +130,9 @@ FastapiAdmin/            # Monorepo full-stack project
 ├─ frontend/
 │   ├── web/             # Vue3 Web (Element Plus + TypeScript)
 │   ├── app/             # UniApp Mobile (H5 + Mini Program + App)
-│   └── docs/            # VitePress website/documentation
+│   └── docs/            # VitePress documentation
 ├─ docker/               # Docker Compose deploy (Nginx + SSL)
 ├─ deploy.sh             # One-click deploy script
-├─ skills/
-│  └─ fastapiadmin-dev/                    # AI skills, design tokens, docs and maintenance scripts
 └─ LICENSE               # MIT
 ```
 
@@ -166,7 +148,7 @@ FastapiAdmin/            # Monorepo full-stack project
 
 ## 📌 Built-in Features
 
-> **200+ REST endpoints** · MySQL / PostgreSQL / SQLite · modular plugin discovery
+> **200+ REST endpoints** · MySQL / PostgreSQL / SQLite · SFTP / S3 / OSS / COS / OBS storage adapters · Trim modules with a single `ENABLED_MODULES` entry
 
 ### Core Modules (always enabled, cannot be removed)
 
@@ -178,18 +160,28 @@ FastapiAdmin/            # Monorepo full-stack project
 | 📝 Logs | Operation audit |
 | 🧰 Dev Tools | API Docs |
 
-### Extension Modules
+### Extension Modules (enabled by default, trim via `ENABLED_MODULES`)
 
-| Module | Capabilities |
-|--------|-------------|
-| 🧩 Task Management | Scheduled tasks + visual workflow orchestration (built-in business nodes) |
-| 🔧 Code Generator | Table → full frontend/backend code |
-| 🤖 AI Chat | Agno-powered agent conversations |
-| 💬 Internal Chat | Text-only private / group chat between users (WebSocket real-time push + unread badge) |
+| Module | Capabilities | Toggle |
+|--------|-------------|--------|
+| 🧩 Task Management | Scheduled tasks + visual workflow orchestration (built-in business nodes) | `task` |
+| 🔧 Code Generator | Table → full frontend/backend code | `generator` |
+| 📁 Storage | Unified file / object storage (SFTP / S3 / OSS / COS / OBS) | `storage` |
+| 🤖 AI Chat | Agno-powered agent conversations | `ai` |
+| 💬 Internal Chat | Text-only private / group chat between users (WebSocket real-time push + unread badge) | `chat` |
+
+## 🔧 Module Toggling
+
+Extension modules can be enabled/disabled on demand via `ENABLED_MODULES` in `backend/app/config/setting.py` — **just remove an item from the list; no code or menu deletion needed**. The corresponding REST endpoints, WebSocket endpoints and initialization logic will not be loaded automatically:
+
+```python
+# e.g. Disable internal chat and AI assistant, keep the rest
+ENABLED_MODULES = ["generator", "task", "storage"]
+```
 
 ## 🚦 Deployment Notes
 
-- **Chat scope**: Internal chat is positioned as **lightweight internal communication** — text-only messages. **No file transfer, recall, read receipts, or multi-device sync (IM features)**. For strong IM needs, integrate mature products such as WeCom / DingTalk / Feishu.
+- **Chat scope**: Internal chat is positioned as **lightweight internal communication** — text-only messages. **No file transfer, recall, read receipts, or multi-device sync (IM features)**. For strong IM needs, integrate mature products such as WeCom / DingTalk / Feishu. It can be disabled anytime by removing `chat` from `ENABLED_MODULES`.
 - **Single-instance deployment**: Real-time features (internal chat WebSocket, scheduled task scheduler) rely on in-memory connections and local scheduling within a single instance — please deploy as a **single instance**. For horizontal scaling, integrate Redis Pub/Sub or a message queue yourself.
 - **Key security**: Configure all third-party keys (AI, cloud storage, etc.) in the `backend/env/.env.*` environment variables. **Never commit them to the repository or store them in the database**.
 - **Database migrations**: Manage schema changes with Alembic migrations in production (`uv run alembic upgrade head`); `create_all` is only a fallback for first-time initialization.
@@ -234,7 +226,7 @@ Every deploy backs up to `backups/<tag>-<timestamp>` first; backup failure abort
 
 ### Known gaps
 
-See [`skills/fastapiadmin-dev/references/COVERAGE-PLAN.md`](skills/fastapiadmin-dev/references/COVERAGE-PLAN.md). Remaining: data-scope coverage on delete/clear/status paths, frontend i18n consistency and about 63% backend coverage.
+See [`docs/COVERAGE-PLAN.md`](docs/COVERAGE-PLAN.md). Remaining: session invalidation on disable/delete/password change, data-scope coverage on delete/clear/status paths, frontend i18n consistency, about 63% backend coverage, and external storage verification limited to MinIO/S3 (FTP/SFTP/OBS/OSS/COS excluded due to no test service).
 
 </details>
 
@@ -253,6 +245,9 @@ A: Make sure Redis is running, then complete the puzzle verification. The develo
 
 **Q: Can I use only the Web app?**  
 A: Yes. `frontend/web` runs independently; the mobile project is optional.
+
+**Q: How do I trim modules?**  
+A: Edit `ENABLED_MODULES` in `backend/app/config/setting.py`; endpoints and initialization are unloaded automatically.
 
 **Q: How should production initialize the database?**  
 A: Run `uv run alembic upgrade head`; do not rely on `create_all`.

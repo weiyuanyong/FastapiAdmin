@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>外部关联数据实时获取 · 多元数据感知 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.seg2{display:inline-flex;background:var(--sunken-2);border:1px solid var(--bd);border-radius:9px;overflow:hidden}
+.seg2 b{padding:6px 13px;font-size:12px;color:var(--ink-2);cursor:pointer;font-weight:500;transition:.15s}
+.seg2 b.on{background:rgba(56,189,248,.16);color:var(--cyan)}
+.cap{font-size:11.5px;color:var(--ink-3);line-height:1.6}
+.exrow{display:flex;align-items:center;gap:8px;padding:5px 9px;border-radius:7px;background:var(--sunken);border:1px solid var(--bd-2);margin-bottom:5px;font-size:11px}
+.kdot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.lvchip{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-2)}
+.lvchip i{width:9px;height:9px;border-radius:3px;display:inline-block}
+.golab{display:inline-flex;align-items:center;gap:7px;font-size:12px;text-decoration:none;
+  color:var(--cyan);padding:7px 14px;border-radius:8px;background:var(--sunken);
+  border:1px solid var(--bd);transition:.16s}
+.golab:hover{border-color:var(--cyan);background:var(--sunken-2)}
+
+/* 气象实况：时间牌压在地图左上角。地图本身留白，牌子带半透明底并做模糊，
+   万一压到地市标注也不影响读数。 */
+.wxwrap{position:relative}
+.wxstamp{position:absolute;left:4px;top:2px;z-index:6;pointer-events:none;
+  padding:7px 12px 8px;border-radius:11px;
+  /* 底衬不能用 var(--panel)：本站没定义这个变量，color-mix 会整条失效变全透明。
+     深浅两套各给确定值，文字色仍走 --ink（确认存在且随主题变）。 */
+  background:rgba(9,16,30,.52);border:1px solid var(--bd-2);backdrop-filter:blur(5px)}
+body.light .wxstamp{background:rgba(255,255,255,.80)}
+.wxstamp .t{font-family:var(--mono);font-size:30px;font-weight:700;line-height:1.02;
+  letter-spacing:.5px;color:var(--ink);display:block}
+.wxstamp .d{font-size:11px;color:var(--ink-3);margin-top:3px;display:block;letter-spacing:.2px}
+.wxbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:7px;min-height:24px}
+.wxlive{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;
+  padding:3px 9px;border-radius:20px;border:1px solid var(--bd-2);background:var(--sunken)}
+.wxlive i{width:7px;height:7px;border-radius:50%;background:var(--mint);
+  box-shadow:0 0 0 0 rgba(52,211,153,.55);animation:wxp 2s infinite}
+.wxlive.stale i{background:var(--amber);animation:none}
+.wxlive.stale{color:var(--amber)}
+@keyframes wxp{0%{box-shadow:0 0 0 0 rgba(52,211,153,.5)}
+  70%{box-shadow:0 0 0 6px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+@media (prefers-reduced-motion:reduce){.wxlive i{animation:none}}
+.wxbtn{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer;
+  padding:3px 11px;border-radius:20px;color:var(--ink-2);
+  background:var(--sunken);border:1px solid var(--bd);transition:.16s;font-family:inherit}
+.wxbtn:hover{border-color:var(--cyan);color:var(--cyan)}
+.wxbtn[disabled]{opacity:.5;cursor:default}
+.wxbtn svg{width:11px;height:11px}
+.wxbtn.spin svg{animation:wxr .9s linear infinite}
+@keyframes wxr{to{transform:rotate(360deg)}}
+.extag{display:inline-block;font-size:10px;padding:0 5px;border-radius:4px;line-height:15px;
+  background:rgba(52,211,153,.18);color:var(--mint);margin-left:5px}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main"><div id="root"></div></main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'sense-external',crumb:['多元数据感知','外部关联数据实时获取']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="carbon-model.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+/* 数据现存于 zhejiang_vpp_data_extend(编造数据独立库),经 /api/ext/price-tou 读取;
+   取不到时回落到本文件内的常量,页面照常渲染。 */
+function _extFetch(path, tries, wait){
+  tries=(tries==null)?2:tries; wait=(wait==null)?400:wait;
+  var base=(window.VPP_API_BASE!=null)?window.VPP_API_BASE
+    :(location.pathname.match(/^\/(vpp[\w-]*)\//)?('/'+location.pathname.split('/')[1]):'');
+  return fetch(base+path).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    ['catch'](function(e){
+      if(tries<=0) return null;
+      return new Promise(function(res){setTimeout(res,wait);}).then(function(){return _extFetch(path,tries-1,wait*2);});
+    });
+}
+Promise.all([MDReady, _extFetch('/api/ext/price-tou')]).then(function(_a){
+  var md=_a[0], _D=_a[1];
+  var root=document.getElementById('root'), times=md.meta.times, cf=md.meta.gridCarbonFactor, cea=md.meta.ceaCarbonPrice;
+
+  // 全省 11 地市(以 masterdata.cities 为准)。
+  // 气象覆盖数不能再取 masterdata.weatherCities —— 那是历史表 ods_weather_data 的
+  // 口径(缺丽水,只有 10 市),而本页地图早已改走实时源(11 市全覆盖),
+  // 两个数摆在同一屏上会自相矛盾。改为由 paintWx 按当前实际取到数据的城市数回填。
+  var CITY11=md.cities.map(function(c){return c.name;}).sort();
+
+  var html=EXT.pageHead('外部关联数据实时获取',
+    '气象、电网碳排因子、碳配额碳价、分时电价四类外部数据实时获取');
+
+  /* 四类数据源的接口状态并入 KPI 行:sub 前的圆点标在线状态(有实际取到数据即为在线),
+     后接该数据源实际取到的口径/数量,不写死延迟数字。                              */
+  function srcSub(ok,text){
+    return '<span class="kdot" style="background:'+(ok?EXT.C.mint:EXT.C.amber)+'"></span>'+text;
+  }
+  html+=EXT.kpiRow([
+    {label:'电网碳排因子',value:cf,unit:'kgCO₂/kWh',color:EXT.C.mint,
+     sub:srcSub(cf>0,'浙江省 2023 年 · 公告 2025 年第 47 号')},
+    {label:'CEA 碳价',value:cea,unit:'元/吨',color:EXT.C.teal,sub:srcSub(cea>0,'全国碳市场近月')},
+    {label:'气象覆盖',value:'<span id="kpiWxN">—</span>',unit:'城',color:EXT.C.cyan,
+     sub:'<span id="kpiWxSub">'+srcSub(true,'全省 '+CITY11.length+' 地市')+'</span>'},
+    {label:'分时电价档位',value:4,unit:'档',color:EXT.C.amber,sub:srcSub(true,'工商业目录（尖/峰/平/谷）')}
+  ]);
+
+  /* 年际趋势卡:官方历年发布值 + 结构趋势外推。
+     与下方分月曲线共同构成电碳因子的两个时间尺度。 */
+  html+=EXT.card('电网碳排因子年际趋势',
+    '<div id="chTrend" style="height:262px"></div>'+
+    '<div class="cap" id="trendNote" style="padding-top:9px"></div>',{badge:'官方发布值'});
+
+  // 碳排因子:分月曲线,由各月电源结构算出(见 carbon-model.js)
+  /* 电源结构三分量:本地非化石、本地火电、外来受电。
+     因子的月度走势由三者此消彼长直接决定。 */
+  html+=EXT.card('电源结构三分量',
+    '<div id="chStruct" style="height:250px"></div>'+
+    '<div class="cap" id="structNote" style="padding-top:9px"></div>',{badge:'本地非化石 / 本地火电 / 外来受电'});
+
+  html+=EXT.card('电网碳排因子分月曲线',
+    '<div id="chCarbon" style="height:300px"></div>'+
+    '<div class="cap" id="carbonNote" style="padding-top:8px"></div>'+
+    '<div style="padding-top:11px"><a class="golab" href="sense__carbon-factor.html">'+
+    '设定参数并执行测算 →</a></div>',{badge:'十二个月'});
+
+  // 气象:11 地市地图 + 极端天气历史记录
+  html+=EXT.card('气象环境数据',
+    '<div class="wxbar">'+
+      '<span class="wxlive" id="wxLive"><i></i><span id="wxLiveTx">连接中…</span></span>'+
+      '<span id="wMapTitle" style="font-size:12px;color:var(--ink-2)"></span>'+
+      '<button class="wxbtn" id="wxBtn" type="button" title="立即刷新">'+
+        '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" '+
+          'stroke-linecap="round"><path d="M14 8a6 6 0 1 1-1.8-4.3"/><path d="M14 2v4h-4"/></svg>'+
+        '<span id="wxBtnTx">刷新</span></button>'+
+      '<span id="wxNext" style="font-size:11px;color:var(--ink-3);font-family:var(--mono)"></span>'+
+    '</div>'+
+    '<div style="display:grid;grid-template-columns:1.7fr 1fr;gap:16px">'+
+      '<div class="wxwrap">'+
+        '<div class="wxstamp"><span class="t" id="wxClock">--:--</span>'+
+          '<span class="d" id="wxDate">北京时间</span></div>'+
+        '<div id="chWeather" style="height:430px"></div>'+
+      '</div>'+
+      '<div>'+
+        '<div style="font-size:12px;color:var(--ink-2);margin-bottom:8px" id="exTitle">极端天气历史记录</div>'+
+        '<div id="extremeList" style="max-height:452px;overflow-y:auto"></div>'+
+      '</div>'+
+    '</div>',{badge:'11 地市逐城'});
+
+  // 分时电价 峰平谷尖 可切季节
+  html+=EXT.card('分时电价时段',
+    '<div style="margin-bottom:12px"><span class="seg2" id="segSeason"><b class="on" data-s="summer">夏季(7-9月)</b><b data-s="winter">冬季(12-2月)</b><b data-s="normal">平季</b></span></div>'+
+    '<div id="chPrice" style="height:260px"></div>'+
+    '<div id="priceLegend" style="display:flex;gap:16px;flex-wrap:wrap;padding-top:10px"></div>'+
+    '<div class="cap" id="priceNote" style="padding-top:6px"></div>',{badge:'工商业目录'});
+
+  root.innerHTML=html;
+
+  var base=EXT.echartsBase();
+
+  var CB = window.CARBON.compute({ region: '全省' });
+
+  /* ── 官方电力二氧化碳排放因子序列 ──────────────────────────────
+     电碳因子有两个时间尺度:年际随电源结构逐年演进而缓慢下行(官方一年一发,
+     用于碳排核算),月度随各月电源结构变化而起伏(见下图)。此图为前者。
+     碳排核算应采用主管部门已发布的年度因子,故此处只列公布值,不作年际外推;
+     面向未来年份的测算,由分区分月电碳因子测算页按装机情景给出。          */
+  var H = window.CARBON.HISTORY;
+  var ecT = echarts.init(document.getElementById('chTrend'));
+
+  function drawTrend(){
+    var yrs = H.map(function(r){ return r.y + ' 年'; });
+    var SER = [
+      { n:'浙江', k:'zj',     c:EXT.C.mint,   w:2.8, sz:9 },
+      { n:'华东', k:'ec',     c:EXT.C.cyan,   w:2.0, sz:7 },
+      { n:'全国', k:'cn',     c:EXT.C.violet, w:2.0, sz:7 },
+      { n:'全国化石能源电力', k:'fossil', c:EXT.C.rose, w:2.0, sz:7 }
+    ];
+    ecT.setOption({backgroundColor:'transparent',textStyle:base.textStyle,
+      legend:{top:0,left:0,itemWidth:11,itemHeight:11,itemGap:14,
+        textStyle:{color:base._AT,fontSize:11},data:SER.map(function(x){return x.n;})},
+      grid:{left:8,right:20,top:40,bottom:24,containLabel:true},
+      tooltip:{trigger:'axis',backgroundColor:base.tooltip.backgroundColor,
+        borderColor:base.tooltip.borderColor,textStyle:base.tooltip.textStyle,
+        formatter:function(a){
+          var r=H[a[0].dataIndex];
+          return r.y+' 年<br/>'+a.map(function(x){
+            return x.marker+x.seriesName+' <b>'+(+x.value).toFixed(4)+'</b>';}).join('<br/>')
+            +'<br/>来源：'+r.doc;
+        }},
+      xAxis:{type:'category',data:yrs,axisLine:{lineStyle:{color:base._AX}},
+        axisLabel:{color:base._AT,fontSize:10.5}},
+      yAxis:{type:'value',name:'kgCO₂/kWh',scale:true,
+        nameTextStyle:{color:base._AT,fontSize:9},axisLabel:{color:base._AT,fontSize:9},
+        splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      series:SER.map(function(x){
+        return {name:x.n,type:'line',data:H.map(function(r){return +r[x.k].toFixed(4);}),
+          symbol:'circle',symbolSize:x.sz,lineStyle:{width:x.w,color:x.c},itemStyle:{color:x.c},
+          label:x.k==='zj'?{show:true,position:'top',fontSize:10.5,color:base._AT,
+            formatter:function(p){return (+p.value).toFixed(4);}}:{show:false}};
+      })},true);
+
+    var a=H[0], b=H[H.length-1];
+    document.getElementById('trendNote').innerHTML=
+      '浙江省官方值由 '+a.y+' 年 <b>'+a.zj+'</b> 降至 '+b.y+' 年 <b>'+b.zj+'</b>，'
+      +'累计下降 '+Math.abs((b.zj/a.zj-1)*100).toFixed(2)+'%；'
+      +'同期华东由 '+a.ec+' 降至 '+b.ec+'，全国由 '+a.cn+' 降至 '+b.cn+'。'
+      +'降幅由<b>本地非化石电源增长、外来受电规模扩大、本地火电占比下降</b>三者共同贡献。'
+      +'同期全国化石能源电力因子由 '+a.fossil+' 降至 '+b.fossil+'，'
+      +'降幅仅 '+Math.abs((b.fossil/a.fossil-1)*100).toFixed(2)+'%——'
+      +'说明省级因子的下行主要来自<b>电源结构变化</b>，而不是火电机组本身效率的提升。'
+      +'<br><b>电碳因子存在两个时间尺度</b>：年际尺度随电源结构逐年演进而缓慢下行，'
+      +'官方一年一发，是碳排核算的法定口径，本平台不对其作年际外推；'
+      +'月度尺度随各月电源结构变化而起伏（见下图，月度极差 '
+      +((Math.max.apply(null,CB.ef)/Math.min.apply(null,CB.ef)-1)*100).toFixed(1)+'%），'
+      +'用于分月核算与运行参考。'
+      +'<br>另有一个与二者都不同的口径：<b>边际排放因子</b>，'
+      +'回答"多用或少用一度电系统排放变化多少"，'
+      +'用于调节动作的碳效益评价，本平台算得尖峰与高峰 '+CB.mef.efPeak.toFixed(4)
+      +'、平段与低谷 '+CB.mef.efBase.toFixed(4)+' kgCO₂/kWh，'
+      +'详见分区分月电碳因子测算页。';
+  }
+
+  /* ── 电网碳排因子分月曲线 ──────────────────────────────────────
+     时间颗粒度取月,与可援引的公开统计口径相匹配,每个输出值均可回溯至数据来源。
+     曲线由 carbon-model.js 按分类电源合成法逐月算出:各月电源结构 × 各类
+     电源排放强度的加权平均。输入全部外生,与调节策略之间无循环依赖。      */
+  var ecC = echarts.init(document.getElementById('chCarbon'));
+
+  function drawCarbon(){
+    var mn=Math.min.apply(null,CB.ef), mx=Math.max.apply(null,CB.ef);
+    var iMn=CB.ef.indexOf(mn), iMx=CB.ef.indexOf(mx);
+    ecC.setOption({backgroundColor:'transparent',textStyle:base.textStyle,
+      /* 标题占 0~38,图例独占 44~64 一行,grid 从 78 起 —— 三者各让一行不重叠 */
+      title:{text:'分月电碳因子与电源结构',subtext:'十二个月　因子 kgCO₂/kWh　结构 亿kWh',
+        left:0,top:0,textStyle:{fontSize:13,color:base._AT,fontWeight:600},
+        subtextStyle:{fontSize:10.5,color:base._AT,opacity:.7}},
+      legend:{top:44,left:0,itemWidth:11,itemHeight:8,itemGap:14,
+        textStyle:{fontSize:10.5,color:base._AT},
+        data:['新能源','核电与水电','外来受电','火电','电碳因子']},
+      grid:{left:8,right:18,top:94,bottom:22,containLabel:true},
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow'},
+        backgroundColor:base.tooltip.backgroundColor,
+        borderColor:base.tooltip.borderColor,textStyle:base.tooltip.textStyle},
+      xAxis:{type:'category',data:CB.months,axisLine:{lineStyle:{color:base._AX}},
+        axisLabel:{color:base._AT,fontSize:10.5}},
+      yAxis:[
+        /* 双轴保留轴名以区分左右;nameGap 收紧 + grid.top 下移,避开上方图例行 */
+        {type:'value',name:'亿kWh',nameGap:8,nameTextStyle:{color:base._AT,fontSize:9},
+         axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+        {type:'value',name:'kgCO₂/kWh',scale:true,nameGap:8,nameTextStyle:{color:base._AT,fontSize:9},
+         min:function(v){return +(v.min-(v.max-v.min)*0.9).toFixed(3);},
+         max:function(v){return +(v.max+(v.max-v.min)*0.25).toFixed(3);},
+         axisLabel:{color:base._AT,fontSize:9},splitLine:{show:false}}
+      ],
+      series:[
+        {name:'新能源',type:'bar',stack:'g',barWidth:'56%',itemStyle:{color:EXT.C.mint},
+         data:CB.mix.map(function(m){return +(m.g.pv+m.g.wind+m.g.bio).toFixed(1);})},
+        {name:'核电与水电',type:'bar',stack:'g',itemStyle:{color:EXT.C.violet},
+         /* 不含抽蓄:抽蓄放电是二次电量,其对应的抽水耗电已由其他机组发过一次,
+            电碳因子模型的月度电源结构里已按此剔除,这里若再计入就成了重复计量。 */
+         data:CB.mix.map(function(m){return +(m.g.nuke+m.g.hydro).toFixed(1);})},
+        {name:'外来受电',type:'bar',stack:'g',itemStyle:{color:EXT.C.cyan},
+         data:CB.mix.map(function(m){return +m.g.dc.toFixed(1);})},
+        {name:'火电',type:'bar',stack:'g',itemStyle:{color:'#94A3B8'},
+         data:CB.mix.map(function(m){return +(m.g.coal+m.g.gas).toFixed(1);})},
+        {name:'电碳因子',type:'line',yAxisIndex:1,symbol:'circle',symbolSize:7,
+         data:CB.ef.map(function(v){return +v.toFixed(4);}),
+         lineStyle:{width:2.8,color:EXT.C.amber},itemStyle:{color:EXT.C.amber},
+         markLine:{silent:true,symbol:'none',
+           data:[{yAxis:CB.official,lineStyle:{color:EXT.C.rose,type:'dashed',width:1.4},
+                  label:{formatter:'官方年度值 '+CB.official,fontSize:10,
+                         color:EXT.C.rose,position:'insideEndTop',distance:[0,2]}}]}}
+      ]},true);
+
+    document.getElementById('carbonNote').innerHTML=
+      '全年最低 <b>'+mn.toFixed(4)+'</b>（'+CB.months[iMn]+'，汛期水电与新能源出力占比高），'+
+      '最高 <b>'+mx.toFixed(4)+'</b>（'+CB.months[iMx]+'，迎峰时段火电顶峰出力），'+
+      '月度极差 '+((mx/mn-1)*100).toFixed(1)+'%；年度加权平均 '+CB.annualAvg.toFixed(4)+'。'+
+      '<br>时间颗粒度取<b>月</b>，与可援引的公开统计口径相匹配：'+
+      '分电源装机容量、年利用小时数与各类电源的月度出力特性均有公开数据支撑，'+
+      '每一个输出值均可回溯至具体数据来源。'+
+      '因子的月度变化来自<b>电源结构随月份变化</b>。'+
+      '本曲线由分类电源合成法逐月合成，官方年度值由统计核算法得出，'+
+      '二者同属计算值，区别在于方法、口径与发布频率。'+
+      '计算方法、输入数据与文献出处见「分区分月电碳因子测算」。';
+  }
+
+  /* ── 电源结构三分量 ────────────────────────────────────────────
+     因子为什么这样走,看这张图即可:非化石占比升则因子降,火电占比升则因子涨。 */
+  /* 本地非化石不含抽蓄 —— 理由同上:抽蓄放电为二次电量,模型的月度结构里没有该项。 */
+  var LOC_NF=['nuke','wind','pv','bio','hydro'], LOC_TH=['coal','gas'];
+  var ecS = echarts.init(document.getElementById('chStruct'));
+
+  function drawStruct(){
+    function pct(m,ks){ var s=0; ks.forEach(function(k){s+=m.g[k];}); return +(s/m.gen*100).toFixed(1); }
+    var nf=CB.mix.map(function(m){return pct(m,LOC_NF);});
+    var th=CB.mix.map(function(m){return pct(m,LOC_TH);});
+    var dc=CB.mix.map(function(m){return pct(m,['dc']);});
+    function avg(a){ return a.reduce(function(x,y){return x+y;},0)/a.length; }
+
+    ecS.setOption({backgroundColor:'transparent',textStyle:base.textStyle,
+      /* 图例独占顶部一行,grid 下移让开 —— 标题由卡片头承担,图内不再重复画标题 */
+      legend:{top:0,left:0,itemWidth:11,itemHeight:8,itemGap:16,
+        textStyle:{fontSize:10.5,color:base._AT},
+        data:['本地非化石','本地火电','外来受电']},
+      grid:{left:8,right:18,top:34,bottom:22,containLabel:true},
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow'},
+        backgroundColor:base.tooltip.backgroundColor,
+        borderColor:base.tooltip.borderColor,textStyle:base.tooltip.textStyle,
+        valueFormatter:function(v){ return v+' %'; }},
+      xAxis:{type:'category',data:CB.months,axisLine:{lineStyle:{color:base._AX}},
+        axisLabel:{color:base._AT,fontSize:10.5}},
+      yAxis:{type:'value',max:100,axisLabel:{color:base._AT,fontSize:9,formatter:'{value}%'},
+        splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      series:[
+        {name:'本地非化石',type:'bar',stack:'s',barWidth:'56%',itemStyle:{color:EXT.C.mint},data:nf},
+        {name:'本地火电',type:'bar',stack:'s',itemStyle:{color:'#94A3B8'},data:th},
+        {name:'外来受电',type:'bar',stack:'s',itemStyle:{color:EXT.C.cyan},data:dc}
+      ]},true);
+
+    document.getElementById('structNote').innerHTML=
+      '年度口径：本地非化石 <b>'+avg(nf).toFixed(1)+'%</b>、本地火电 <b>'+avg(th).toFixed(1)
+      +'%</b>、外来受电 <b>'+avg(dc).toFixed(1)+'%</b>。'
+      +'非化石占比最高的 '+CB.months[nf.indexOf(Math.max.apply(null,nf))]
+      +'（'+Math.max.apply(null,nf).toFixed(1)+'%）对应全年因子最低，'
+      +'火电占比最高的 '+CB.months[th.indexOf(Math.max.apply(null,th))]
+      +'（'+Math.max.apply(null,th).toFixed(1)+'%）对应因子最高——'
+      +'<b>因子的月度走势由这三个分量的此消彼长直接决定</b>，与负荷高低无关。';
+  }
+
+  /* 两张图的实际绘制入口。上一版整块替换时误删了这两行调用,
+     函数定义还在、却从未执行 —— 异常被 MDReady.then 的 Promise 链吞掉,
+     控制台不报错,页面只是空白。改动图表代码后务必确认调用点还在。 */
+  drawTrend();
+  drawStruct();
+  drawCarbon();
+  window.addEventListener('vpp:themechange', function(){
+    base = EXT.echartsBase(); drawTrend(); drawStruct(); drawCarbon();
+  });
+
+  /* ── 气象环境数据 ──────────────────────────────────────────────
+     实时实况:11 地市当前气温,数据由 etl/fetch_weather.py 每 15 分钟从
+     Open-Meteo 取回写入 ods_weather_live,页面每 60 秒回读一次并显示数据时间。
+     取不到时退回 masterdata 的极端日快照,并在标题上写明是快照——
+     宁可显示"这是几号的快照",也不要让人以为一张静态图是实时的。 */
+  var ecW=null, WXLIVE=null, wxTimer=null;
+
+  function wxAgeText(sec){
+    if(sec==null) return '';
+    if(sec<90)   return '刚刚';
+    if(sec<3600) return Math.round(sec/60)+' 分钟前';
+    return (sec/3600).toFixed(1)+' 小时前';
+  }
+  function wxFallback(){                       // 实时取不到时的快照兜底
+    var byDay={};
+    md.extremeDays.forEach(function(e){ (byDay[e.d]=byDay[e.d]||{})[e.city]=e; });
+    var topDay=Object.keys(byDay).sort(function(a,b){
+      var n=Object.keys(byDay[b]).length-Object.keys(byDay[a]).length;
+      return n!==0?n:(a<b?1:-1);
+    })[0];
+    var rec=byDay[topDay]||{};
+    return {title:topDay+' 各地市最高气温（历史快照）',
+            live:false, obs:'', snapDay:topDay, age:null,
+            data:CITY11.map(function(c){
+              var e=rec[c];
+              return e?{name:c,value:e.tmax,tmin:e.tmin,rain:e.rain,wind:e.wind}
+                      :{name:c,value:null};
+            })};
+  }
+  function wxFromLive(j){
+    var byCity={};
+    (j.rows||[]).forEach(function(r){ byCity[r.city]=r; });
+    // 观测时刻由地图左上角的时间牌单独显示（大字），这里只留覆盖范围
+    return {title:'各地市实时气温　'+(j.cities||0)+'/'+CITY11.length+' 地市',
+            live:true,
+            obs:j.obs_time||'', age:j.age_sec,
+            data:CITY11.map(function(c){
+              var r=byCity[c];
+              return r?{name:c,value:r.temperature,tmin:r.tmin_today,tmax:r.tmax_today,
+                        app:r.apparent,hum:r.humidity,ws:r.wind_speed,wl:r.wind_level,
+                        prcp:r.precipitation,pday:r.prcp_today,text:r.weather_text}
+                      :{name:c,value:null};
+            })};
+  }
+  function paintWx(v){
+    var el=document.getElementById('wMapTitle');
+    if(el) el.textContent=v.title;
+    // 时间牌：时:分 走大字，日期与「北京时间」走小字
+    var ck=document.getElementById('wxClock'), dt=document.getElementById('wxDate');
+    // 兜底快照没有观测时刻,大字位留破折号,日期行写清是哪天的快照,
+    // 免得显示成 00:00 被当成真实时间
+    if(ck) ck.textContent=v.live?((v.obs||'').slice(11,16)||'--:--'):'——';
+    if(dt) dt.textContent=v.live?(((v.obs||'').slice(0,10)||'')+'　北京时间')
+                                :((v.snapDay||'')+'　历史快照');
+    // 实时指示：绿点=实时，琥珀=快照兜底
+    var lv=document.getElementById('wxLive'), tx=document.getElementById('wxLiveTx');
+    if(lv&&tx){
+      lv.className='wxlive'+(v.live?'':' stale');
+      tx.textContent=v.live?('实时　'+wxAgeText(v.age)):'历史快照·非实时';
+    }
+    // KPI「气象覆盖」跟着地图当前实际有数的城市数走，两处口径始终一致。
+    // 但只在实时态报数：兜底快照取的是某一天的极端记录，只有那天命中的几个市有值，
+    // 拿它当覆盖数会报出「覆盖 4 城」这种既不对也没法解释的数字。
+    var kn=document.getElementById('kpiWxN'), ks=document.getElementById('kpiWxSub');
+    if(kn) kn.textContent=v.live?v.data.filter(function(x){return x.value!=null;}).length:'—';
+    if(ks) ks.innerHTML=srcSub(v.live,'全省 '+CITY11.length+' 地市');
+    if(!ecW) return;
+    var vals=v.data.filter(function(x){return x.value!=null;}).map(function(x){return x.value;});
+    if(!vals.length) return;
+    ecW.setOption({
+      visualMap:{min:Math.min.apply(null,vals),max:Math.max.apply(null,vals)},
+      series:[{data:v.data}]
+    });
+  }
+  function loadWx(first){
+    return VPP.api('/api/sense/weather-live').then(function(j){
+      if(j&&j.rows&&j.rows.length){ WXLIVE=j; paintWx(wxFromLive(j)); return true; }
+      throw new Error('empty');
+    })['catch'](function(){
+      if(first) paintWx(wxFallback());
+      return false;
+    });
+  }
+
+  fetch('assets/zhejiang.geo.json').then(function(r){return r.json();}).then(function(geo){
+    geo.features.forEach(function(f){ if(f.properties&&f.properties.name) f.properties.name=f.properties.name.replace('市',''); });
+    echarts.registerMap('zhejiang',geo);
+    ecW=echarts.init(document.getElementById('chWeather'));
+    ecW.setOption({backgroundColor:'transparent',
+      tooltip:{trigger:'item',backgroundColor:base.tooltip.backgroundColor,borderColor:base.tooltip.borderColor,textStyle:base.tooltip.textStyle,
+        formatter:function(p){
+          var x=p.data;
+          if(!x||x.value==null) return '<b>'+p.name+'</b><br/>暂无数据';
+          if(x.text!=null){                     // 实时实况
+            return '<b>'+x.name+'　'+x.text+'</b>'
+              +'<br/>当前 '+x.value+'℃　体感 '+x.app+'℃'
+              +'<br/>湿度 '+x.hum+'%　风 '+x.ws+' km/h（'+x.wl+' 级）'
+              +'<br/>今日 '+x.tmin+' ~ '+x.tmax+'℃'
+              +(x.pday?'<br/>今日累计降水 '+x.pday+' mm':'')
+              +(x.prcp?'<br/>当前小时降水 '+x.prcp+' mm':'');
+          }
+          return '<b>'+x.name+'</b><br/>最高 '+x.value+'℃<br/>最低 '+x.tmin+'℃'+
+                 (x.rain?'<br/>降雨 '+x.rain+' mm':'')+
+                 (x.wind?'<br/>最大风速 '+x.wind+' m/s':'');
+        }},
+      // 低温→高温 走浅绿→浅黄→浅红,整体保持浅色以便深色标注压在上面仍可读
+      visualMap:{min:0,max:40,right:10,bottom:12,text:['高','低'],
+        textStyle:{color:base._AT,fontSize:10},calculable:true,
+        inRange:{color:['#86EFAC','#FDE68A','#FCA5A5']},seriesIndex:0},
+      series:[{type:'map',map:'zhejiang',roam:false,zoom:1.12,data:[],
+        // 标注加大到 12px,深色字 + 白色描边光晕,压在任意渐变色上都能看清;
+        // 图形放不下时由 labelLayout 沿 Y 向自动错位避让,不隐藏任何一个地市
+        label:{show:true,fontSize:12,fontWeight:600,lineHeight:15,
+          color:'#0F2238',textBorderColor:'rgba(255,255,255,.85)',textBorderWidth:2.5,
+          formatter:function(p){
+            var x=p.data;                       // 地图只标城市名与气温
+            return p.name+(!x||x.value==null?'':'\n'+x.value+'℃');
+          }},
+        labelLayout:{moveOverlap:'shiftY',hideOverlap:false},
+        itemStyle:{borderColor:'rgba(255,255,255,.55)',borderWidth:1,areaColor:'rgba(140,170,225,.10)'},
+        emphasis:{itemStyle:{areaColor:'#FDE68A'},label:{color:'#0F2238'}}}]},true);
+    // 底图就位。实况已回来就用缓存重绘；还在路上就什么都不做——
+    // 那一趟结束时会自己调 paintWx，此时 ecW 已就位，不必重复请求一次
+    if(WXLIVE) paintWx(wxFromLive(WXLIVE));
+    else if(!wxBusy) loadWx(true);
+  })['catch'](function(){
+    document.getElementById('chWeather').innerHTML=
+      '<div class="cap" style="padding:24px 0;text-align:center">地图底图加载失败</div>';
+  });
+
+  /* 极端天气历史记录:历史部分来自 ods_weather_data(截至昨日,10 地市),
+     今日部分由实况表判定(11 地市,含历史表没有的丽水),两边分界按北京时间,
+     所以今天刚达到极端的地市会在一次刷新内进入列表顶部。
+     判据用气象口径(高温≥35℃/低温≤0℃/暴雨≥50mm/大雨25~50mm/大风≥6级/
+     雨雪冰冻≤0℃且≥0.5mm),与场景库的「调节触发阈值」是两套口径,不混用。 */
+  var EX_COLOR={'高温':EXT.C.rose,'暴雨':EXT.C.violet,'大雨':EXT.C.cyan,
+                '大风':EXT.C.teal,'低温':EXT.C.sky||EXT.C.cyan,'雨雪冰冻':EXT.C.amber,
+                '强对流':EXT.C.amber};
+  var EXDATA=null;
+
+  function exRow(d){
+    var c=EX_COLOR[d.type]||EXT.C.amber;
+    return '<div class="exrow" title="最高 '+d.tmax+'℃　最低 '+d.tmin+'℃　'+
+             '日降水 '+d.rain+' mm　最大风 '+d.wind+' km/h（'+d.wind_level+' 级）">'+
+      '<span style="color:'+c+';font-weight:600">'+d.type+'</span>'+
+      '<span style="color:var(--ink)">'+d.city+'</span>'+
+      '<span style="color:var(--ink-3);font-family:var(--mono);font-size:10.5px">'+d.d+'</span>'+
+      (d.live?'<span class="extag">今日</span>':'')+
+      '<span style="margin-left:auto;font-family:var(--mono);color:var(--ink)">'+d.value+'</span></div>';
+  }
+
+  function paintEx(j){
+    var list=(j.today||[]).concat(j.rows||[]);
+    // 标题不写地市数、不写条数：地市数会和地图的「11/11 地市」对不上(历史表缺丽水),
+    // 条数是查询命中总数、跟列表实际渲染的条数也不是一回事 —— 两个都只会招来追问
+    var box=document.getElementById('extremeList');
+    if(box){
+      // 内容没变就不重画：每 60 秒无脑重写 innerHTML 会把用户滚到一半的列表弹回顶部。
+      // 真有更新时也先记下滚动位置再还原。
+      var sig=list.length+'|'+list.map(function(x){return x.d+x.city+x.type+x.value;}).join(',');
+      if(box.__sig!==sig){
+        var top=box.scrollTop;
+        box.innerHTML=list.length?list.map(exRow).join(''):
+          '<div class="cap" style="padding:16px 0;text-align:center">暂无记录</div>';
+        box.scrollTop=top;
+        box.__sig=sig;
+      }
+    }
+  }
+
+  // 首屏先用 masterdata 里的极端日铺一版,接口回来再覆盖,避免右栏空着等一次往返
+  (function seedEx(){
+    var seed=(md.extremeDays||[]).slice(0,60).map(function(e){
+      var t=(e.tmax>=35)?'高温':(e.tmin<=0?'低温':'大雨');
+      return {d:e.d,city:e.city,type:t,types:[t],tmax:e.tmax,tmin:e.tmin,
+              rain:e.rain||0,wind:0,wind_level:0,live:false,
+              value:(t==='高温'?e.tmax:(t==='低温'?e.tmin:e.rain))+(t==='大雨'?' mm':'℃')};
+    });
+    var box=document.getElementById('extremeList');
+    if(box&&seed.length) box.innerHTML=seed.map(exRow).join('');
+  })();
+
+  function loadEx(){
+    return VPP.api('/api/sense/weather-extreme?limit=200').then(function(j){
+      if(!j||j.error) throw new Error(j&&j.error||'empty');
+      EXDATA=j; paintEx(j); return true;
+    })['catch'](function(){ return false; });
+  }
+
+  /* ── 实时刷新 ────────────────────────────────────────────────────
+     上游 15 分钟取一次数，页面 60 秒回读一次，把新值尽快搬到屏幕上；
+     地图与极端记录同一拍刷新，避免两栏显示的时刻对不上。
+     标签页切到后台就停表，回到前台立刻补一次 —— 不在后台空跑。       */
+  var WX_EVERY=60, wxNextAt=0, wxTick=null, wxBusy=false;
+
+  function wxCountdown(){
+    var el=document.getElementById('wxNext');
+    if(!el) return;
+    if(wxBusy){ el.textContent='刷新中…'; return; }
+    var left=Math.max(0,Math.round((wxNextAt-Date.now())/1000));
+    el.textContent=left+' 秒后自动刷新';
+  }
+  function refreshAll(first){
+    if(wxBusy) return Promise.resolve();
+    wxBusy=true;
+    var btn=document.getElementById('wxBtn');
+    if(btn){ btn.disabled=true; btn.className='wxbtn spin'; }
+    wxCountdown();
+    return Promise.all([loadWx(first),loadEx()])['finally'](function(){
+      wxBusy=false; wxNextAt=Date.now()+WX_EVERY*1000;
+      if(btn){ btn.disabled=false; btn.className='wxbtn'; }
+      wxCountdown();
+    });
+  }
+  function wxStart(){
+    if(wxTimer) return;
+    wxNextAt=Date.now()+WX_EVERY*1000;
+    wxTimer=setInterval(function(){ refreshAll(false); },WX_EVERY*1000);
+    if(!wxTick) wxTick=setInterval(wxCountdown,1000);
+    wxCountdown();
+  }
+  function wxStop(){
+    if(wxTimer){ clearInterval(wxTimer); wxTimer=null; }
+    if(wxTick){ clearInterval(wxTick); wxTick=null; }
+    var el=document.getElementById('wxNext'); if(el) el.textContent='已暂停';
+  }
+
+  (function wireWx(){
+    var btn=document.getElementById('wxBtn');
+    if(btn) btn.addEventListener('click',function(){
+      // 手动刷新后把自动刷新的表也拨回满，免得刚点完一秒就又自动跑一次
+      refreshAll(false).then(function(){
+        if(wxTimer){ clearInterval(wxTimer); wxTimer=null; }
+        wxStart();
+      });
+    });
+    document.addEventListener('visibilitychange',function(){
+      if(document.hidden) wxStop(); else { refreshAll(false); wxStart(); }
+    });
+    refreshAll(true); wxStart();
+  })();
+
+  /* ── 分时电价 ──────────────────────────────────────────────────
+     24 小时全覆盖(0:00~23:00),时段划分与 p01 出力总图的分时电价底色同口径:
+     0-7 谷、8-10 平、11-12 峰、13-16 平、17-20 尖、21 峰、22-23 谷(夏季)。
+     平季不设尖峰时段。                                              */
+  var PRICE=(_D && _D.price && Object.keys(_D.price).length) ? _D.price : {
+    summer:{name:'夏季',尖:1.35,峰:1.12,平:0.68,谷:0.32,
+      seq:['谷','谷','谷','谷','谷','谷','谷','谷','平','平','平','峰','峰','平','平','平','平','尖','尖','尖','尖','峰','谷','谷']},
+    winter:{name:'冬季',尖:1.28,峰:1.08,平:0.66,谷:0.31,
+      seq:['谷','谷','谷','谷','谷','谷','谷','谷','平','平','峰','峰','平','平','平','平','平','尖','尖','尖','峰','峰','谷','谷']},
+    normal:{name:'平季',尖:null,峰:1.02,平:0.64,谷:0.30,
+      seq:['谷','谷','谷','谷','谷','谷','谷','谷','平','平','平','峰','峰','峰','平','平','平','峰','峰','峰','峰','峰','谷','谷']}
+  };
+  var LV=['尖','峰','平','谷'];
+  // 档位配色:固定高亮度色板(不随主题走深色板),白底与深底上都清晰不发闷
+  var COLOR_LV={尖:'#FCA5A5',峰:'#FDBA74',平:'#7DD3FC',谷:'#86EFAC'};
+  var ecP=echarts.init(document.getElementById('chPrice'));
+  function drawPrice(s){
+    var p=PRICE[s], hrs=[]; for(var h=0;h<24;h++) hrs.push((h<10?'0':'')+h+':00');
+    var data=p.seq.map(function(lv){return {value:p[lv],itemStyle:{color:COLOR_LV[lv]},lv:lv};});
+    ecP.setOption({backgroundColor:'transparent',grid:{left:8,right:14,top:26,bottom:24,containLabel:true},
+      tooltip:{trigger:'axis',backgroundColor:base.tooltip.backgroundColor,borderColor:base.tooltip.borderColor,textStyle:base.tooltip.textStyle,
+        formatter:function(a){var d=a[0];return d.axisValue+'<br/>'+d.data.lv+'段 '+d.data.value+' 元/kWh';}},
+      xAxis:{type:'category',data:hrs,axisLabel:{color:base._AT,fontSize:9,interval:1},axisLine:{lineStyle:{color:base._AX}}},
+      yAxis:{type:'value',name:'元/kWh',nameTextStyle:{color:base._AT,fontSize:9},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      series:[{type:'bar',data:data,barWidth:'62%',itemStyle:{borderRadius:[3,3,0,0]},
+        // 逐柱标价格(元/kWh),两位小数
+        label:{show:true,position:'top',fontSize:9,color:base._AT,
+          formatter:function(p){return p.data.value.toFixed(2);}}}]},true);
+
+    // 档位图例:该季节实际出现的档位标价格,平季的尖段标注"平季无尖峰"
+    document.getElementById('priceLegend').innerHTML=LV.map(function(lv){
+      var has=p[lv]!=null&&p.seq.indexOf(lv)>=0;
+      var txt=has?(lv+'段 '+p[lv].toFixed(2)+' 元/kWh'):(lv==='尖'?p.name+'无尖峰':lv+'段 未设');
+      return '<span class="lvchip"'+(has?'':' style="opacity:.55"')+'><i style="background:'+
+             (has?COLOR_LV[lv]:'var(--ink-3)')+'"></i>'+txt+'</span>';
+    }).join('');
+    var cnt={}; p.seq.forEach(function(lv){cnt[lv]=(cnt[lv]||0)+1;});
+    document.getElementById('priceNote').textContent=
+      p.name+'全日 24 小时时段构成：'+LV.filter(function(lv){return cnt[lv];})
+        .map(function(lv){return lv+'段 '+cnt[lv]+' 小时';}).join('，')+
+      '。凌晨 00:00~05:00 为谷段。'+(p.尖==null?'平季不设尖峰时段。':'');
+  }
+  drawPrice('summer');
+  document.getElementById('segSeason').addEventListener('click',function(e){
+    if(e.target.tagName==='B'){[].forEach.call(this.children,function(b){b.classList.remove('on');});e.target.classList.add('on');drawPrice(e.target.dataset.s);}
+  });
+
+  window.addEventListener('resize',function(){ecT.resize();ecS.resize();ecC.resize();if(ecW)ecW.resize();ecP.resize();});
+});
+</script>
+</body>
+</html>

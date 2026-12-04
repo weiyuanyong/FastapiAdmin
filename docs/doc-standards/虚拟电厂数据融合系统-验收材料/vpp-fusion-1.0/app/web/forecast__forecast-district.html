@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>区县负荷 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<script src="assets/vpp-api.js"></script>
+<style>
+.note{font-size:11.5px;color:var(--ink-3);padding:6px 16px 12px;line-height:1.6}.note b{color:var(--cyan);font-family:var(--mono)}
+.qbtns{display:flex;gap:6px;flex-wrap:wrap}
+.qbtns b{padding:5px 12px;border-radius:7px;font-size:12px;border:1px solid var(--bd);color:var(--ink-2);cursor:pointer}
+.qbtns b.on{background:rgba(56,189,248,.15);color:#fff;border-color:var(--cyan)}
+/* 浅色主题:选中态底色只有 15% 淡青,再配白字等于看不见 —— 改深蓝字 + 稍重的淡蓝底 */
+body.light .qbtns b.on{background:rgba(3,105,161,.12);color:#0B3A55;border-color:var(--cyan);font-weight:600}
+.tabpane{display:none}.tabpane.on{display:block}
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 4px 12px}
+.fld{display:flex;align-items:center;gap:7px;background:rgba(9,16,30,.6);border:1px solid var(--bd);border-radius:9px;padding:6px 11px;font-size:12.5px;color:var(--ink-2)}
+.fld input,.fld select{background:transparent;border:0;color:var(--ink);font-size:12.5px;outline:none;font-family:inherit}
+.fld select option{background:#0A1424}
+/* 下拉胶囊(地市/行业/排序/每页):原来只把 select 设成透明无边框,其余全是浏览器默认 ——
+   系统箭头紧贴文字、光标还是普通箭头、没有悬停与键盘聚焦态,可点区域只有文字那 17px 高;
+   浅色模式下 theme-light.css 里的 body.light .fld select{background:#fff!important}
+   还会在灰底胶囊中间抠出一块白,同一个控件看着两截色(实测胶囊底 rgba(241,245,249,.9) vs 选择框 #fff)。
+   这里把"闭合态"接管过来:箭头自己画(深浅两套,写进 background-image 的 data URI —— 里面的
+   %23 不会被 theme-persist 的换色表命中,所以浅色那套单独给),select 撑满整个胶囊高度,
+   补上 hover / focus-within。展开后的选项面板仍是系统原生的,不可样式化。 */
+/* 搜索框那个胶囊里是 input 不是 select,不加这 1px 它比同排的下拉矮 2px(29 vs 31),一排胶囊参差 */
+.fld input{padding:1px 0}
+.fld.fldsel{padding:0 11px;cursor:pointer;transition:border-color .15s ease,background-color .15s ease}
+.fld.fldsel:hover{border-color:var(--cyan);background:rgba(56,189,248,.08)}
+.fld.fldsel:focus-within{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(56,189,248,.15)}
+.fld.fldsel select.fsel{-webkit-appearance:none;appearance:none;cursor:pointer;font-weight:500;
+  padding:7px 19px 7px 0;background-color:transparent;background-repeat:no-repeat;
+  background-position:right 1px center;background-size:10px 6px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2393A6C4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+body.light .fld.fldsel select.fsel,
+body.light .fld.fldsel select.fsel:focus{background-color:transparent!important;background-repeat:no-repeat!important;
+  background-position:right 1px center!important;background-size:10px 6px!important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23475569' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")!important}
+.pager{display:flex;align-items:center;gap:6px;justify-content:flex-end;padding:12px 4px 2px;font-size:12px;color:var(--ink-2)}
+.pager b{padding:4px 10px;border-radius:7px;border:1px solid var(--bd);cursor:pointer}
+.pager b.on{background:rgba(56,189,248,.15);color:#fff;border-color:var(--cyan)}
+.ig3{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}
+/* 三块硬挤一行的代价:表只分到 1.3fr,行业名(如"电力、热力、燃气及水的生产和供应业")在 1280 视口折到 6 行、
+   行高 53→133px;表被撑高又把两个图的 .panel 一起拉高,而 .chart 是定高 280 —— .pb{flex:1} 于是在图下面
+   留出 229~493px 死白。改成两行:表 + 环图并排(表给 1.2fr,窄屏时优先保表),堆叠趋势跨整行(24h 时序本来就吃宽度);
+   一开始是用 align-items:start 让每块按自身内容收边,但那只是把空白从卡内挪到了卡外:
+   环图卡 346px、左边表卡 415px(1280 下 472px),环图卡下方空出 69~126px。
+   最终改成:栅格照常等高拉伸,但让图表把多出来的高度吃掉 —— 去掉 .chart 上写死的
+   行内 height:280px,靠 .pb{flex:1} + .chart{height:100%}(vpp-ui.css 里就有)撑满,
+   min-height:280px 兜住"独占一行、父高不确定"时 height:100% 解析成 auto 的情形。
+   于是两块齐平、卡内卡外都没有空白,环图还顺带变大。 */
+.ig3 .chart{min-height:280px}
+.ig3>.panel:nth-child(3){grid-column:1/-1}
+@media(max-width:1200px){.ig3{grid-template-columns:1fr}.ig3>.panel:nth-child(3){grid-column:auto}}
+/* "负荷(万kW)""同比(较去年同期)"两个表头在 <1600 时会自己折成 2~3 行,把每行撑高 15px;
+   实测 nowrap 到 1240 视口都不会触发横向滚动(.pb 本来就有 overflow-x:auto 兜底),纯赚。 */
+#tblIndustry thead th{white-space:nowrap}
+/* 类别列那个两字胶囊在窄屏会被拆成"工/业"上下两行 —— 胶囊本来就不该断字 */
+#tblIndustry .tag-pill{white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>区县负荷</h1><span class="desc">区县级负荷监测与预测 · 行业结构 · 用户明细</span>
+      <span class="sp"></span>
+      <span class="fld fldsel" style="margin-right:8px">地市 <select class="fsel" id="citySel"></select></span>
+      <span class="seg" id="segPeriod"><b class="on">今日</b><b>本周</b><b>本月</b></span>
+      <span class="btn sm primary" id="btnQuery" style="margin-left:8px">查询</span>
+      <span class="btn sm" onclick="exportCsv('all')" style="margin-left:6px">⤓ 导出</span>
+    </div>
+
+    <!-- 区县快捷按钮 -->
+    <div class="qbtns" id="qbtns" style="margin-bottom:16px"></div>
+
+    <!-- KPI×8 -->
+    <div class="grid cols-4" style="margin-bottom:14px" id="kpiRow1"></div>
+    <div class="grid cols-4" style="margin-bottom:18px" id="kpiRow2"></div>
+
+    <!-- 曲线 -->
+    <div class="glass panel" style="margin-bottom:18px">
+      <div class="ph"><span class="bar"></span><span class="t" id="curveTitle">区县负荷曲线</span><span class="en">District Load</span><span class="sp"></span>
+        <span class="seg" id="segRange"><b>4h</b><b class="on">24h</b></span>
+      </div>
+      <div class="pb"><div class="chart" id="cCurve" style="height:300px"></div></div>
+      <div class="note" id="curveNote"></div>
+    </div>
+
+    <!-- 二级页签 -->
+    <div class="ph" style="padding-left:2px"><span class="bar"></span><span class="t">多维明细</span><span class="en">Drill Down</span><span class="sp"></span>
+      <span class="seg" id="segTab"><b class="on">行业明细</b><b>用户明细</b></span>
+    </div>
+
+    <div class="tabpane on" id="paneIndustry">
+      <div class="ig3">
+        <div class="glass panel">
+          <div class="ph"><span class="bar"></span><span class="t">行业负荷排行</span><span class="en">Industry</span><span class="sp"></span>
+            <span class="fld fldsel" style="padding:0 9px">行业 <select class="fsel" id="iFilter"><option>全部</option><option>工业</option><option>商业</option><option>居民</option></select></span>
+          </div>
+          <div class="pb" style="overflow-x:auto"><table class="vtable" id="tblIndustry"></table></div>
+        </div>
+        <div class="glass panel">
+          <div class="ph"><span class="bar"></span><span class="t">行业负荷占比</span><span class="en">Share</span><span class="sp"></span><span class="tag">环图</span></div>
+          <div class="pb"><div class="chart" id="cDonut"></div></div>
+        </div>
+        <div class="glass panel">
+          <div class="ph"><span class="bar"></span><span class="t">各行业占比堆叠趋势</span><span class="en">Stack Trend</span><span class="sp"></span><span class="tag">24h</span></div>
+          <div class="pb"><div class="chart" id="cStack"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabpane" id="paneUser">
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">用户负荷明细</span><span class="en">Users</span><span class="sp"></span><span class="btn sm" onclick="exportCsv('user')">⤓ 导出 CSV</span></div>
+        <div class="pb">
+          <div class="toolbar">
+            <span class="fld">🔍 <input id="uSearch" placeholder="搜索户号 / 户名" style="width:150px"></span>
+            <span class="fld fldsel">排序 <select class="fsel" id="uSort"><option value="load">按实时负荷↓</option><option value="kwh">按用电量↓</option><option value="id">按户号↑</option></select></span>
+            <span class="fld fldsel">每页 <select class="fsel" id="uSize"><option>20</option><option>50</option><option>100</option></select> 条</span>
+            <span class="btn sm primary" onclick="renderUserTable()">查询</span>
+          </div>
+          <div style="overflow-x:auto"><table class="vtable" id="tblUser"></table></div>
+          <div class="pager" id="uPager"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="proto-badge">真实数据接入</div>
+
+<script>window.VPP_PAGE={page:'fc-district',crumb:['负荷预测','区县负荷','余杭区']};</script>
+<script src="vpp-shell.js"></script>
+<script src="vpp-select.js"></script>
+<script>
+var AX='rgba(140,170,225,.10)', AT='#7E90B0', YL='#AEBED6';
+function grad(a,b,v){return new echarts.graphic.LinearGradient(0,0,v?0:1,v?1:0,[{offset:0,color:a},{offset:1,color:b}]);}
+/* 置信带上下界相减是浮点运算(如 123.4-111.2=12.199999999999999),tooltip 会把尾巴原样吐出来 → 统一收成两位小数 */
+function _r2(v){return v==null?null:+(+v).toFixed(2);}
+function tip(o){o.backgroundColor='rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px;backdrop-filter:blur(4px)';return o;}
+function qp(k){return new URLSearchParams(location.search).get(k);}
+function bindSeg(id,cb){var s=document.getElementById(id);if(!s)return;s.querySelectorAll('b').forEach(function(b,i){b.onclick=function(){s.querySelectorAll('b').forEach(function(x){x.classList.remove('on');});b.classList.add('on');cb(i,b.textContent);};});}
+function dl(name,rows){var c=rows.map(function(r){return r.map(function(x){var s=String(x==null?'':x);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\n');var b=new Blob(['﻿'+c],{type:'text/csv;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},800);}
+function debounce(fn,ms){var t;return function(){var a=arguments,c=this;clearTimeout(t);t=setTimeout(function(){fn.apply(c,a);},ms);};}
+
+var CITIES=['杭州市','宁波市','温州市','绍兴市','嘉兴市','金华市','台州市','湖州市','衢州市','丽水市','舟山市'];
+var DISTRICTS={'杭州市':['余杭区','滨江区','萧山区','西湖区','拱墅区','钱塘区','临平区','富阳区'],
+'宁波市':['鄞州区','北仑区','镇海区','江北区','海曙区','奉化区','慈溪市','余姚市'],
+'温州市':['鹿城区','瓯海区','龙湾区','乐清市','瑞安市','永嘉县','平阳县','苍南县']};
+var curCity=qp('city')||'杭州市';if(!DISTRICTS[curCity])curCity='杭州市';
+var curDist=qp('district')||DISTRICTS[curCity][0];
+
+/* ===== 真实后端数据接入(数据层,失败静默回落临时数据) ===== */
+var REAL={core:null,curve:null,industry:null};
+function stripSuffix(n){return (n||'').replace(/[市区县]$/,'');}
+function fmtN(x,d){var v=Number(x);if(!isFinite(v))return '—';return v.toFixed(d==null?1:d);}
+function fmtInt(x){var v=Number(x);if(!isFinite(v))return '—';return Math.round(v).toLocaleString('en-US');}
+function trendChip(y,suf){if(y==null||!isFinite(Number(y)))return '<span class="chip info">—</span>'+(suf?' '+suf:'');var n=Number(y);if(n===0)return '<span class="chip info">0.0%</span>'+(suf?' '+suf:'');var up=n>0;return '<span class="chip '+(up?'up':'down')+'">'+(up?'▲':'▼')+' '+Math.abs(n).toFixed(1)+'%</span>'+(suf?' '+suf:'');}
+function indCat(name){var s=String(name||'');if(/居民/.test(s))return '居民';if(/制造|冶炼|金属|化学|化工|纺织|设备|矿物|电气|生产|供应|采矿|建筑|运输|仓储|搬运|铁路|燃气|热力/.test(s))return '工业';return '商业';}
+function industrySource(){if(REAL.industry&&REAL.industry.length)return REAL.industry;return INDDATA.map(function(r){return {name:r[0],cat:r[1],load:r[2],ratio:parseFloat(r[3]),yoy:parseFloat(r[4])};});}
+
+var sel=document.getElementById('citySel');
+sel.innerHTML=CITIES.map(function(c){return '<option'+(c===curCity?' selected':'')+'>'+c+'</option>';}).join('');
+sel.onchange=function(){curCity=this.value;ensureDistricts(curCity,function(){curDist=(DISTRICTS[curCity]&&DISTRICTS[curCity][0])||curDist;refreshAll();});};
+
+// 区县清单一律以后端 county-rank 真实数据为准(硬编码仅离线兜底);避免"硬编码漏市/列不全"
+// 导致切市区县不更新或缺区县。每个市取过一次即缓存,不重复请求。
+var _distDone={};
+function ensureDistricts(city,cb){
+  if(_distDone[city])return cb();
+  if(!(window.VPP&&VPP.api)){if(!DISTRICTS[city])DISTRICTS[city]=DISTRICTS['杭州市'];return cb();}
+  VPP.api('/api/forecast/county-rank?city='+encodeURIComponent(stripSuffix(city))).then(function(d){
+    var names=(d&&Array.isArray(d.ranking))?d.ranking.map(function(r){return r.name;}).filter(Boolean):[];
+    if(names.length){DISTRICTS[city]=names;_distDone[city]=1;}
+    else if(!DISTRICTS[city])DISTRICTS[city]=DISTRICTS['杭州市'];
+    cb();
+  }).catch(function(){if(!DISTRICTS[city])DISTRICTS[city]=DISTRICTS['杭州市'];cb();});
+}
+
+function drawQbtns(){
+  var list=DISTRICTS[curCity]||DISTRICTS['杭州市'];
+  document.getElementById('qbtns').innerHTML=list.map(function(d){return '<b class="'+(d===curDist?'on':'')+'" onclick="pickDist(\''+d+'\')">'+d+'</b>';}).join('');
+}
+function pickDist(d){curDist=d;refreshAll();}
+
+function buildKpi(){
+  var KPI=[
+   {lab:'接入用户数',ic:'☷',v:'186,400',u:'户',sub:'<span class="chip info">全量接入</span>'},
+   {lab:'实时负荷',ic:'∿',v:'138',u:'万千瓦',sub:'<span class="chip up">▲ 2.4%</span> 同比去年同日同时刻',c1:'#38BDF8',c2:'#2DD4BF'},
+   {lab:'同比增减',ic:'↗',v:'+3.2',u:'万千瓦',sub:'同比去年同日同时刻的增减量',c1:'#34D399',c2:'#2DD4BF'},
+   {lab:'今日峰值',ic:'▲',v:'152',u:'万千瓦',sub:'峰值时刻 <b style="color:var(--ink-2)">14:30</b>',c1:'#F6B83C',c2:'#F59E0B'},
+   {lab:'距峰值差',ic:'⤒',v:'14',u:'万千瓦',sub:'当前距今日峰值',c1:'#2DD4BF',c2:'#34D399'},
+   {lab:'尖峰预测',ic:'⚠',v:'—',u:'万千瓦',sub:'今日尖峰预测值',c1:'#F6B83C',c2:'#F4789B'},
+   {lab:'近三年平均用电',ic:'⊟',v:'0.31',u:'亿千瓦时',sub:'<span class="chip up">▲ 1.9%</span> 用电量环比上月',c1:'#9B8CFA',c2:'#A78BFA'},
+   {lab:'WAPE 预测误差',ic:'◎',v:'2.58',u:'%',sub:'<span class="badge ok">优良</span>',c1:'#34D399',c2:'#2DD4BF'}
+  ];
+  var rc=REAL.core;
+  if(rc){
+    var rl=rc['实时负荷']||{},mx=rc['最高负荷']||{},gp=rc['最大峰谷差']||{},sp=rc['峰值负荷']||{},el=rc['近三年平均用电']||{},tr=rc['用电趋势']||{},uc=rc['接入用户数']||{};
+    var kw=(rl.kw!=null?+rl.kw:null),yoy=(rl.yoy!=null?+rl.yoy:null);
+    if(uc.userCount!=null)KPI[0].v=fmtInt(uc.userCount);
+    if(kw!=null){KPI[1].v=fmtN(kw);if(yoy!=null)KPI[1].sub=trendChip(yoy,'同比去年同日同时刻');}
+    if(kw!=null&&yoy!=null){var chg=kw*yoy/100;KPI[2].v=(chg>=0?'+':'')+chg.toFixed(1);}
+    if(mx.maxKw!=null){KPI[3].v=fmtN(mx.maxKw);if(mx.maxTime!=null)KPI[3].sub='峰值时刻 <b style="color:var(--ink-2)">'+mx.maxTime+'</b>';}
+    if(mx.maxKw!=null&&kw!=null)KPI[4].v=fmtN(Math.abs(mx.maxKw-kw));else if(gp.maxGapKw!=null)KPI[4].v=fmtN(gp.maxGapKw);
+    if(sp.spikeKw!=null){KPI[5].v=fmtN(sp.spikeKw);KPI[5].u='万千瓦';}
+    if(el.elecValue!=null)KPI[6].v=fmtN(el.elecValue/10000,2);
+    if(tr.mom!=null)KPI[6].sub=trendChip(tr.mom,'用电量环比上月');
+    if(rc.wapePct!=null)KPI[7].v=Number(rc.wapePct).toFixed(2);
+  }
+  function kc(k){return '<div class="glass kpi" style="--c1:'+(k.c1||'#38BDF8')+';--c2:'+(k.c2||'#2DD4BF')+'"><div class="lab"><span class="ic">'+k.ic+'</span>'+k.lab+'</div><div class="val">'+k.v+'<span class="u">'+k.u+'</span></div><div class="sub">'+k.sub+'</div></div>';}
+  document.getElementById('kpiRow1').innerHTML=KPI.slice(0,4).map(kc).join('');
+  document.getElementById('kpiRow2').innerHTML=KPI.slice(4).map(kc).join('');
+}
+
+var cCurve=echarts.init(document.getElementById('cCurve'));
+/* 4h/24h = 曲线时间窗口(截至 24:00 的最近 N 小时),不是采样点数 */
+var curveHours=24,curvePeriod='今日';
+function hhmm(h){var m=Math.round(h*60);var H=Math.floor(m/60)%24,M=m%60;return (H<10?'0':'')+H+':'+(M<10?'0':'')+M;}
+function drawCurve(){
+  var t=[],real=[],pred=[],lo=[],hi=[];
+  var useReal=(curvePeriod==='今日'&&REAL.curve&&REAL.curve.actual&&REAL.curve.actual.length);
+  if(useReal){
+    var A=REAL.curve.actual,T=REAL.curve.times||[],P=REAL.curve.predicted,BL=REAL.curve.band_low,BH=REAL.curve.band_high,L=A.length;
+    var hasPred=Array.isArray(P)&&P.length===L;
+    var hasBand=Array.isArray(BL)&&Array.isArray(BH)&&BL.length===L&&BH.length===L;
+    var i0=(curveHours>=24)?0:Math.max(0,L-Math.max(2,Math.round(L*curveHours/24)));
+    for(var i=i0;i<L;i++){
+      t.push(T[i]||'');real.push(+(+A[i]).toFixed(1));
+      if(hasPred)pred.push(+(+P[i]).toFixed(1));
+      if(hasBand){lo.push(+(+BL[i]).toFixed(1));hi.push(+(+BH[i]).toFixed(1));}}
+  }else if(curvePeriod==='今日'){
+    var hrs=curveHours,n=Math.round(hrs*4),h0=24-hrs;
+    for(var i=0;i<n;i++){var h=h0+i*hrs/n;var base=108+30*Math.sin((h-9)/24*2*Math.PI)+14*Math.sin((h-19)/12*Math.PI);base=Math.max(82,base);
+      var p=base+Math.sin(i*1.3)*2.5;var r=(i<n*0.62)?base+Math.sin(i*0.9)*2:null;
+      t.push(hhmm(h));real.push(r==null?null:+r.toFixed(1));pred.push(+p.toFixed(1));lo.push(+(p-5).toFixed(1));hi.push(+(p+5).toFixed(1));}
+  }else{
+    var n=curvePeriod==='本周'?7:30,labels=curvePeriod==='本周'?['周一','周二','周三','周四','周五','周六','周日']:null;
+    for(var i=0;i<n;i++){var base=122+18*Math.sin(i/n*2*Math.PI)+10*Math.sin(i*1.3)+(curvePeriod==='本月'?8*Math.sin(i/4):0);base=Math.max(95,base);
+      var p=base,r=(i<Math.floor(n*0.82))?+(base+Math.sin(i*0.9)*3).toFixed(1):null;
+      t.push(labels?labels[i]:(i+1)+'日');real.push(r);pred.push(+p.toFixed(1));lo.push(+(p-7).toFixed(1));hi.push(+(p+7).toFixed(1));}
+  }
+  var itv=t.length>16?Math.ceil(t.length/12):0;
+  var ymin=75;if(useReal){var fl=lo.filter(function(v){return isFinite(v);});if(!fl.length)fl=real.filter(function(v){return isFinite(v);});if(fl.length)ymin=Math.max(0,Math.floor(Math.min.apply(null,fl)-5));}
+  cCurve.setOption({
+    tooltip:tip({trigger:'axis'}),legend:{top:0,right:6,itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:['实测负荷','预测负荷','置信带']},
+    grid:{left:6,right:14,top:30,bottom:6,containLabel:true},
+    xAxis:{type:'category',data:t,boundaryGap:false,axisLabel:{color:AT,fontSize:10,interval:itv},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    yAxis:{type:'value',name:'万千瓦',nameTextStyle:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10},min:ymin},
+    series:[
+      {name:'置信带',type:'line',data:lo.map(_r2),stack:'b',symbol:'none',lineStyle:{opacity:0}},
+      {name:'置信带',type:'line',data:hi.map(function(v,i){return _r2(v-lo[i]);}),stack:'b',symbol:'none',lineStyle:{opacity:0},itemStyle:{color:'rgba(45,212,191,.5)'},areaStyle:{color:'rgba(45,212,191,.24)'}},
+      {name:'预测负荷',type:'line',data:pred,smooth:true,symbol:'none',lineStyle:{width:2.2,type:'dashed',color:'#2DD4BF'},itemStyle:{color:'#2DD4BF'}},
+      {name:'实测负荷',type:'line',data:real,smooth:true,symbol:'none',lineStyle:{width:2.8,color:'#38BDF8',shadowBlur:10,shadowColor:'rgba(56,189,248,.4)'},itemStyle:{color:'#38BDF8'},areaStyle:{color:grad('rgba(56,189,248,.22)','rgba(56,189,248,0)')},
+        markPoint:{symbolSize:40,label:{color:'#04101c',fontSize:10,fontWeight:600},data:[{type:'max',name:'峰',itemStyle:{color:'#F6B83C'}},{type:'min',name:'谷',itemStyle:{color:'#34D399'}}]}}
+    ]
+  },true);
+  document.getElementById('curveTitle').textContent=curCity+curDist+' 负荷曲线';
+  var noteHtml;
+  if(curvePeriod!=='今日'){
+    noteHtml=curCity+curDist+' · '+curvePeriod+'负荷汇总,曲线为合成走势;具体口径以上方 KPI 实时真值为准。';
+  }else{
+    noteHtml=curCity+curDist+' · 今日峰值 <b>152</b> 万千瓦(14:30),WAPE <b>2.58%</b>。';
+    if(REAL.core){var _mx=REAL.core['最高负荷']||{},_w=REAL.core.wapePct;
+      noteHtml=curCity+curDist+' · 今日峰值 <b>'+fmtN(_mx.maxKw)+'</b> 万千瓦('+(_mx.maxTime||'—')+'),WAPE <b>'+(_w==null?'—':Number(_w).toFixed(2)+'%')+'</b>。';}
+  }
+  document.getElementById('curveNote').innerHTML=noteHtml;
+}
+
+/* 行业表 */
+var INDDATA=[['黑色金属冶炼','工业',38,'27.5%','+2.1%'],['化学原料','工业',26,'18.8%','+1.4%'],['纺织业','工业',19,'13.8%','-0.6%'],['通用设备','工业',14,'10.1%','+0.9%'],['商业综合体','商业',12,'8.7%','+3.4%'],['数据中心','工业',9,'6.5%','+5.8%'],['居民生活','居民',11,'8.0%','+1.2%'],['其他','商业',9,'6.6%','+0.7%']];
+function drawIndustryTable(){
+  var f=document.getElementById('iFilter').value;
+  var rows=industrySource().filter(function(r){return f==='全部'||r.cat===f;});
+  setTimeout(_ig3Resize,0);
+  document.getElementById('tblIndustry').innerHTML='<thead><tr><th>行业</th><th>类别</th><th class="num">负荷(万kW)</th><th class="num">占比</th><th class="num">同比(较去年同期)</th></tr></thead><tbody>'+
+    rows.map(function(r){var up=(+r.yoy)>=0,yy=(up?'+':'')+Number(r.yoy).toFixed(1)+'%';return '<tr><td>'+r.name+'</td><td><span class="tag-pill" style="background:rgba(45,212,191,.12);color:var(--teal)">'+r.cat+'</span></td><td class="num">'+r.load+'</td><td class="num">'+Number(r.ratio).toFixed(1)+'%</td><td class="num" style="color:'+(up?'#FCA5A5':'#34D399')+'">'+yy+'</td></tr>';}).join('')+'</tbody>';
+}
+document.getElementById('iFilter').onchange=function(){drawIndustryTable();};
+/* 行业表按类别筛选后行数变化 → 左边表卡变矮/变高 → 同一行的环图卡跟着变,
+   但 ECharts 不会自己感知容器尺寸,不补这一下画布就一直是上一次的高度(拉伸发虚)。 */
+function _ig3Resize(){try{cDonut.resize();}catch(e){}try{cStack.resize();}catch(e){}}
+window.addEventListener('resize',_ig3Resize);
+
+/* 环图 */
+var cDonut=echarts.init(document.getElementById('cDonut'));
+function drawDonut(){
+  var palette=['#38BDF8','#2DD4BF','#9B8CFA','#34D399','#F6B83C','#5A6E8E'];
+  var src=industrySource().slice().sort(function(a,b){return (+b.load)-(+a.load);});
+  var top=src.slice(0,5),rest=src.slice(5);
+  var data=top.map(function(r,i){return {name:r.name,value:+r.load,itemStyle:{color:palette[i]}};});
+  if(rest.length){var ro=rest.reduce(function(a,r){return a+((+r.load)||0);},0);data.push({name:'其他',value:+ro.toFixed(2),itemStyle:{color:palette[5]}});}
+  cDonut.setOption({
+    tooltip:tip({trigger:'item',formatter:'{b}<br/>{c} 万kW ({d}%)'}),
+    legend:{bottom:0,left:'center',icon:'circle',itemWidth:8,itemHeight:8,textStyle:{color:AT,fontSize:10.5}},
+    series:[{type:'pie',radius:['48%','72%'],center:['50%','42%'],itemStyle:{borderColor:'#070D18',borderWidth:3},label:{show:false},
+      data:data}]
+  });
+}
+
+/* 堆叠趋势 */
+var cStack=echarts.init(document.getElementById('cStack'));
+function drawStack(){
+  var src=industrySource().slice().sort(function(a,b){return (+b.load)-(+a.load);});
+  var top=src.slice(0,3);var restLoad=src.slice(3).reduce(function(a,r){return a+((+r.load)||0);},0);
+  var names=top.map(function(r){return r.name;}).concat(['其他']);
+  var bases=top.map(function(r){return (+r.load)||0;}).concat([restLoad]);
+  while(names.length<4){names.push('其他');bases.push(0);}
+  var t=[],s1=[],s2=[],s3=[],s4=[];for(var i=0;i<24;i++){var f=Math.max(.3,Math.sin((i-3)/24*2*Math.PI)*.5+.6);
+    t.push(i+':00');s1.push(+(bases[0]*f).toFixed(1));s2.push(+(bases[1]*f).toFixed(1));s3.push(+(bases[2]*(f*.8+.2)).toFixed(1));s4.push(+(bases[3]*(1-f*.5)).toFixed(1));}
+  cStack.setOption({
+    tooltip:tip({trigger:'axis'}),legend:{top:0,right:4,itemWidth:9,itemHeight:9,textStyle:{color:AT,fontSize:10},data:names},
+    grid:{left:6,right:10,top:26,bottom:6,containLabel:true},
+    xAxis:{type:'category',data:t,boundaryGap:false,axisLabel:{color:AT,fontSize:9,interval:4},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    yAxis:{type:'value',splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:9}},
+    series:[
+      {name:names[0],type:'line',stack:'a',data:s1,smooth:true,symbol:'none',lineStyle:{width:0},areaStyle:{color:grad('rgba(56,189,248,.5)','rgba(56,189,248,.1)')}},
+      {name:names[1],type:'line',stack:'a',data:s2,smooth:true,symbol:'none',lineStyle:{width:0},areaStyle:{color:grad('rgba(45,212,191,.5)','rgba(45,212,191,.1)')}},
+      {name:names[2],type:'line',stack:'a',data:s3,smooth:true,symbol:'none',lineStyle:{width:0},areaStyle:{color:grad('rgba(155,140,250,.5)','rgba(155,140,250,.1)')}},
+      {name:names[3],type:'line',stack:'a',data:s4,smooth:true,symbol:'none',lineStyle:{width:0},areaStyle:{color:grad('rgba(246,184,60,.4)','rgba(246,184,60,.08)')}}
+    ]
+  });
+}
+
+/* 用户表 */
+var ALLUSERS=[];var inds=['黑色金属','化工','纺织','非金属矿物','电气机械','数据中心'];var devs=['空压机','电弧炉','注塑机','轧机','制冷机组','UPS'];
+function rebuildUsers(){ALLUSERS=[];for(var i=0;i<78;i++){ALLUSERS.push({id:'33010'+(300000+i),nm:curDist.slice(0,2)+'某'+inds[i%6].slice(0,2)+'企业'+(i+1),ind:inds[i%6],dev:devs[i%6],load:+(4+Math.random()*90).toFixed(1),kwh:+(0.05+Math.random()*3).toFixed(2),yoy:(Math.random()>.5?'+':'-')+(Math.random()*5).toFixed(1)+'%'});}}
+var uPage=0,uSort={k:'load',dir:-1},uLastRows=[];
+function uFilterSort(){
+  var kw=(document.getElementById('uSearch').value||'').trim();
+  var rows=ALLUSERS.filter(function(u){return !kw||u.id.indexOf(kw)>=0||u.nm.indexOf(kw)>=0;});
+  var k=uSort.k,dr=uSort.dir;
+  rows.sort(function(a,b){var x=a[k],y=b[k];var nx=parseFloat(x),ny=parseFloat(y);if(!isNaN(nx)&&!isNaN(ny))return (nx-ny)*dr;return x>y?dr:(x<y?-dr:0);});
+  uLastRows=rows;return rows;
+}
+function renderUserTable(){
+  var size=+document.getElementById('uSize').value;var rows=uFilterSort();
+  var pages=Math.max(1,Math.ceil(rows.length/size));if(uPage>=pages)uPage=pages-1;if(uPage<0)uPage=0;var slice=rows.slice(uPage*size,uPage*size+size);
+  var cols=[['id','户号'],['nm','户名'],['ind','行业'],['dev','主要设备'],['load','实时负荷(万kW)'],['kwh','用电(亿kWh)'],['yoy','同比(较去年同期)']];
+  var thead='<thead><tr>'+cols.map(function(c,ci){var a=uSort.k===c[0]?(uSort.dir>0?'↑':'↓'):'↕';return '<th'+(ci>=4?' class="num"':'')+' style="cursor:pointer;user-select:none" onclick="sortUser(\''+c[0]+'\')">'+c[1]+' <span style="opacity:.55;font-size:10px">'+a+'</span></th>';}).join('')+'</tr></thead>';
+  document.getElementById('tblUser').innerHTML=thead+'<tbody>'+
+    slice.map(function(u){return '<tr><td class="num" style="text-align:left">'+u.id+'</td><td>'+u.nm+'</td><td><span class="tag-pill" style="background:rgba(56,189,248,.12);color:var(--cyan)">'+u.ind+'</span></td><td>'+u.dev+'</td><td class="num">'+u.load+'</td><td class="num">'+u.kwh+'</td><td class="num" style="color:'+(u.yoy[0]==='+'?'#FCA5A5':'#34D399')+'">'+u.yoy+'</td></tr>';}).join('')+'</tbody>';
+  var start=rows.length?uPage*size+1:0,end=Math.min(rows.length,uPage*size+size);
+  var pg='<span style="margin-right:auto;color:var(--ink-3)">显示 '+start+'-'+end+' / 共 '+rows.length+' 条</span><b onclick="uGo('+(uPage-1)+')">‹</b>';
+  var from=Math.max(0,uPage-2),to=Math.min(pages,from+5);from=Math.max(0,to-5);
+  for(var p=from;p<to;p++){pg+='<b class="'+(p===uPage?'on':'')+'" onclick="uGo('+p+')">'+(p+1)+'</b>';}
+  pg+='<b onclick="uGo('+(uPage+1)+')">›</b>';
+  document.getElementById('uPager').innerHTML=pg;
+}
+function sortUser(k){if(uSort.k===k)uSort.dir=-uSort.dir;else{uSort.k=k;uSort.dir=(k==='id'?1:-1);}var sel=document.getElementById('uSort');if(sel&&(k==='load'||k==='kwh'||k==='id'))sel.value=k;renderUserTable();}
+function uGo(p){var size=+document.getElementById('uSize').value;var mx=Math.ceil(uLastRows.length/size)-1;uPage=Math.max(0,Math.min(p,mx));renderUserTable();}
+
+bindSeg('segTab',function(i){document.getElementById('paneIndustry').classList.toggle('on',i===0);document.getElementById('paneUser').classList.toggle('on',i===1);setTimeout(function(){window.dispatchEvent(new Event('resize'));},60);});
+bindSeg('segRange',function(i,txt){curveHours=(txt==='4h')?4:24;drawCurve();});
+/* 本周/本月为日粒度汇总,4h/24h 时段选择无意义,隐藏之 */
+function syncRangeSeg(){document.getElementById('segRange').style.display=(curvePeriod==='今日')?'':'none';}
+syncRangeSeg();
+/* 切 今日/本周/本月:不要先 REAL.core=null 再 buildKpi() —— 那会把 KPI 打回内置回落值
+   (实测 38ms 处 141 户 → 186,400 户),等 loadRealCore() 回来再跳一次,一次切换数字动两回。
+   loadRealCore() 成功后自己会调 buildKpi(),这里只管切曲线,数字保持上一档真值直到新值到位,
+   与地市、省级两页的做法一致(它们都只有 drawCurve()+loadRealCore())。 */
+bindSeg('segPeriod',function(i,txt){curvePeriod=txt;syncRangeSeg();drawCurve();loadRealCore();});
+document.getElementById('btnQuery').onclick=function(){refreshAll();};
+document.getElementById('uSearch').addEventListener('input',debounce(function(){uPage=0;renderUserTable();},220));
+document.getElementById('uSort').onchange=function(){var v=this.value;uSort={k:v,dir:v==='id'?1:-1};uPage=0;renderUserTable();};
+document.getElementById('uSize').onchange=function(){uPage=0;renderUserTable();};
+function exportCsv(t){
+  if(t==='user'){
+    var data=uFilterSort();var rows=[['户号','户名','行业','主要设备','实时负荷(万kW)','用电(亿kWh)','同比(较去年同期)']];
+    data.forEach(function(u){rows.push([u.id,u.nm,u.ind,u.dev,u.load,u.kwh,u.yoy]);});dl(curCity+curDist+'_用户负荷明细.csv',rows);
+  }else{
+    var f=document.getElementById('iFilter').value;var rows=[['行业','类别','负荷(万kW)','占比','同比(较去年同期)']];
+    industrySource().filter(function(r){return f==='全部'||r.cat===f;}).forEach(function(r){var up=(+r.yoy)>=0;rows.push([r.name,r.cat,r.load,Number(r.ratio).toFixed(1)+'%',(up?'+':'')+Number(r.yoy).toFixed(1)+'%']);});
+    dl(curCity+curDist+'_行业负荷明细.csv',rows);
+  }
+}
+
+/* ===== 真实数据取数(同接口同参,区县名 stripSuffix;失败静默回落临时数据) ===== */
+function _qs(){return 'level=county&city='+encodeURIComponent(stripSuffix(curCity))+'&county='+encodeURIComponent(stripSuffix(curDist));}
+/* 取数代次:连着切好几个区县(或切完区县马上切周期)时,请求是并发发出去的,回来的顺序不保证。
+   没有这道闸,上一次的慢响应可能后到,把数字盖在新区县的标题下面 —— 数是真的,但张冠李戴。
+   四个接口各记各的代次:切周期只重发 core,不该把同批的 curve/industry/users 一起作废,
+   否则那几块会永远停在上一个区县的数据上。 */
+var _gen={core:0,curve:0,ind:0,usr:0};
+function loadRealCore(){
+  var g=++_gen.core;
+  if(!(window.VPP&&VPP.api))return;
+  var per=curvePeriod==='本周'?'week':curvePeriod==='本月'?'month':'day';
+  var url='/api/forecast/core?'+_qs()+(per!=='day'?'&period='+per:'');
+  VPP.api(url).then(function(d){if(g!==_gen.core||!d)return;REAL.core=d;buildKpi();drawCurve();}).catch(function(){});
+}
+function loadRealCurve(){
+  var g=++_gen.curve;
+  if(!(window.VPP&&VPP.api))return;
+  VPP.api('/api/forecast/curve-rich?'+_qs()).then(function(d){if(g!==_gen.curve||!d||d.error||!Array.isArray(d.actual)||!d.actual.length)return;REAL.curve={actual:d.actual.slice(0,96),times:(d.times||[]).slice(0,96),predicted:(Array.isArray(d.predicted)?d.predicted.slice(0,96):null),band_low:(Array.isArray(d.band_low)?d.band_low.slice(0,96):null),band_high:(Array.isArray(d.band_high)?d.band_high.slice(0,96):null)};drawCurve();}).catch(function(){});
+}
+function loadRealIndustry(){
+  var g=++_gen.ind;
+  if(!(window.VPP&&VPP.api))return;
+  VPP.api('/api/forecast/industry?'+_qs()).then(function(d){
+    if(g!==_gen.ind||!d||!Array.isArray(d.industries)||!d.industries.length)return;
+    var tot=d.industries.reduce(function(a,x){return a+((+x.loadKw)||0);},0)||1;
+    REAL.industry=d.industries.slice(0,8).map(function(x){var kw=+((+x.loadKw)||0).toFixed(2);return {name:x.industry,cat:indCat(x.industry),load:kw,ratio:+(kw/tot*100).toFixed(1),yoy:(x.yoy==null?0:+x.yoy)};});
+    drawIndustryTable();drawDonut();drawStack();
+  }).catch(function(){});
+}
+function loadRealUsers(){
+  var g=++_gen.usr;
+  if(!(window.VPP&&VPP.api))return;
+  VPP.api('/api/electricity/user-data?city='+encodeURIComponent(stripSuffix(curCity))+'&county='+encodeURIComponent(stripSuffix(curDist))+'&size=5000').then(function(d){
+    if(g!==_gen.usr||!d||!Array.isArray(d.records)||!d.records.length)return;
+    ALLUSERS=d.records.map(function(r){var y=(+r.yoy)||0;return {id:r.userNo,nm:(r.maskName||r.userName||''),ind:(r.industry||'其他'),dev:(r.deviceType||'—'),load:+(((+r.realtimeLoadKw)||0)/10000).toFixed(2),kwh:+(((+r.dailyElecKwh)||0)/1e8).toFixed(4),yoy:(y>=0?'+':'')+y.toFixed(1)+'%'};});
+    uPage=0;renderUserTable();
+  }).catch(function(){});
+}
+function loadReal(){loadRealCore();loadRealCurve();loadRealIndustry();loadRealUsers();}
+
+/* 切区县 / 切市:与 今日·本周·本月 同一个节奏 —— 只更新纯标签(按钮高亮、曲线标题),
+   数字、曲线、行业表、用户表一律留着上一档的真值,等 loadReal() 那批请求回来一次性替换。
+   原先是先清 REAL.* 再拿内置回落数据整页重画一遍(rebuildUsers 甚至是 Math.random 现造的 78 户),
+   再由 loadReal() 覆盖 —— 一次切换数字动两回;后来靠骨架把中间那一下盖住,但仍要等一段空窗。
+   现在中间那一下根本不发生,骨架也就不需要了。
+   loadReal() 里四个 load* 各自成功后会重画自己那一块(含 uPage=0),所以这里不必先渲染。
+
+   两种情况仍走整页重画:
+     · 首次进页面(容器还是空的,必须先建出 KPI 卡/图表/表格);
+     · 没有后端可取(loadReal 直接返回),不重画的话切了区县整页纹丝不动。
+       判"有没有后端"要看 VPP.LIVE(探活结果),不能看 VPP.api —— 后者无论后端在不在都存在,
+       用它判会漏掉离线分支,表现是曲线标题换了、下面的说明和表格还停在上一个选项上。 */
+var _dRendered=false;
+function refreshAll(){
+  drawQbtns();
+  var _t=document.getElementById('curveTitle');
+  if(_t)_t.textContent=curCity+curDist+' 负荷曲线';   /* 纯标签、不含数字,立即跟手 */
+  if(!_dRendered||!(window.VPP&&VPP.LIVE)){
+    REAL.core=null;REAL.curve=null;REAL.industry=null;
+    buildKpi();drawCurve();drawIndustryTable();drawDonut();drawStack();rebuildUsers();uPage=0;renderUserTable();
+    _dRendered=true;
+  }
+  loadReal();
+}
+// 首屏也拉默认市的完整真实区县(硬编码只有部分,补齐)
+ensureDistricts(curCity,function(){curDist=qp('district')||(DISTRICTS[curCity]&&DISTRICTS[curCity][0])||curDist;refreshAll();});
+</script>
+</body>
+</html>

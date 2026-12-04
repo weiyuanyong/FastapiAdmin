@@ -1,181 +1,188 @@
 <!-- 部门配置：FA + 树形表格（对齐 system/menu 模版） -->
 <template>
-  <FaTablePage
-    v-model:show-search-bar="showSearchBar"
-    v-model:columns="columnChecks"
-    :loading="loading"
-    @refresh="loadDeptData"
-  >
-    <template #search>
-      <FaSearchBar
-        v-show="showSearchBar"
-        ref="searchBarRef"
-        v-model="searchForm"
-        :items="deptSearchItems"
-        :rules="searchBarRules"
-        :is-expand="false"
-        :show-expand="true"
-        :show-reset="true"
-        :show-search="true"
-        :disabled-search="false"
-        include-audit
-        :audit-item-options="{ showCreatedBy: false, showUpdatedBy: false }"
-        :default-expanded="false"
-        @search="handleSearchBarSearch"
-        @reset="onResetSearch"
-      />
-    </template>
+  <div class="fa-full-height">
+    <FaSearchBar
+      v-show="showSearchBar"
+      ref="searchBarRef"
+      v-model="searchForm"
+      :items="deptSearchItems"
+      :rules="searchBarRules"
+      :is-expand="false"
+      :show-expand="true"
+      :show-reset="true"
+      :show-search="true"
+      :disabled-search="false"
+      :default-expanded="false"
+      include-audit
+      @search="handleSearchBarSearch"
+      @reset="onResetSearch"
+    />
 
-    <template #header-left>
-      <div class="inline-flex flex-wrap items-center gap-2">
-        <FaTableHeaderLeft
-          :remove-ids="selectedIds"
-          :perm-create="['module_system:dept:create']"
-          :perm-delete="['module_system:dept:delete']"
-          :perm-patch="['module_system:dept:patch']"
-          :delete-loading="batchDeleting"
-          :create-loading="createLoading"
-          :more-loading="moreLoading"
-          @add="handleAdd"
-          @delete="handleBatchDelete"
-          @more="handleMoreClick"
-        />
-        <ElButton @click="toggleExpand" v-ripple>{{ isExpanded ? "收起" : "展开" }}</ElButton>
-      </div>
-    </template>
-
-    <FaTable
-      mobile-cards
-      :mobile-rows="mobileDeptRows"
-      ref="tableRef"
-      row-key="id"
-      :loading="loading"
-      :columns="columns"
-      :data="tableData"
-      :tree-props="{ children: 'children', hasChildren: 'hasChildren' }"
-      :default-expand-all="false"
-      @selection-change="onTableSelectionChange"
-    >
-      <template #empty>
-        <FaEmptyState
-          icon="ri:node-tree"
-          title="暂无部门"
-          description="新增第一个部门后在这里展示"
-        />
-      </template>
-      <template #mobile-card="{ row, selected, toggle }">
-        <div class="flex items-start justify-between gap-2">
-          <div class="flex items-center gap-1 min-w-0">
-            <ElCheckbox class="shrink-0" :model-value="selected" @change="toggle" />
-            <button
-              v-if="row.children?.length"
-              type="button"
-              class="flex items-center justify-center shrink-0 size-5 text-g-600"
-              @click="toggleMobileDept(row.id!)"
-            >
-              <FaSvgIcon
-                :icon="
-                  expandedDeptIds.has(row.id!) ? 'ri:arrow-down-s-line' : 'ri:arrow-right-s-line'
-                "
-              />
-            </button>
-            <span class="text-sm font-medium truncate">{{ row.name }}</span>
-          </div>
-          <FaStatusTag
-            :type="row.status === 0 ? 'success' : 'danger'"
-            :label="row.status === 0 ? $t('common.enabled') : $t('common.disabled')"
-          />
-        </div>
-        <div class="grid grid-cols-2 gap-x-3 gap-y-1 mt-2 text-xs text-g-600">
-          <span class="truncate">{{ $t("common.table.code") }}：{{ row.code }}</span>
-          <span>{{ $t("common.sort") }}：{{ row.order ?? "—" }}</span>
-          <span class="col-span-2 truncate"
-            >{{ $t("common.parent") }}：{{ row.parent_name || "—" }}</span
-          >
-          <span class="truncate">负责人：{{ row.leader?.name || "—" }}</span>
-          <span class="truncate">电话：{{ row.contact_phone || "—" }}</span>
-          <span class="col-span-2"
-            >{{ $t("common.create") }}：{{ formatDateTime(row.created_time) }}</span
-          >
-        </div>
-        <div class="mobile-card-actions">
-          <ElButton link type="primary" size="small" @click="opCtx.onAddChild(row.id!)">
-            {{ $t("common.addChild") }}
-          </ElButton>
-          <ElButton link type="primary" size="small" @click="opCtx.onDetail(row.id!)">
-            {{ $t("common.detail") }}
-          </ElButton>
-          <ElButton link type="primary" size="small" @click="opCtx.onEdit(row.id!)">
-            {{ $t("common.edit") }}
-          </ElButton>
-          <ElButton
-            link
-            type="danger"
-            size="small"
-            @click="opCtx.onDelete(row.id!, row.name ?? '')"
-          >
-            {{ $t("common.delete") }}
-          </ElButton>
-        </div>
-      </template>
-    </FaTable>
-
-    <template #dialogs>
-      <FaDialog
-        v-model="dialogVisible.visible"
-        :title="dialogVisible.title"
-        dialog-class="crud-embed-dialog"
-        modal-class="crud-embed-dialog"
-        :form-mode="dialogVisible.type"
-        :confirm-loading="submitLoading"
-        @cancel="handleCloseDialog"
-        @close="handleCloseDialog"
-        @confirm="handleSubmit()"
-        size="md"
+    <ElCard class="fa-table-card" :style="{ 'margin-top': showSearchBar ? '12px' : '0' }">
+      <FaTableHeader
+        v-model:columns="columnChecks"
+        v-model:showSearchBar="showSearchBar"
+        :loading="loading"
+        @refresh="loadDeptData"
       >
-        <template v-if="dialogVisible.type === 'detail'">
-          <FaDescriptions
-            :column="4"
-            :data="detailFormData"
-            :items="deptDetailItems"
-            max-height="70vh"
-          />
+        <template #left>
+          <div class="inline-flex flex-wrap items-center gap-2">
+            <FaTableHeaderLeft
+              :remove-ids="selectedIds"
+              :perm-create="['module_system:dept:create']"
+              :perm-delete="['module_system:dept:delete']"
+              :perm-patch="['module_system:dept:patch']"
+              :delete-loading="batchDeleting"
+              :create-loading="createLoading"
+              :more-loading="moreLoading"
+              @add="handleAdd"
+              @delete="handleBatchDelete"
+              @more="handleMoreClick"
+            />
+            <ElButton @click="toggleExpand" v-ripple>{{ isExpanded ? "收起" : "展开" }}</ElButton>
+          </div>
         </template>
-        <template v-else>
-          <FaForm
-            :key="deptFormRenderKey"
-            scrollbar
-            max-height="70vh"
-            ref="dataFormRef"
-            v-model="formData"
-            :items="deptDialogFormItems"
-            :rules="rules"
-            label-suffix=":"
-            :label-width="96"
-            label-position="right"
-            :span="24"
-            :gutter="16"
-            :show-reset="false"
-            :show-submit="false"
-            class="crud-dialog-art-form"
+      </FaTableHeader>
+
+      <div v-if="isNarrow" class="mobile-card-list mt-4 flex flex-col gap-4">
+        <div v-if="mobileDeptRows.length" class="flex items-center gap-2 px-1">
+          <ElCheckbox
+            :model-value="allCardsSelected"
+            :indeterminate="selectedRows.length > 0 && !allCardsSelected"
+            @change="toggleAllCards"
           >
-            <template #leader_id>
-              <FaUserTableSelect
-                v-model="formData.leader_id"
-                :display-text="leaderDisplayName"
-                placeholder="请选择部门负责人"
-                @confirm-click="handleLeaderConfirm"
-                @clear-click="handleLeaderClear"
+            {{ $t("common.selectAll") }}
+          </ElCheckbox>
+        </div>
+        <div v-if="!mobileDeptRows.length" class="py-12">
+          <FaEmptyState
+            icon="ri:node-tree"
+            title="暂无部门"
+            description="新增第一个部门后在这里展示"
+          />
+        </div>
+        <div
+          v-for="{ row, depth } in mobileDeptRows"
+          :key="row.id"
+          class="p-3 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+          :style="{ marginLeft: `${depth * 12}px` }"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-1 min-w-0">
+              <ElCheckbox
+                class="shrink-0"
+                :model-value="isCardSelected(row)"
+                @change="(val) => toggleCardRow(row, val)"
               />
-            </template>
-          </FaForm>
-        </template>
-      </FaDialog>
-    </template>
-  </FaTablePage>
+              <button
+                v-if="row.children?.length"
+                type="button"
+                class="flex items-center justify-center shrink-0 size-5 text-g-600"
+                @click="toggleMobileDept(row.id!)"
+              >
+                <FaSvgIcon
+                  :icon="
+                    expandedDeptIds.has(row.id!) ? 'ri:arrow-down-s-line' : 'ri:arrow-right-s-line'
+                  "
+                />
+              </button>
+              <span class="text-sm font-medium truncate">{{ row.name }}</span>
+            </div>
+            <FaStatusTag
+              :type="row.status === 0 ? 'success' : 'danger'"
+              :label="row.status === 0 ? $t('common.enabled') : $t('common.disabled')"
+            />
+          </div>
+          <div class="grid grid-cols-2 gap-x-3 gap-y-1 mt-2 text-xs text-g-600">
+            <span class="truncate">{{ $t("common.table.code") }}：{{ row.code }}</span>
+            <span>{{ $t("common.sort") }}：{{ row.order ?? "—" }}</span>
+            <span class="col-span-2 truncate"
+              >{{ $t("common.parent") }}：{{ row.parent_name || "—" }}</span
+            >
+            <span class="col-span-2"
+              >{{ $t("common.create") }}：{{ formatDateTime(row.created_time) }}</span
+            >
+          </div>
+          <div class="mobile-card-actions">
+            <ElButton link type="primary" size="small" @click="opCtx.onAddChild(row.id!)">
+              {{ $t("common.addChild") }}
+            </ElButton>
+            <ElButton link type="primary" size="small" @click="opCtx.onDetail(row.id!)">
+              {{ $t("common.detail") }}
+            </ElButton>
+            <ElButton link type="primary" size="small" @click="opCtx.onEdit(row.id!)">
+              {{ $t("common.edit") }}
+            </ElButton>
+            <ElButton
+              link
+              type="danger"
+              size="small"
+              @click="opCtx.onDelete(row.id!, row.name ?? '')"
+            >
+              {{ $t("common.delete") }}
+            </ElButton>
+          </div>
+        </div>
+      </div>
+      <FaTable
+        v-else
+        ref="tableRef"
+        row-key="id"
+        :loading="loading"
+        :columns="columns"
+        :data="tableData"
+        :tree-props="{ children: 'children', hasChildren: 'hasChildren' }"
+        :default-expand-all="false"
+        @selection-change="onTableSelectionChange"
+      />
+    </ElCard>
+
+    <FaDialog
+      v-model="dialogVisible.visible"
+      :title="dialogVisible.title"
+      dialog-class="crud-embed-dialog"
+      modal-class="crud-embed-dialog"
+      :form-mode="dialogVisible.type"
+      :confirm-loading="submitLoading"
+      @cancel="handleCloseDialog"
+      @close="handleCloseDialog"
+      @confirm="handleSubmit()"
+      size="md"
+    >
+      <template v-if="dialogVisible.type === 'detail'">
+        <FaDescriptions
+          :column="4"
+          :data="detailFormData"
+          :items="deptDetailItems"
+          max-height="70vh"
+        />
+      </template>
+      <template v-else>
+        <FaForm
+          :key="deptFormRenderKey"
+          scrollbar
+          max-height="70vh"
+          ref="dataFormRef"
+          v-model="formData"
+          :items="deptDialogFormItems"
+          :rules="rules"
+          label-suffix=":"
+          :label-width="96"
+          label-position="right"
+          :span="24"
+          :gutter="16"
+          :show-reset="false"
+          :show-submit="false"
+          class="crud-dialog-art-form"
+        >
+        </FaForm>
+      </template>
+    </FaDialog>
+  </div>
 </template>
 
 <script setup lang="ts">
+import { useWindowSize } from "@vueuse/core";
 import DeptAPI, {
   type DeptForm,
   type DeptPageQuery,
@@ -195,6 +202,7 @@ import type FaSearchBar from "@/components/forms/fa-search-bar/index.vue";
 import type { FormItem } from "@/components/forms/fa-form/index.vue";
 import FaForm from "@/components/forms/fa-form/index.vue";
 import { ElMessage } from "element-plus";
+import FaTableHeader from "@/components/tables/fa-table-header/index.vue";
 
 defineOptions({
   name: "Dept",
@@ -266,8 +274,7 @@ function buildDeptRowActions(
 function formatDeptOperationCell(row: DeptTable, ctx: Parameters<typeof buildDeptRowActions>[1]) {
   const actions = buildDeptRowActions(row, ctx);
   return renderTableOperationCell(actions, {
-    wrapperClass:
-      "inline-flex items-center justify-center gap-1 whitespace-nowrap dept-table-actions",
+    wrapperClass: "inline-flex flex-wrap items-center justify-end gap-1 dept-table-actions",
   });
 }
 
@@ -322,22 +329,6 @@ const loading = ref(false);
 const isExpanded = ref(false);
 const deptOptions = ref<OptionType[]>([]);
 
-/** 编辑时排除当前部门及其所有子部门，避免把上级部门设成自己或后代 */
-function pruneParentOptions(nodes: OptionType[], excludedId?: number): OptionType[] {
-  if (!excludedId) return nodes;
-  return nodes.flatMap((node) => {
-    if (Number(node.value) === excludedId) return [];
-    return [
-      {
-        ...node,
-        children: node.children ? pruneParentOptions(node.children, excludedId) : undefined,
-      },
-    ];
-  });
-}
-
-const parentDeptOptions = computed(() => pruneParentOptions(deptOptions.value, formData.value.id));
-
 // ─── 表格多选 ───
 const { selectedRows, selectedIds, batchDeleting, onTableSelectionChange } =
   useTableSelection<DeptTable>();
@@ -381,9 +372,6 @@ const deptDetailItems: import("@/components/display/fa-descriptions/index.vue").
     { label: "部门名称", prop: "name" },
     { label: "部门编码", prop: "code" },
     { label: "上级部门", prop: "parent_name" },
-    { label: "部门负责人", prop: "leader.name" },
-    { label: "联系电话", prop: "contact_phone" },
-    { label: "部门邮箱", prop: "contact_email" },
     {
       label: "状态",
       prop: "status",
@@ -407,10 +395,6 @@ const formData = ref<DeptForm>({
   parent_id: undefined,
   status: 0,
   description: undefined,
-  leader_id: undefined,
-  leader: undefined,
-  contact_phone: undefined,
-  contact_email: undefined,
 });
 
 const CODE_PATTERN = /^[A-Za-z][A-Za-z0-9_]{1,15}$/;
@@ -438,10 +422,6 @@ function createInitialFormData(): DeptForm {
     parent_id: undefined,
     status: 0,
     description: undefined,
-    leader_id: undefined,
-    leader: undefined,
-    contact_phone: undefined,
-    contact_email: undefined,
   };
 }
 
@@ -449,24 +429,6 @@ const initialFormData = createInitialFormData();
 
 const dataFormRef = ref<InstanceType<typeof FaForm> | null>(null);
 const deptFormRenderKey = ref(0);
-const leaderDisplayName = ref("");
-
-function handleLeaderConfirm(users: Array<{ username?: string; name?: string }>) {
-  const user = users[0];
-  leaderDisplayName.value = user ? `${user.username || ""} - ${user.name || ""}`.trim() : "";
-}
-
-function handleLeaderClear() {
-  leaderDisplayName.value = "";
-}
-
-watch(
-  () => formData.value.leader,
-  (leader) => {
-    leaderDisplayName.value = leader?.name || "";
-  },
-  { immediate: true }
-);
 
 // ─── CRUD 表单 ───
 const { submitLoading, handleCloseDialog, handleOpenDialog, handleSubmit } = useCrudForm<DeptForm>({
@@ -508,6 +470,33 @@ async function handleOpenDeptDetail(id: number) {
   dialogVisible.visible = true;
 }
 
+const { width: viewportWidth } = useWindowSize();
+
+const visibleMobileRows = computed(() => mobileDeptRows.value.map((item) => item.row));
+
+const allCardsSelected = computed(
+  () =>
+    visibleMobileRows.value.length > 0 &&
+    visibleMobileRows.value.every((row) => selectedRows.value.some((item) => item.id === row.id))
+);
+
+function isCardSelected(row: DeptTable) {
+  return selectedRows.value.some((item) => item.id === row.id);
+}
+
+function toggleCardRow(row: DeptTable, checked: boolean | string | number) {
+  const next = checked
+    ? [...selectedRows.value.filter((item) => item.id !== row.id), row]
+    : selectedRows.value.filter((item) => item.id !== row.id);
+  onTableSelectionChange(next);
+}
+
+function toggleAllCards(checked: boolean | string | number) {
+  onTableSelectionChange(checked ? [...visibleMobileRows.value] : []);
+}
+
+const isNarrow = computed(() => viewportWidth.value < 1025);
+
 const expandedDeptIds = ref<Set<number>>(new Set());
 
 const mobileDeptRows = computed(() => {
@@ -545,15 +534,6 @@ const { columnChecks, columns } = useTableColumns<DeptTable>(
     { type: "globalIndex", width: 56, label: "序号" },
     { prop: "name", label: "部门名称", minWidth: 120, showOverflowTooltip: true },
     { prop: "code", label: "部门编码", minWidth: 120, showOverflowTooltip: true },
-    { prop: "leader.name", label: "负责人", minWidth: 100, showOverflowTooltip: true },
-    { prop: "contact_phone", label: "联系电话", minWidth: 130, showOverflowTooltip: true },
-    {
-      prop: "contact_email",
-      label: "部门邮箱",
-      minWidth: 160,
-      showOverflowTooltip: true,
-      visible: false,
-    },
     {
       prop: "status",
       label: "状态",
@@ -598,14 +578,12 @@ const deptDialogFormItems = computed<FormItem[]>(() => [
   {
     label: "部门名称",
     key: "name",
-    span: 12,
     type: "input",
     props: { placeholder: "请输入部门名称", maxlength: 50 },
   },
   {
     label: "部门编码",
     key: "code",
-    span: 12,
     type: "input",
     props: {
       placeholder: "字母开头，2-16位字母/数字/下划线",
@@ -616,41 +594,18 @@ const deptDialogFormItems = computed<FormItem[]>(() => [
   {
     label: "上级部门",
     key: "parent_id",
-    span: 12,
     type: "treeselect",
     props: {
       placeholder: "请选择上级部门",
-      data: parentDeptOptions.value,
+      data: deptOptions.value,
       filterable: true,
       checkStrictly: true,
       renderAfterExpand: false,
     },
   },
   {
-    label: "部门负责人",
-    key: "leader_id",
-    span: 12,
-    type: "input",
-    props: { placeholder: "请选择部门负责人" },
-  },
-  {
-    label: "联系电话",
-    key: "contact_phone",
-    span: 12,
-    type: "input",
-    props: { placeholder: "请输入部门联系电话", maxlength: 32 },
-  },
-  {
-    label: "部门邮箱",
-    key: "contact_email",
-    span: 12,
-    type: "input",
-    props: { placeholder: "请输入部门邮箱", maxlength: 128 },
-  },
-  {
     label: "排序",
     key: "order",
-    span: 12,
     type: "number",
     props: {
       controlsPosition: "right",
@@ -661,7 +616,6 @@ const deptDialogFormItems = computed<FormItem[]>(() => [
   {
     label: "状态",
     key: "status",
-    span: 12,
     type: "radiogroup",
     props: {
       options: [

@@ -210,12 +210,14 @@
     },
     "menuTitle": {
       "home": "首页",
-      "dashboard": "监控管理",
+      "dashboard": "仪表盘",
       "system": "系统管理",
+      "monitor": "监控管理",
       "api": "接口管理",
       "generator": "代码生成",
       "ai": "AI管理",
       "task": "任务管理",
+      "ops": "运维管理",
       "menu": "菜单管理",
       "dict": "字典管理",
       "params": "参数管理",
@@ -236,6 +238,8 @@
       "node": "节点管理",
       "transfer": "传输任务",
       "workflow": "流程管理",
+      "ssh": "SSH 运维",
+      "sql": "SQL 控制台",
       "profile": "个人中心"
     },
     "success": "成功",
@@ -246,10 +250,6 @@
     "female": "女",
     "draft": "草稿",
     "published": "已发布",
-    "archived": "已归档",
-    "loadFailed": "加载失败",
-    "retry": "重试",
-    "noData": "暂无数据",
     "rolledBack": "已回滚",
     "unknown": "未知",
     "dataScopeAll": "全部数据权限",
@@ -301,6 +301,31 @@
     "noOutputHint": "（双击左侧主机，或选择主机后点「打开终端」）",
     "cmdPlaceholder": "输入命令后回车（↑/↓ 翻历史）",
     "commonCommands": "常用命令",
+    "db": {
+      "databaseConnections": "数据库连接",
+      "noConnection": "暂无连接",
+      "noConnectionDesc": "新增一个数据库连接",
+      "dbTables": "库 / 表",
+      "selectConnectionFirst": "先选择一个连接",
+      "schemaLabel": "库 / schema",
+      "tablesLabel": "表",
+      "selectDbHint": "选择库后加载表（点击表名自动填入查询）",
+      "sqlConsole": "SQL 控制台",
+      "noConnectionSelected": "未选择连接",
+      "allowWrite": "允许写操作",
+      "history": "历史",
+      "execute": "执行",
+      "clear": "清空",
+      "sqlPlaceholder": "select * from ...（只读语句自动校验；写语句需先开启「允许写操作」）",
+      "ctrlEnter": "Ctrl + Enter 执行",
+      "readOnlyQuery": "只读查询",
+      "writeOperation": "写操作",
+      "masked": "已脱敏",
+      "truncatedRows": "已截断 200 行",
+      "exportCsv": "导出 CSV",
+      "noResult": "执行 SQL 后在此显示结果",
+      "lastRun": "上次执行"
+    },
     "params": {
       "groupTitle": "参数分组",
       "brand": "品牌标识",
@@ -378,9 +403,7 @@
       "presetZhipu": "智谱 GLM",
       "presetOllama": "Ollama (本地)"
     },
-    "switchLanguage": "切换语言",
-    "enable": "启用",
-    "disable": "禁用"
+    "switchLanguage": "切换语言"
   },
   "search": {
     "placeholder": "搜索页面",
@@ -585,6 +608,11 @@
     "scrollLeft": "向左滚动标签",
     "scrollRight": "向右滚动标签",
     "menuMore": "标签选项",
+    "bookmarkAdd": "加入工作台收藏",
+    "bookmarkRemove": "取消工作台收藏",
+    "bookmarkAdded": "已加入收藏",
+    "bookmarkRemoved": "已取消收藏",
+    "bookmarkFail": "收藏操作失败",
     "refreshCacheDone": "已刷新缓存并重新加载当前页",
     "refreshCacheFail": "刷新缓存失败",
     "btn": {
@@ -817,7 +845,7 @@
       "title": "首页"
     },
     "workplace": {
-      "title": "服务器监控"
+      "title": "工作台"
     },
     "fachat": {
       "title": "聊天"
@@ -826,13 +854,12 @@
       "title": "更新日志"
     },
     "dashboard": {
-      "title": "监控管理",
-      "workplace": "服务器监控",
-      "analysis": "在线用户",
+      "title": "仪表盘",
+      "workplace": "工作台",
+      "analysis": "分析页",
       "visualization": "三维可视化",
       "pricing": "定价",
-      "tutorial": "操作手册",
-      "cache": "缓存监控"
+      "tutorial": "操作手册"
     },
     "article": {
       "title": "文章管理",

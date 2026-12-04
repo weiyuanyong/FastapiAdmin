@@ -18,7 +18,6 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import Request
 from redis.asyncio.client import Redis
-from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.enums import RedisInitKeyConfig
@@ -28,11 +27,10 @@ from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.core.redis_crud import RedisCURD
 from app.modules.system.user.crud import UserCRUD
-from app.modules.system.user.model import UserModel, UserSocialModel
-from app.utils.ip_local_util import get_client_ip
+from app.modules.system.user.model import UserModel
 
 from .schema import LoginOutSchema
-from .service import LoginService, _write_login_log, auto_register_login_user, sanitize_login_name
+from .service import LoginService, auto_register_login_user, sanitize_login_name
 
 # 微信 API 基础地址
 _WX_API_BASE = "https://api.weixin.qq.com"
@@ -164,22 +162,13 @@ async def get_phone_number(redis: Redis, code: str) -> str:
     返回:
     - str: 纯手机号（如 13800138000）
     """
-    data: dict = {}
-    for attempt in range(2):
-        access_token = await _get_access_token(redis)
-        data = await _http_json(
-            "POST",
-            f"{_GET_PHONE_URL}?access_token={access_token}",
-            json={"code": code},
-        )
-        errcode = data.get("errcode")
-        if errcode in (40001, 40014, 42001) and attempt == 0:
-            # 后台重置 AppSecret / token 被其它服务顶掉：淘汰缓存后重试一次
-            await RedisCURD(redis).delete(f"{RedisInitKeyConfig.WX_MINI_ACCESS_TOKEN.key}")
-            logger.warning(f"微信 access_token 已失效（errcode={errcode}），已清理缓存并重试")
-            continue
-        _check_wx_error(data, "获取手机号")
-        break
+    access_token = await _get_access_token(redis)
+    data = await _http_json(
+        "POST",
+        f"{_GET_PHONE_URL}?access_token={access_token}",
+        json={"code": code},
+    )
+    _check_wx_error(data, "获取手机号")
 
     phone_info = data.get("phone_info")
     if not phone_info or not phone_info.get("phoneNumber"):
@@ -242,57 +231,6 @@ def _username_for_wx_mini(openid: str) -> str:
     return sanitize_login_name(f"wxmini_{openid[:20]}")
 
 
-_WX_PLATFORM = "wx_mini"
-
-
-async def _get_social_binding(db: AsyncSession, openid: str, unionid: str | None = None) -> UserSocialModel | None:
-    stmt = select(UserSocialModel).where(
-        UserSocialModel.platform == _WX_PLATFORM,
-        UserSocialModel.is_deleted.is_(False),
-        or_(UserSocialModel.open_id == openid, UserSocialModel.union_id == unionid)
-        if unionid
-        else UserSocialModel.open_id == openid,
-    )
-    return (await db.execute(stmt)).scalars().first()
-
-
-async def _upsert_social_binding(
-    *,
-    db: AsyncSession,
-    user_id: int,
-    openid: str,
-    unionid: str | None,
-    session_key: str | None,
-    nickname: str | None,
-    avatar: str | None,
-) -> UserSocialModel:
-    binding = await _get_social_binding(db, openid, unionid)
-    if binding is None:
-        binding = UserSocialModel(
-            user_id=user_id,
-            platform=_WX_PLATFORM,
-            open_id=openid,
-            union_id=unionid,
-            session_key=session_key,
-            nickname=nickname,
-            avatar=avatar,
-        )
-        db.add(binding)
-    else:
-        binding.user_id = user_id
-        binding.open_id = openid
-        if unionid:
-            binding.union_id = unionid
-        if session_key:
-            binding.session_key = session_key
-        if nickname:
-            binding.nickname = nickname[:64]
-        if avatar:
-            binding.avatar = avatar
-    await db.flush()
-    return binding
-
-
 async def ensure_wx_user(
     *,
     db: AsyncSession,
@@ -300,30 +238,29 @@ async def ensure_wx_user(
     nickname: str | None = None,
     avatar: str | None = None,
     mobile: str | None = None,
-    unionid: str | None = None,
-    session_key: str | None = None,
 ) -> UserModel:
-    """通过社交绑定查找/注册用户，并同步 openid/unionid/session_key。
+    """通过 openid 查找或自动注册用户。
 
-    绑定表是首选事实源；旧版 wx_login 仅在绑定缺失时作为迁移兼容入口。
+    用户名规则：wxmini_{openid前20位}，与 OAuth 模块保持一致的风格。
+    如果用户已存在但提供了新的手机号/昵称/头像，则更新这些字段。
+
+    参数:
+    - db (AsyncSession): 数据库会话
+    - openid (str): 微信小程序用户唯一标识
+    - nickname (str | None): 昵称
+    - avatar (str | None): 头像 URL
+    - mobile (str | None): 手机号
+
+    返回:
+    - UserModel: 用户对象
     """
     auth = AuthSchema()
     username = _username_for_wx_mini(openid)
-    crud = UserCRUD(auth, db)
-    binding = await _get_social_binding(db, openid, unionid)
-    existing = await crud.get(id=binding.user_id) if binding else None
-    if existing is None:
-        existing = await crud.get(wx_login=openid) or await crud.get(username=username)
+    existing = await UserCRUD(auth, db).get(username=username)
 
     if existing:
-        # 已有用户：补写完整 openid，并按需更新手机号 / 昵称 / 头像
+        # 已有用户：按需更新手机号 / 昵称 / 头像（仅当新值非空且与当前不同）
         updated = False
-        if getattr(existing, "wx_login", None) != openid:
-            try:
-                existing.wx_login = openid
-            except AttributeError:
-                pass
-            updated = True
         if mobile and existing.mobile != mobile:
             existing.mobile = mobile
             updated = True
@@ -333,15 +270,6 @@ async def ensure_wx_user(
         if avatar and existing.avatar != avatar:
             existing.avatar = avatar
             updated = True
-        await _upsert_social_binding(
-            db=db,
-            user_id=existing.id,
-            openid=openid,
-            unionid=unionid,
-            session_key=session_key,
-            nickname=nickname,
-            avatar=avatar,
-        )
         if updated:
             await db.flush()
         return existing
@@ -350,22 +278,10 @@ async def ensure_wx_user(
     user = await auto_register_login_user(
         db=db,
         username=username,
-        display_name=nickname or "微信用户",
+        display_name=nickname or username,
         mobile=mobile,
         avatar=avatar,
         fail_msg="微信小程序用户注册失败",
-    )
-    if getattr(user, "wx_login", None) != openid and hasattr(user, "wx_login"):
-        user.wx_login = openid
-        await db.flush()
-    await _upsert_social_binding(
-        db=db,
-        user_id=user.id,
-        openid=openid,
-        unionid=unionid,
-        session_key=session_key,
-        nickname=nickname,
-        avatar=avatar,
     )
     logger.info(f"微信小程序自动注册用户: {username}")
     return user
@@ -377,18 +293,9 @@ async def get_wx_login_user(
     openid: str,
     nickname: str | None = None,
     avatar: str | None = None,
-    unionid: str | None = None,
-    session_key: str | None = None,
 ) -> UserModel:
     """小程序登录用户准备入口：查找/注册用户 + 状态校验 + 更新最后登录时间。"""
-    user = await ensure_wx_user(
-        db=db,
-        openid=openid,
-        nickname=nickname,
-        avatar=avatar,
-        unionid=unionid,
-        session_key=session_key,
-    )
+    user = await ensure_wx_user(db=db, openid=openid, nickname=nickname, avatar=avatar)
     return await LoginService.prepare_user_for_login(db=db, user=user)
 
 
@@ -397,14 +304,12 @@ async def get_wx_phone_login_user(*, db: AsyncSession, phone: str) -> UserModel:
     user = await UserCRUD(AuthSchema(), db).get(mobile=phone)
 
     if not user:
-        if not settings.WX_PHONE_AUTO_REGISTER:
-            raise CustomException(msg="该手机号尚未注册，请联系管理员绑定账号")
         # 未找到用户 → 自动注册（以手机号派生唯一登录名）
         username = sanitize_login_name(f"wxphone_{phone[-4:]}_{secrets.token_hex(4)}")
         user = await auto_register_login_user(
             db=db,
             username=username,
-            display_name=f"微信用户{phone[-4:]}",
+            display_name=f"用户{phone[-4:]}",
             mobile=phone,
             fail_msg="手机号用户注册失败",
         )
@@ -426,33 +331,14 @@ async def wx_mini_login(
 
     登录类型记为 wx_mini。
     """
-    await LoginService._check_login_rate_limit(redis=redis, request_ip=None if request is None else get_client_ip(request))
     session_data = await code2session(code=code)
     openid = session_data["openid"]
-    user = await get_wx_login_user(
-        db=db,
-        openid=openid,
-        nickname=nickname,
-        avatar=avatar,
-        unionid=session_data.get("unionid"),
-        session_key=session_data.get("session_key"),
-    )
+    user = await get_wx_login_user(db=db, openid=openid, nickname=nickname, avatar=avatar)
     token = await LoginService.create_token(
         request=request,
         redis=redis,
         user=user,
         login_type="wx_mini",
-    )
-    login_ip = None
-    try:
-        login_ip = get_client_ip(request) if request is not None else None
-    except Exception:
-        pass
-    await _write_login_log(
-        username=getattr(user, "username", str(user)),
-        status=1,
-        login_ip=login_ip,
-        msg="微信小程序登录成功",
     )
     logger.info(f"微信小程序用户登录成功: {user.username}")
     return LoginService.build_login_out(token=token, user=user)
@@ -469,7 +355,6 @@ async def wx_mini_phone_login(
 
     登录类型记为 wx_mini_phone；响应额外携带手机号字段 mobile。
     """
-    await LoginService._check_login_rate_limit(redis=redis, request_ip=None if request is None else get_client_ip(request))
     phone = await get_phone_number(redis=redis, code=code)
     user = await get_wx_phone_login_user(db=db, phone=phone)
     token = await LoginService.create_token(
@@ -477,17 +362,6 @@ async def wx_mini_phone_login(
         redis=redis,
         user=user,
         login_type="wx_mini_phone",
-    )
-    login_ip = None
-    try:
-        login_ip = get_client_ip(request) if request is not None else None
-    except Exception:
-        pass
-    await _write_login_log(
-        username=getattr(user, "username", str(user)),
-        status=1,
-        login_ip=login_ip,
-        msg="微信手机号登录成功",
     )
     logger.info(f"微信手机号用户登录成功: {user.username}")
     return LoginService.build_login_out(token=token, user=user, with_mobile=True)

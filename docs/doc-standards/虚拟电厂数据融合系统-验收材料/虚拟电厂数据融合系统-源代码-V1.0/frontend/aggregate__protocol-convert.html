@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>多源设备通信协议转换 · 异构资源聚合 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<style>
+.proto-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.proto-tab{padding:6px 14px;border-radius:8px;border:1px solid var(--bd);background:rgba(9,16,30,.5);color:var(--ink-2);cursor:pointer;font-size:12.5px;transition:.16s}
+.proto-tab.on{background:rgba(56,189,248,.15);color:var(--cyan);border-color:var(--cyan)}
+.xform{display:grid;grid-template-columns:1fr 40px 1fr;gap:12px;align-items:center}
+.xbox{background:rgba(9,16,30,.55);border:1px solid var(--bd-2);border-radius:10px;padding:12px 14px;font-family:var(--mono);font-size:12px;line-height:1.9;color:var(--ink-2);min-height:150px}
+.xbox .k{color:var(--cyan)}
+.xarrow{text-align:center;color:var(--cyan);font-size:22px}
+.dtab{width:100%;border-collapse:collapse;font-size:12.5px}
+.dtab th,.dtab td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--bd-2)}
+.dtab th{color:var(--ink-3);font-weight:600;font-size:11.5px}
+.dtab td{color:var(--ink-2)}
+.pill{display:inline-block;padding:2px 9px;border-radius:6px;font-size:11px}
+.dtab tbody tr.head{cursor:pointer}
+.dtab tbody tr.head:hover td{background:rgba(56,189,248,.06)}
+.dtab .caret{display:inline-block;width:12px;color:var(--cyan);transition:transform .16s;font-size:10px}
+.dtab tr.head.open .caret{transform:rotate(90deg)}
+.subwrap{padding:0 0 10px 22px}
+.subtab{width:100%;border-collapse:collapse;font-size:11.5px;background:var(--sunken);border-radius:9px;overflow:hidden}
+.subtab th{color:var(--ink-3);font-weight:600;font-size:11px;text-align:left;padding:7px 10px;border-bottom:1px solid var(--bd-2)}
+.subtab td{color:var(--ink-2);padding:6px 10px;border-bottom:1px solid var(--bd-2)}
+.subtab tr:last-child td{border-bottom:0}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'agg-protocol',crumb:['异构资源聚合','多源设备通信协议转换']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+/* 协议/报文/标准模型三组数据现存于 zhejiang_vpp_data_extend(编造数据独立库),
+   经 /api/ext/protocol 读取;取不到时回落到本文件内的常量,页面照常渲染。 */
+function _extProtoFetch(tries, wait){
+  tries = (tries==null)?2:tries; wait=(wait==null)?400:wait;
+  var base = (window.VPP_API_BASE!=null) ? window.VPP_API_BASE
+    : (location.pathname.match(/^\/(vpp[\w-]*)\//) ? ('/'+location.pathname.split('/')[1]) : '');
+  return fetch(base+'/api/ext/protocol').then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    ['catch'](function(e){
+      if(tries<=0) return null;
+      return new Promise(function(res){setTimeout(res,wait);}).then(function(){return _extProtoFetch(tries-1,wait*2);});
+    });
+}
+Promise.all([MDReady, _extProtoFetch()]).then(function(_a){
+  var md = _a[0], _P = _a[1];
+  var _live = !!(_P && _P.protocols && _P.protocols.length);
+  var root = document.getElementById('root');
+  // 平台返回的户数/容量字段为字符串,统一转数值(否则求和会字符串拼接)
+  var res = md.resources.filter(function(r){return r.name!=='未分类';})
+    .map(function(r){return {name:r.name,users:+r.users,cap_wan:+r.cap_wan};});
+
+  /* 设备-协议对应关系:每类接入对象的原生报文格式与转换目标 */
+  var DEVMAP = (_P && _P.devMap && _P.devMap.length) ? _P.devMap : [
+    {dev:'虚拟电厂接口', proto:'IEC 60870-5-104', fmt:'ASDU 遥测/遥信帧', note:'按信息对象地址映射为标准数据模型的可量测与状态'},
+    {dev:'充电桩',       proto:'MQTT/JSON',       fmt:'JSON 报文',       note:'按主题订阅解析,充电功率与枪态映射为可量测与状态'},
+    {dev:'储能',         proto:'Modbus-TCP',      fmt:'保持寄存器',      note:'寄存器按倍率还原为工程量,映射为可量测与状态'},
+    {dev:'中央空调',     proto:'Modbus-TCP',      fmt:'保持寄存器',      note:'温度设定与压缩机状态映射为设定与状态'},
+    {dev:'工业可调负荷', proto:'DL/T 645-2007',   fmt:'数据标识帧',      note:'按数据标识解析电能量,映射为累计电量'},
+    {dev:'分布式光伏',   proto:'Modbus-TCP',      fmt:'保持寄存器',      note:'逆变器出力与告警映射为可量测与状态'}
+  ];
+  // 通信规约目录(与 DEVMAP 中出现的规约一一对应,报文样例随规约走)
+  var PROTO = _live ? _P.protocols : [
+    {name:'Modbus-TCP',      cls:'工业总线', rate:99.6, delay:120},
+    {name:'DL/T 645-2007',   cls:'电力规约', rate:99.9, delay:80},
+    {name:'IEC 60870-5-104', cls:'电力规约', rate:99.2, delay:150},
+    {name:'MQTT/JSON',       cls:'物联协议', rate:98.7, delay:210}
+  ];
+  // 标准数据模型四类中立命名
+  var STDMODEL = (_P && _P.stdModel && _P.stdModel.length)
+    ? _P.stdModel.map(function(x){ return {t:x.t, desc:x.desc, color:(EXT.C[x.colorKey]||EXT.C.cyan)}; })
+    : [
+    {t:'可量测', desc:'有功/无功/电压/电流/温度等连续量', color:EXT.C.cyan},
+    {t:'状态', desc:'开合/投退/在线离线/运行档位等离散量', color:EXT.C.teal},
+    {t:'设定', desc:'目标功率/温度设定值/策略参数下发', color:EXT.C.violet},
+    {t:'累计电量', desc:'正反向有功/无功电量累计值', color:EXT.C.amber}
+  ];
+
+  var avgRate = (PROTO.reduce(function(a,p){return a+p.rate;},0)/PROTO.length).toFixed(1);
+  var avgDelay = Math.round(PROTO.reduce(function(a,p){return a+p.delay;},0)/PROTO.length);
+  // 覆盖资源类型:设备-协议对应关系里属于五类可调节资源的行(虚拟电厂接口为系统接口,不计)
+  var RESNAME = res.map(function(r){return r.name;});
+  var coverRes = DEVMAP.filter(function(d){return RESNAME.indexOf(d.dev)>=0;}).length;
+
+  var html = EXT.pageHead('多源设备通信协议转换',
+    '将异构数据流统一转换为标准数据模型，实现跨系统数据流通');
+
+  html += EXT.kpiRow([
+    {label:'接入通信规约',value:PROTO.length,unit:'类',color:EXT.C.cyan,sub:'工业总线 / 电力规约 / 物联协议'},
+    {label:'标准数据类别',value:STDMODEL.length,unit:'类',color:EXT.C.teal,sub:'可量测 / 状态 / 设定 / 累计电量'},
+    {label:'覆盖资源类型',value:coverRes,unit:'类',color:EXT.C.mint,sub:'五类可调节资源全覆盖'},
+    {label:'平均转换成功率',value:avgRate,unit:'%',color:EXT.C.amber,sub:'平均时延 '+avgDelay+' ms'}
+  ]);
+
+  // 规约转换对照(可切规约)
+  var tabs = PROTO.map(function(p,i){return '<div class="proto-tab'+(i===0?' on':'')+'" data-i="'+i+'">'+p.name+'</div>';}).join('');
+  html += EXT.card('原始报文与标准模型对照',
+    '<div class="proto-tabs">'+tabs+'</div>'
+    +'<div class="xform"><div class="xbox" id="rawBox"></div><div class="xarrow">⇒</div><div class="xbox" id="stdBox"></div></div>'
+    +'<div style="font-size:11.5px;color:var(--ink-3);padding-top:10px;line-height:1.6">左:各规约原始报文字段;右:统一标准数据模型(中立命名 可量测/状态/设定/累计电量),消除异构差异供下游按订阅取用。</div>',
+    );
+
+  // 设备-协议对应关系
+  html += EXT.card('设备-协议对应关系',
+    '<table class="dtab"><thead><tr><th>设备类型</th><th>通信协议</th><th>数据格式</th><th>转换说明</th></tr></thead><tbody id="devRows"></tbody></table>'
+    +'<div style="font-size:11.5px;color:var(--ink-3);padding-top:10px;line-height:1.6">六类接入对象经 '+PROTO.length+' 种通信规约接入,统一转换为标准数据模型(可量测 / 状态 / 设定 / 累计电量)。点击任意行可展开该设备类型下各聚合商的接入明细。</div>');
+
+  root.innerHTML = html;
+
+  // 报文对照渲染
+  var RAW = _live ? _P.protocols.map(function(x){return x.raw;}) : [
+    '<span class="k">// Modbus-TCP 保持寄存器</span>\nSlaveID: 0x01\nFC: 0x03 (Read Holding)\nAddr: 40001~40012\nRaw: [0x1A2B,0x0C3D,...]\nScale: \u00d70.1',
+    '<span class="k">// DL/T 645 数据标识</span>\nDI: 02010100 (正向有功)\nAddr: 3312 3456 7890\nData: 12345.67 kWh\nCtrl: 0x91',
+    '<span class="k">// IEC 104 ASDU</span>\nType: M_ME_NC_1 (36)\nCOT: 3 (突发)\nIOA: 16385\nValue: 220.4 (IEEE754)',
+    '<span class="k">// MQTT JSON Payload</span>\ntopic: dev/evcs/0912\n{"p":42.6,"soc":0.73,\n "gun":2,"st":"charging"}'
+  ];
+  var STD = _live ? _P.protocols.map(function(x){return x.std;}) : [
+    '<span class="k">// 统一标准模型</span>\n可量测.有功功率: 42.6 kW\n可量测.电压: 220.4 V\n状态.运行: 投运\n累计电量.正向有功: 12345.67',
+    '<span class="k">// 统一标准模型</span>\n累计电量.正向有功: 12345.67\n可量测.有功功率: 折算值\n状态.计量: 正常\n设定.费率: 时段',
+    '<span class="k">// 统一标准模型</span>\n可量测.电压: 220.4 V\n可量测.频率: 50.0 Hz\n状态.间隔: 运行\n时标: 突发上送',
+    '<span class="k">// 统一标准模型</span>\n可量测.有功功率: 42.6 kW\n状态.充电: charging\n可量测.SOC: 73%\n设定.枪号: 2'
+  ];
+  function showProto(i){
+    document.getElementById('rawBox').innerHTML = RAW[i].replace(/\n/g,'<br/>');
+    document.getElementById('stdBox').innerHTML = STD[i].replace(/\n/g,'<br/>');
+  }
+  showProto(0);
+  document.querySelectorAll('.proto-tab').forEach(function(t){
+    t.onclick=function(){document.querySelectorAll('.proto-tab').forEach(function(x){x.classList.remove('on');});t.classList.add('on');showProto(+t.dataset.i);};
+  });
+
+  /* 设备-协议对应表(行可展开:展开后逐个聚合商列出接入明细)
+     聚合商名单取自 ext-ui.js 全站统一台账;虚拟电厂接口对应 11 个地市虚拟电厂。 */
+  var clsColor={'工业总线':EXT.C.cyan,'电力规约':EXT.C.teal,'物联协议':EXT.C.violet};
+  var protoCls={},protoRate={}; PROTO.forEach(function(p){protoCls[p.name]=p.cls;protoRate[p.name]=p.rate;});
+  var AGGBY={}; EXT.aggregators(md).forEach(function(a){ (AGGBY[a.res]=AGGBY[a.res]||[]).push(a); });
+  var VPPIF=md.cities.map(function(c){return {name:c.name+'市虚拟电厂',cap:null};});
+  function subAgg(dev){ return dev==='虚拟电厂接口' ? VPPIF : (AGGBY[dev]||[]); }
+
+  document.getElementById('devRows').innerHTML = DEVMAP.map(function(d,i){
+    var c=clsColor[protoCls[d.proto]]||EXT.C.cyan, list=subAgg(d.dev);
+    var head='<tr class="head" data-i="'+i+'">'
+      +'<td style="color:var(--ink)"><span class="caret">▶</span>'+d.dev
+      +'<span style="color:var(--ink-3);font-size:11px;margin-left:6px">'+list.length+' 家</span></td>'
+      +'<td><span class="pill" style="background:'+c+'22;color:'+c+';font-family:var(--mono)">'+d.proto+'</span></td>'
+      +'<td style="font-family:var(--mono)">'+d.fmt+'</td>'
+      +'<td>'+d.note+'</td></tr>';
+    var rows=list.map(function(a,j){
+      // 各聚合商转换成功率:以该规约的基准成功率按序递减,量级可解释
+      var rate=(protoRate[d.proto]-j*0.05).toFixed(2);
+      return '<tr><td style="color:var(--ink)">'+a.name+'</td>'
+        +'<td style="font-family:var(--mono)">'+d.proto+'</td>'
+        +'<td style="font-family:var(--mono)">'+d.fmt+'</td>'
+        +'<td style="font-family:var(--mono)">'+(a.cap==null?'—':a.cap.toFixed(2)+' 万kW')+'</td>'
+        +'<td style="font-family:var(--mono);color:var(--mint)">'+rate+'%</td></tr>';
+    }).join('');
+    var sub='<tr class="sub" data-i="'+i+'" style="display:none"><td colspan="4"><div class="subwrap">'
+      +'<table class="subtab"><thead><tr><th>聚合商</th><th>通信协议</th><th>数据格式</th><th>接入容量</th><th>转换成功率</th></tr></thead>'
+      +'<tbody>'+rows+'</tbody></table></div></td></tr>';
+    return head+sub;
+  }).join('');
+
+  document.getElementById('devRows').addEventListener('click',function(e){
+    var tr=e.target.closest?e.target.closest('tr.head'):null;
+    if(!tr) return;
+    var i=tr.dataset.i, sub=this.querySelector('tr.sub[data-i="'+i+'"]');
+    var open=sub.style.display!=='none';
+    sub.style.display=open?'none':'';
+    tr.classList.toggle('open',!open);
+  });
+
+});
+</script>
+</body>
+</html>

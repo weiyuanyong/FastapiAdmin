@@ -1,0 +1,19 @@
+[Unit]
+Description=虚拟电厂数据融合系统 外部关联数据服务
+After=network.target clickhouse-server.service
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@PREFIX@/ext
+EnvironmentFile=@CONF@/ext.env
+ExecStart=/usr/bin/python3 @PREFIX@/ext/ext_backend.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+StandardOutput=append:@LOG@/ext.log
+StandardError=append:@LOG@/ext.log
+
+[Install]
+WantedBy=multi-user.target

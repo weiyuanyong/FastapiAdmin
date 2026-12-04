@@ -45,25 +45,25 @@ const oauthItems = computed(() => [
   {
     provider: "wechat" as const,
     tip: t("login.oauthTooltip.wechat"),
-    icon: "ri:wechat-fill",
+    icon: "simple-icons:wechat",
     iconClass: "size-[22px] max-sm:size-[18px] text-[#07c160]",
   },
   {
     provider: "qq" as const,
     tip: t("login.oauthTooltip.qq"),
-    icon: "ri:qq-fill",
+    icon: "simple-icons:tencentqq",
     iconClass: "size-[22px] max-sm:size-[18px] text-[#12b7f5]",
   },
   {
     provider: "github" as const,
     tip: t("login.oauthTooltip.github"),
-    icon: "ri:github-fill",
+    icon: "mdi:github",
     iconClass: "size-[22px] max-sm:size-[18px] text-g-800 dark:text-white/85",
   },
   {
     provider: "gitee" as const,
     tip: t("login.oauthTooltip.gitee"),
-    icon: "ri:gitee-fill",
+    icon: "simple-icons:gitee",
     iconClass: "size-[22px] max-sm:size-[18px] text-[#c71d23]",
   },
 ]);

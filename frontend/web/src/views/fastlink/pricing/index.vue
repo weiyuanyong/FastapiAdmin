@@ -22,7 +22,7 @@
 
     <!-- Loading -->
     <div v-if="loading" class="mt-10">
-      <FaSkeleton :rows="6" animated />
+      <ElSkeleton :rows="6" animated />
     </div>
 
     <!-- Empty -->
@@ -62,7 +62,7 @@
           <div class="mb-5">
             <h3 class="mb-2.5 text-xl font-medium flex items-center gap-2">
               <span>{{ plan.name }}</span>
-              <FaStatusTag v-if="plan.isCurrent" type="warning" size="small" label="当前套餐" />
+              <ElTag v-if="plan.isCurrent" type="warning" size="small">当前套餐</ElTag>
             </h3>
 
             <p

@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>边缘策略管理 · 异构资源聚合 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.stab{width:100%;border-collapse:collapse;font-size:12.5px}
+.stab th,.stab td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--bd-2)}
+.stab th{color:var(--ink-3);font-weight:600;font-size:11.5px}
+.stab td{color:var(--ink-2)}
+.pill{display:inline-block;padding:2px 9px;border-radius:6px;font-size:11px}
+.mggrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.mgcard{background:var(--sunken);border:1px solid var(--bd-2);border-radius:11px;padding:14px 16px;cursor:pointer;transition:.16s}
+.mgcard:hover{border-color:var(--cyan)}
+.mgcard.on{background:rgba(56,189,248,.12);border-color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}
+.mgcard .mt{font-size:13px;font-weight:600;color:var(--ink);margin-bottom:4px}
+.sdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:middle}
+/* 指令流终端:深浅主题各自的底色,等宽字,行不换行则横向滚动 */
+.term{height:330px;overflow-y:auto;padding:12px 14px;border-radius:11px;background:var(--sunken-2);
+      border:1px solid var(--bd);font-family:var(--mono);font-size:12px;line-height:1.85}
+body.light .term{background:#F8FAFC}
+.term .ln{white-space:nowrap}
+.term .ts{color:var(--ink-3)}
+.term .vm{color:var(--ink)}
+.term .empty{color:var(--ink-3);text-align:center;padding:120px 0;font-family:inherit;font-size:12.5px}
+.term .cur{display:inline-block;width:7px;height:13px;background:var(--cyan);vertical-align:-2px;animation:blink 1.1s step-end infinite}
+@keyframes blink{50%{opacity:0}}
+/* 下发确认对话框 */
+.cfmask{position:fixed;inset:0;background:rgba(4,10,20,.55);backdrop-filter:blur(2px);z-index:900;display:none;align-items:center;justify-content:center}
+body.light .cfmask{background:rgba(30,41,59,.35)}
+.cfmask.on{display:flex}
+.cfbox{width:min(520px,92vw);border-radius:14px;background:var(--bg-1,var(--sunken));border:1px solid var(--bd);box-shadow:0 18px 48px rgba(0,0,0,.38);overflow:hidden}
+body.light .cfbox{background:#fff;box-shadow:0 18px 48px rgba(30,41,59,.18)}
+.cfhd{padding:14px 18px;border-bottom:1px solid var(--bd-2);font-size:14px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:8px}
+.cfbd{padding:14px 18px}
+.cfrow{display:flex;align-items:flex-start;gap:12px;padding:7px 0;border-bottom:1px solid var(--bd-2);font-size:12.5px}
+.cfrow:last-child{border-bottom:0}
+.cfrow .k{width:92px;flex-shrink:0;color:var(--ink-3)}
+.cfrow .v{flex:1;min-width:0;color:var(--ink)}
+.cfrow .v.mono{font-family:var(--mono)}
+.cfft{padding:12px 18px;border-top:1px solid var(--bd-2);display:flex;gap:10px;justify-content:flex-end}
+.cfbtn{padding:7px 18px;border-radius:8px;font-size:12.5px;cursor:pointer;border:1px solid var(--bd);color:var(--ink-2);background:transparent}
+.cfbtn.pri{background:rgba(56,189,248,.16);border-color:var(--cyan);color:var(--cyan);font-weight:600}
+.cfbtn:hover{border-color:var(--cyan)}
+.cfhint{font-size:11px;color:var(--ink-3);padding:0 18px 12px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'agg-edge',crumb:['异构资源聚合','边缘策略管理']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function(md){
+  var root = document.getElementById('root');
+  var res = md.resources.filter(function(r){return r.name!=='未分类';});
+
+  // 虚拟机组(按资源集群,与聚合总览/资源池一致);控制策略由各专业智能体预置
+  /* 虚拟机组名册取自 ext-ui.js 全站统一定义,与 p05 虚拟机组列表同源。
+     秒级执行按额定指令时延判定(离线机组的额定能力依然成立)。   */
+  var VMS = EXT.virtualUnits(md), SEC_MS = EXT.SEC_MS;
+  var secLevel = VMS.filter(function(v){return v.sec;}).length;
+  var fed = VMS.filter(function(v){return v.reach!=null;});
+  var avgReach = (fed.reduce(function(a,v){return a+v.reach;},0)/fed.length).toFixed(1);
+  var ST_COLOR = {'正常':EXT.C.mint,'延迟':EXT.C.amber,'离线':EXT.C.rose};
+
+  var html = EXT.pageHead('边缘策略管理',
+    '为虚拟机组预置控制策略并下发至边缘设备');
+
+  html += EXT.kpiRow([
+    {label:'受控虚拟机组',value:VMS.length,unit:'组',color:EXT.C.cyan,sub:'覆盖五类资源'},
+    {label:'秒级执行机组',value:secLevel,unit:'组',color:EXT.C.mint,sub:'指令时延 ≤'+SEC_MS+' ms'},
+    {label:'策略库条目',value:VMS.length*3,unit:'条',color:EXT.C.violet,sub:'每机组预置多套策略'},
+    {label:'平均达标率',value:avgReach,unit:'%',color:EXT.C.amber,sub:'实测功率 / 目标功率（'+fed.length+' 组有反馈）'}
+  ]);
+
+  // 控制策略预置面板
+  html += EXT.card('控制策略预置',
+    '<div class="mggrid" id="mgGrid"></div>');
+
+  // 策略执行实时状态:命令行式指令流
+  html += EXT.card('策略执行实时状态',
+    '<div class="term" id="term"></div>'
+    +'<div id="rtNote" style="font-size:11.5px;color:var(--ink-3);padding-top:10px;line-height:1.6"></div>');
+
+  // 秒级指令执行监控
+  html += EXT.card('秒级指令执行监控',
+    '<div id="chExec" style="height:300px"></div>');
+
+  // 控制策略库台账
+  html += EXT.card('控制策略库台账',
+    '<table class="stab"><thead><tr><th>虚拟机组</th><th>主资源类型</th><th>控制策略</th><th>指令时延</th><th>目标功率</th><th>实测功率</th><th>达标</th></tr></thead><tbody id="stratRows"></tbody></table>');
+
+  html += '<div class="cfmask" id="cfMask"><div class="cfbox">'
+    +'<div class="cfhd"><span style="color:var(--cyan)">⚡</span>下发指令确认</div>'
+    +'<div class="cfbd" id="cfBody"></div>'
+    +'<div class="cfhint" id="cfHint"></div>'
+    +'<div class="cfft"><span class="cfbtn" id="cfNo">取消本条</span>'
+    +'<span class="cfbtn pri" id="cfYes">确认下发</span></div>'
+    +'</div></div>';
+
+  root.innerHTML = html;
+  var base = EXT.echartsBase();
+
+  // 策略预置卡
+  document.getElementById('mgGrid').innerHTML = VMS.map(function(v){
+    var sec=v.delay!=null && v.delay<=SEC_MS;
+    return '<div class="mgcard" data-n="'+v.name+'"><div class="mt">'+v.name+'</div>'
+      +'<div style="font-size:11.5px;color:var(--ink-2);margin-bottom:8px">主资源:<span style="color:'+EXT.RES_COLOR[v.res]+'">'+v.res+'</span></div>'
+      +'<div style="font-size:12px;color:var(--ink-2);line-height:1.7">预置策略:'+v.strat+'</div>'
+      +'<div style="margin-top:8px"><span class="pill" style="background:'+(v.delay==null?'rgba(244,120,155,.15)':(sec?'rgba(52,211,153,.15)':'rgba(246,184,60,.15)'))+';color:'+(v.delay==null?EXT.C.rose:(sec?EXT.C.mint:EXT.C.amber))+'">'+(v.delay==null?'通信中断':(sec?'秒级执行 '+v.delay+'ms':'分钟级 '+v.delay+'ms'))+'</span></div></div>';
+  }).join('');
+
+  /* 策略执行实时状态:命令行式指令流。
+     初始为空态;在「控制策略预置」点选某个虚拟机组后才开始下发,
+     选中卡片高亮,每 3 秒向该机组滚动下发一条,切换机组则清空重来。
+     切换时同时撤销在途的响应定时器,避免上一台的回报串到新流里。   */
+  var term=document.getElementById('term'), LOG=[], MAXLINE=200, WAIT_MS=15000;
+  var curVM=null, tickTimer=null, pending=[], waitTimers=[];
+  var HINT='<div class="empty">请先在上方「控制策略预置」选择虚拟机组策略</div>';
+  function hhmmss(d){ function p(n){return (n<10?'0':'')+n;} return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); }
+  function render(){
+    term.innerHTML = LOG.length ? (LOG.join('')+'<div class="ln"><span class="cur"></span></div>') : HINT;
+    term.scrollTop=term.scrollHeight;                 // 始终贴底
+  }
+  function push(kind,vm,text){
+    var C={send:EXT.C.cyan,ok:EXT.C.mint,slow:EXT.C.amber,fail:EXT.C.rose};
+    var ARROW={send:'下发指令 →',ok:'收到响应 ←',slow:'响应超时限 ←',fail:'超时未响应 ←'};
+    LOG.push('<div class="ln"><span class="ts">['+hhmmss(new Date())+']</span> '
+      +'<span style="color:'+C[kind]+'">'+ARROW[kind]+'</span> '
+      +'<span class="vm">'+vm+'</span>：<span style="color:'+C[kind]+'">'+text+'</span></div>');
+    if(LOG.length>MAXLINE) LOG.splice(0,LOG.length-MAXLINE);
+    render();
+  }
+  function later(fn,ms){ pending.push(setTimeout(fn,ms)); }
+
+  /* ── 指令流数据生成 ────────────────────────────────────────────
+     终端要像真实系统在跑,不能是同一条指令无限重播。每一拍现算:
+       · 目标功率  在基准值 ±10% 内波动
+       · 策略描述  在该机组的几种等价编排里轮换
+       · 实测功率  在本拍目标值 ±5% 内波动,达标率随之变化
+       · 指令时延  在基准值 ±30% 内波动,再按本拍结果落到对应区间
+
+     机组状态(卡片上的 正常/延迟/离线)是该机组的总体画像,不是每一条指令的
+     必然结果 —— 真实链路是概率性的:离线机组偶尔会短暂恢复,延迟机组也有
+     赶上秒级的时候。因此按状态给一组结果概率,而不是把结果写死。       */
+  function rnd(lo,hi){ return lo+Math.random()*(hi-lo); }
+  function jitter(base,pct){ return base*(1+rnd(-pct,pct)); }
+  function clamp(v,lo,hi){ return v<lo?lo:(v>hi?hi:v); }
+  function pick(a){ return a[Math.floor(Math.random()*a.length)]; }
+
+  // 每类资源的等价策略编排,轮换着下发
+  var STRATS={
+    '分布式光伏':  ['出力平滑','出力平滑 + 反向受限','反向受限 + 爬坡限速'],
+    '储能':        ['削峰放电','填谷充电','削峰放电 + 填谷充电'],
+    '中央空调':    ['温度回调','温度回调 + 轮控','轮控 + 群控解列'],
+    '充电桩':      ['有序充电','功率调降','有序充电 + 功率调降'],
+    '工业可调负荷':['生产计划避峰','生产计划避峰 + 工序平移','工序平移 + 非连续工序让路']
+  };
+  /* 各状态下单条指令的结果分布(概率之和为 1):
+       ok   正常回报(时延 ≤SEC_MS)   slow 回报超时限(>SEC_MS 但有回报)   fail 无回报
+     离线机组以中断为主,但留 18% 的短暂恢复;延迟机组以超时限为主,留 26%
+     赶上秒级。这样卡片上的总体状态仍然成立,单条指令却不再是一个模子。 */
+  var OUTCOME={
+    '正常':[['ok',0.93],['slow',0.05],['fail',0.02]],
+    '延迟':[['slow',0.66],['ok',0.26],['fail',0.08]],
+    '离线':[['fail',0.82],['ok',0.10],['slow',0.08]]
+  };
+  function rollOutcome(state){
+    var t=OUTCOME[state]||OUTCOME['正常'], r=Math.random(), acc=0;
+    for(var i=0;i<t.length;i++){ acc+=t[i][1]; if(r<acc) return t[i][0]; }
+    return t[0][0];
+  }
+  var DELAY_OK=[50,SEC_MS-40], DELAY_SLOW=[SEC_MS+1,2600];
+
+  var seq=0;
+  function cmdId(){ seq++; return 'CMD-'+(seq<1000?('00'+seq).slice(-3):seq); }
+
+  /* 生成一条待下发指令(还没发,先给确认框看) */
+  function makeCmd(v){
+    var dec=v.target<20?2:1;
+    var kind=rollOutcome(v.state);
+    var base=(kind==='slow')?Math.max(v.delay,SEC_MS+120):(kind==='ok'?Math.min(v.delay,SEC_MS-120):v.delay);
+    var delay=Math.round(kind==='slow' ? clamp(jitter(base,0.30),DELAY_SLOW[0],DELAY_SLOW[1])
+                                       : clamp(jitter(base,0.30),DELAY_OK[0],DELAY_OK[1]));
+    var target=+jitter(v.target,0.10).toFixed(dec);
+    return {id:cmdId(), vm:v, dec:dec, kind:kind, delay:delay, target:target,
+            strat:pick(STRATS[v.res]||[v.strat])};
+  }
+
+  /* ── 等待过程 ──────────────────────────────────────────────────
+     无回报的指令不能"发完立刻出结果",那样看不出等待。这里先落一行
+     「等待响应…」,每秒就地刷新已等待秒数,满 WAIT_MS 才判超时。      */
+  function waitLine(c){
+    var idx=LOG.length, t0=Date.now();
+    function paint(sec){
+      var dots='·'.repeat(1+(sec%3));
+      LOG[idx]='<div class="ln"><span class="ts">['+hhmmss(new Date(t0))+']</span> '
+        +'<span style="color:'+EXT.C.amber+'">等待响应 …</span> '
+        +'<span class="vm">'+c.vm.name+'</span>：<span style="color:'+EXT.C.amber+'">'
+        +c.id+' 已下发,等待回报 '+sec+'s / '+(WAIT_MS/1000)+'s '+dots+'</span></div>';
+      render();
+    }
+    paint(0);
+    var n=0;
+    var iv=setInterval(function(){
+      n++;
+      if(n*1000>=WAIT_MS){ clearInterval(iv);
+        LOG[idx]='<div class="ln"><span class="ts">['+hhmmss(new Date(t0))+']</span> '
+          +'<span style="color:'+EXT.C.rose+'">超时未响应 ←</span> '
+          +'<span class="vm">'+c.vm.name+'</span>：<span style="color:'+EXT.C.rose+'">'
+          +c.id+' 等待 '+(WAIT_MS/1000)+'s 无回报,判定超时</span></div>';
+        render();
+        if(stats) stats.fail++;
+        outstanding--; finishIfDone(c.vm); return;
+      }
+      paint(n);
+    },1000);
+    waitTimers.push(iv);
+  }
+
+  function doDispatch(c){
+    var v=c.vm;
+    push('send',v.name,c.id+' '+c.strat+' '+c.target.toFixed(c.dec)+'万kW');
+    outstanding++;                                            // 在途回报计数,用于批次收尾
+    if(c.kind==='fail'){ waitLine(c); return; }               // 走 15s 等待过程
+    var actual=+jitter(c.target,0.05).toFixed(c.dec);
+    var reach=+(actual/c.target*100).toFixed(1);
+    later(function(){
+      push(c.kind==='slow'?'slow':'ok', v.name,
+        c.id+' 已执行,实际 '+actual.toFixed(c.dec)+'万kW('+reach.toFixed(1)+'%,时延 '+c.delay+'ms)'
+        +(c.kind==='slow'?'(超阈值 '+SEC_MS+'ms)':''));
+      if(stats){ stats[c.kind]++; stats.reachSum+=reach; stats.delaySum+=c.delay; }
+      outstanding--; finishIfDone(v);
+    }, Math.min(c.delay,1800));                               // 演示节奏:最长等 1.8s
+  }
+
+  /* ── 下发确认框(每次选机组只弹一次)─────────────────────────────
+     上一版每条指令弹一次,来回点确认根本走不完一轮。改成批次确认:
+     点选机组 → 弹一次框说明这一批要发什么 → 确认后整批自动按序执行 →
+     跑完打印批次小结并停止,不再弹框、也不无限循环。
+     只有重新点击另一个机组才会再次弹框。                            */
+  var BATCH_N=8, TICK_MS=3000;
+  var cfMask=document.getElementById('cfMask'), pendingVM=null;
+  var batchLeft=0, outstanding=0, stats=null;
+
+  function closeConfirm(){ cfMask.classList.remove('on'); pendingVM=null; }
+
+  function askConfirm(v){
+    pendingVM=v;
+    var SC={'正常':EXT.C.mint,'延迟':EXT.C.amber,'离线':EXT.C.rose};
+    var dec=v.target<20?2:1;
+    function row(k,val,mono){ return '<div class="cfrow"><span class="k">'+k+'</span>'
+      +'<span class="v'+(mono?' mono':'')+'">'+val+'</span></div>'; }
+    document.getElementById('cfBody').innerHTML =
+        row('目标机组', v.name+'（'+v.res+'）')
+      + row('机组状态', '<span class="sdot" style="background:'+SC[v.state]+'"></span>'+v.state
+            +'<span style="color:var(--ink-3);margin-left:8px">聚合容量 '+v.cap+' 万kW · '+v.aggN+' 家聚合商 · '+v.scope+'</span>')
+      + row('控制策略', (STRATS[v.res]||[v.strat]).join(' / ')
+            +'<span style="color:var(--ink-3);margin-left:6px">（逐条轮换下发）</span>')
+      + row('目标功率', '基准 '+v.target+' 万kW，逐条在 ±10% 内浮动（'
+            +(v.target*0.9).toFixed(dec)+' ~ '+(v.target*1.1).toFixed(dec)+'）', 1)
+      + row('下发通道', v.scope+' 边缘代理 → '+v.aggN+' 家聚合商终端')
+      + row('本批指令', BATCH_N+' 条，每 '+(TICK_MS/1000)+' 秒下发一条，发完自动结束', 1)
+      + row('开始时间', hhmmss(new Date()), 1);
+    document.getElementById('cfHint').textContent =
+      '确认后本批 '+BATCH_N+' 条指令将自动按序下发，中途不再提示；判定口径：回报时延 ≤'+SEC_MS
+      +'ms 记为正常，>'+SEC_MS+'ms 记为超时限，'+(WAIT_MS/1000)+' 秒内无回报判定为超时未响应。'
+      +'如需切换机组，直接点击上方其他机组卡片。';
+    cfMask.classList.add('on');
+  }
+
+  // 批次收尾:等在途回报全部落地后打印小结
+  function finishIfDone(v){
+    if(batchLeft>0 || outstanding>0 || curVM!==v) return;
+    var n=stats.ok+stats.slow+stats.fail;
+    var avgR=stats.ok+stats.slow ? (stats.reachSum/(stats.ok+stats.slow)).toFixed(1) : '—';
+    var avgD=stats.ok+stats.slow ? Math.round(stats.delaySum/(stats.ok+stats.slow)) : '—';
+    LOG.push('<div class="ln" style="padding-top:6px;border-top:1px dashed var(--bd-2);margin-top:6px">'
+      +'<span class="ts">['+hhmmss(new Date())+']</span> '
+      +'<span style="color:'+EXT.C.violet+'">批次结束 ■</span> '
+      +'<span class="vm">'+v.name+'</span>：<span style="color:'+EXT.C.violet+'">共 '+n+' 条，'
+      +'正常 '+stats.ok+' / 超时限 '+stats.slow+' / 超时未响应 '+stats.fail+'，'
+      +'平均达标率 '+avgR+'%，平均时延 '+avgD+'ms。点击机组卡片可重新下发。</span></div>');
+    if(LOG.length>MAXLINE) LOG.splice(0,LOG.length-MAXLINE);
+    render();
+  }
+
+  // 批次执行:逐条下发,发完即止
+  function runBatch(v){
+    if(curVM!==v || batchLeft<=0) return;
+    batchLeft--;
+    doDispatch(makeCmd(v));
+    if(batchLeft>0) later(function(){ runBatch(v); }, TICK_MS);
+    else later(function(){ finishIfDone(v); }, 300);        // 让最后一条的回报先落地
+  }
+
+  document.getElementById('cfYes').onclick=function(){
+    if(!pendingVM) return;
+    var v=pendingVM; closeConfirm();
+    batchLeft=BATCH_N; outstanding=0;
+    stats={ok:0,slow:0,fail:0,reachSum:0,delaySum:0};
+    runBatch(v);
+  };
+  document.getElementById('cfNo').onclick=function(){
+    if(!pendingVM) return;
+    var v=pendingVM; closeConfirm();
+    batchLeft=0; outstanding=0;
+    push('fail',v.name,'操作员取消下发，本批未执行。点击机组卡片可重新下发。');
+  };
+
+  function selectVM(v){
+    if(tickTimer){ clearInterval(tickTimer); tickTimer=null; }
+    pending.forEach(clearTimeout); pending=[];
+    waitTimers.forEach(clearInterval); waitTimers=[];
+    closeConfirm();
+    batchLeft=0; outstanding=0; stats=null;
+    curVM=v; LOG=[]; seq=0;
+    document.querySelectorAll('.mgcard').forEach(function(c){ c.classList.toggle('on', c.dataset.n===v.name); });
+    document.getElementById('rtNote').textContent=
+      '当前监控：'+v.name+'（'+v.res+'，'+v.state+'）。确认后本批 '+BATCH_N+' 条指令每 '+(TICK_MS/1000)+
+      ' 秒自动下发一条，发完即止；无回报的指令等待 '+(WAIT_MS/1000)+' 秒后判定超时。'+
+      '判定口径：回报时延 >'+SEC_MS+' ms 记为超时限，其余记为正常。点击其他机组可切换。';
+    render();
+    later(function(){ if(curVM===v) askConfirm(v); }, 300);   // 每次选机组只弹这一次
+  }
+  document.getElementById('mgGrid').addEventListener('click',function(e){
+    var card=e.target.closest('.mgcard'); if(!card) return;
+    var v=VMS.filter(function(x){return x.name===card.dataset.n;})[0];
+    if(v && v!==curVM) selectVM(v);
+  });
+
+  render();                                            // 初始空态
+  var cnt={'正常':0,'延迟':0,'离线':0};
+  VMS.forEach(function(v){ cnt[v.state]++; });
+  document.getElementById('rtNote').textContent=
+    '共 '+VMS.length+' 组:正常 '+cnt['正常']+' 组,延迟 '+cnt['延迟']+' 组,离线 '+cnt['离线']+
+    ' 组。点击上方任一虚拟机组卡片开始下发指令。';
+
+  // 执行监控:目标 vs 实测(条形对比)
+  var ecE = echarts.init(document.getElementById('chExec'));
+  ecE.setOption({backgroundColor:'transparent',
+    grid:{left:8,right:20,top:30,bottom:20,containLabel:true},
+    legend:{top:2,right:8,itemWidth:10,itemHeight:10,textStyle:{color:base._AT,fontSize:10.5},data:['目标功率','实测功率']},
+    tooltip:base.tooltip,
+    xAxis:{type:'value',name:'万kW',nameTextStyle:{color:base._AT,fontSize:9},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+    yAxis:{type:'category',data:VMS.map(function(v){return v.name.replace('机组','');}),axisLabel:{color:base._AT,fontSize:10.5},axisLine:{lineStyle:{color:base._AX}}},
+    series:[
+      {name:'目标功率',type:'bar',data:VMS.map(function(v){return v.target;}),itemStyle:{color:'rgba(56,189,248,.4)'},barGap:'-100%',barWidth:'55%'},
+      {name:'实测功率',type:'bar',data:VMS.map(function(v){return v.actual==null?'-':v.actual;}),itemStyle:{color:EXT.C.teal},barWidth:'55%'}
+    ]},true);
+
+  // 策略台账表
+  document.getElementById('stratRows').innerHTML = VMS.map(function(v){
+    var off=v.reach==null, reach=off?null:v.reach, ok=!off && reach>=95;
+    return '<tr><td style="color:var(--ink)">'+v.name+'</td>'
+      +'<td><span style="color:'+EXT.RES_COLOR[v.res]+'">'+v.res+'</span></td>'
+      +'<td>'+v.strat+'</td>'
+      +'<td style="font-family:var(--mono)">'+(v.delay==null?'—':v.delay+' ms')+'</td>'
+      +'<td style="font-family:var(--mono)">'+v.target+'</td>'
+      +'<td style="font-family:var(--mono);color:'+(off?'var(--ink-3)':'var(--teal)')+'">'+(off?'—':v.actual)+'</td>'
+      +'<td><span class="pill" style="background:'+(off?'rgba(244,120,155,.15)':(ok?'rgba(52,211,153,.15)':'rgba(246,184,60,.15)'))
+      +';color:'+(off?EXT.C.rose:(ok?EXT.C.mint:EXT.C.amber))+'">'+(off?'离线':reach+'%')+'</span></td></tr>';
+  }).join('');
+
+  window.addEventListener('resize',function(){ecE.resize();});
+});
+</script>
+</body>
+</html>

@@ -1,7 +1,6 @@
 <script lang="ts" setup>
 import type { PasswordChangeForm } from '@/api/module_system/user'
 import { useI18n } from 'vue-i18n'
-import { formatMessage } from '@/locales/format'
 import UserAPI from '@/api/module_system/user'
 import { useGlobalDialog } from '@/composables/useGlobalDialog'
 import { useI18nNavTitle } from '@/composables/useI18nNavTitle'
@@ -14,14 +13,9 @@ const { t } = useI18n()
 
 const userStore = useUserStore()
 const userInfo = computed(() => userStore.userInfo)
-const identityText = computed(() => {
-  const username = userInfo.value?.username ? `@${userInfo.value.username}` : ''
-  const role = userInfo.value?.roles?.map(item => item.name).filter(Boolean).join(', ')
-  return [username, role].filter(Boolean).join(' · ') || t('mine.roleFallback')
-})
 
 useShare(() => ({
-  title: formatMessage(t, 'mine.shareTitle', { name: userInfo.value?.name || t('common.admin') }),
+  title: t('mine.shareTitle', { name: userInfo.value?.name || t('common.admin') }),
   path: '/pages/index/index',
 }))
 
@@ -64,10 +58,10 @@ const settingsList = [
 ]
 
 const quickLinks = [
-  { titleKey: 'common.nav.notices', name: 'work-notices', icon: 'notification', color: 'var(--fa-icon-blue)', soft: 'fa-soft' },
-  { titleKey: 'common.nav.tickets', name: 'work-tickets', icon: 'message', color: 'var(--fa-icon-violet)', soft: 'fa-soft-violet' },
-  { titleKey: 'common.nav.aiChat', name: 'work-chat', icon: 'interaction', color: 'var(--fa-icon-blue)', soft: 'fa-soft' },
-  { titleKey: 'common.nav.aiModels', name: 'work-ai-models', icon: 'robot', color: 'var(--fa-icon-violet)', soft: 'fa-soft-violet' },
+  { titleKey: 'common.nav.notices', name: 'work-notices', icon: 'notification', color: 'var(--fa-brand-blue)', soft: 'wot-bg-primary-1' },
+  { titleKey: 'common.nav.tickets', name: 'work-tickets', icon: 'message', color: 'var(--fa-brand-violet)', soft: 'wot-bg-purple-1' },
+  { titleKey: 'common.nav.aiChat', name: 'work-chat', icon: 'interaction', color: 'var(--fa-brand-blue)', soft: 'wot-bg-primary-1' },
+  { titleKey: 'common.nav.aiModels', name: 'work-ai-models', icon: 'robot', color: 'var(--fa-brand-violet)', soft: 'wot-bg-purple-1' },
 ]
 
 /** 修改密码弹窗（内嵌于「我的」页，免跳转） */
@@ -132,27 +126,27 @@ async function handleSubmitPassword() {
 <template>
   <view class="tabbar-wraper py-3">
     <!-- 用户信息卡（品牌渐变 + 极光装饰圆环，与工作台一致） -->
-    <view class="user-info-card mx-4 mb-6 flex items-center gap-4 rounded-4 px-5 py-6">
-      <wd-avatar
-        size="64px"
-        round
-        :src="userInfo?.avatar || ''"
-        icon="user"
-      />
+    <view class="user-info-card mx-4 mb-4 flex items-center gap-4 rounded-3 px-5 py-6">
+      <wd-badge is-dot>
+        <wd-avatar
+          size="64px"
+          round
+          :src="userInfo?.avatar || ''"
+          icon="user"
+        />
+      </wd-badge>
       <view class="min-w-0 flex-1">
         <view class="text-4 text-white font-bold">
           {{ userInfo?.name || t('common.admin') }}
         </view>
-        <view class="mt-1 truncate text-3" style="color: rgba(255, 255, 255, 0.9);">
-          {{ identityText }}
+        <view class="mt-1 truncate text-3" style="color: rgba(255, 255, 255, 0.75);">
+          {{ userInfo?.roles?.map(r => r.name).join(', ') || t('mine.roleFallback') }}
         </view>
       </view>
       <!-- 设置入口（纯 icon，打开设置页：内含主题设置） -->
       <view
-        class="relative z-10 h-11 w-11 flex shrink-0 items-center justify-center rounded-full active:opacity-70"
+        class="relative z-10 h-9 w-9 flex shrink-0 items-center justify-center rounded-full active:opacity-70"
         hover-class="none"
-        aria-role="button"
-        :aria-label="t('common.settings')"
         @click="navigateTo('setting')"
       >
         <wd-icon name="settings" size="20px" color="rgba(255, 255, 255, 0.9)" />
@@ -160,11 +154,11 @@ async function handleSubmitPassword() {
     </view>
 
     <!-- 工单统计 -->
-    <view class="mx-4 mb-6">
+    <view class="mx-4 mb-4">
       <wd-row :gutter="12">
         <wd-col :span="8">
-          <view class="wot-bg-filled-oppo rounded-4 p-4 text-center active:opacity-70" aria-role="button" :aria-label="t('mine.pendingTickets')" @click="navigateTo('work-tickets')">
-            <view class="fa-text-warning text-5 font-bold">
+          <view class="wot-bg-filled-oppo rounded-3 p-4 text-center active:opacity-70" @click="navigateTo('work-tickets')">
+            <view class="wot-text-warning-main text-5 font-bold">
               {{ pendingTickets ?? '-' }}
             </view>
             <view class="wot-text-text-secondary mt-1 text-3">
@@ -173,8 +167,8 @@ async function handleSubmitPassword() {
           </view>
         </wd-col>
         <wd-col :span="8">
-          <view class="wot-bg-filled-oppo rounded-4 p-4 text-center active:opacity-70" aria-role="button" :aria-label="t('mine.processingTickets')" @click="navigateTo('work-tickets')">
-            <view class="fa-text-info text-5 font-bold">
+          <view class="wot-bg-filled-oppo rounded-3 p-4 text-center active:opacity-70" @click="navigateTo('work-tickets')">
+            <view class="wot-text-primary-6 text-5 font-bold">
               {{ processingTickets ?? '-' }}
             </view>
             <view class="wot-text-text-secondary mt-1 text-3">
@@ -183,8 +177,8 @@ async function handleSubmitPassword() {
           </view>
         </wd-col>
         <wd-col :span="8">
-          <view class="wot-bg-filled-oppo rounded-4 p-4 text-center active:opacity-70" aria-role="button" :aria-label="t('mine.doneTickets')" @click="navigateTo('work-tickets')">
-            <view class="fa-text-success text-5 font-bold">
+          <view class="wot-bg-filled-oppo rounded-3 p-4 text-center active:opacity-70" @click="navigateTo('work-tickets')">
+            <view class="wot-text-success-main text-5 font-bold">
               {{ doneTickets ?? '-' }}
             </view>
             <view class="wot-text-text-secondary mt-1 text-3">
@@ -196,7 +190,7 @@ async function handleSubmitPassword() {
     </view>
 
     <!-- 快捷入口 -->
-    <view class="wot-bg-filled-oppo mx-4 mb-6 rounded-4 p-3">
+    <view class="wot-bg-filled-oppo mx-4 mb-4 rounded-3 p-2">
       <wd-grid :column="4" :border="false" clickable>
         <wd-grid-item
           v-for="item in quickLinks"
@@ -209,7 +203,7 @@ async function handleSubmitPassword() {
           >
             <wd-icon :name="item.icon" size="20px" :color="item.color" />
           </view>
-          <view class="wot-text-text-secondary mt-1 text-3">
+          <view class="wot-text-text-secondary mt-1 text-2.5">
             {{ t(item.titleKey) }}
           </view>
         </wd-grid-item>
@@ -217,12 +211,12 @@ async function handleSubmitPassword() {
     </view>
 
     <!-- 设置列表 -->
-    <view class="mx-4 mb-6">
-      <view class="section-head section-head--flush">
-        <view class="section-head__bar" />
-        <text class="section-head__title">{{ t('common.settings') }}</text>
+    <view class="mx-4 mb-4">
+      <view class="mb-2 mt-1 flex items-center gap-2 px-3">
+        <view class="wot-bg-primary-6 h-3.5 w-1 rounded-full" />
+        <wd-text class="wot-text-text-main text-3.5" :text="t('common.settings')" bold />
       </view>
-      <wd-cell-group border custom-class="rounded-4! overflow-hidden">
+      <wd-cell-group border custom-class="rounded-3! overflow-hidden">
         <wd-cell
           v-for="item in settingsList"
           :key="item.name"
@@ -259,7 +253,7 @@ async function handleSubmitPassword() {
           clearable
           :placeholder="t('account.oldPlaceholder')"
         />
-        <view class="h-4" />
+        <view class="h-3" />
         <wd-input
           v-model="passwordForm.new_password"
           :label="t('account.newPassword')"
@@ -267,7 +261,7 @@ async function handleSubmitPassword() {
           clearable
           :placeholder="t('common.form.newPasswordPlaceholder')"
         />
-        <view class="h-4" />
+        <view class="h-3" />
         <wd-input
           v-model="passwordForm.confirm_password"
           :label="t('account.confirmPassword')"
@@ -276,11 +270,12 @@ async function handleSubmitPassword() {
           :placeholder="t('common.form.confirmNewPlaceholder')"
         />
         <view class="mt-5">
-          <wd-button type="primary" block :loading="submitting" @click="handleSubmitPassword">
+          <wd-button type="primary" round block :loading="submitting" @click="handleSubmitPassword">
             {{ t('account.submit') }}
           </wd-button>
         </view>
       </view>
+      <wd-gap :height="20" />
     </wd-popup>
   </view>
 </template>
@@ -288,13 +283,9 @@ async function handleSubmitPassword() {
 <style lang="scss">
 /* global logout：uni-button 自定义标签不受 scoped 样式作用域约束 */
 .wd-button.logout-btn {
-  color: var(--wot-danger-clicked) !important;
-  background: var(--wot-filled-oppo) !important;
-  border: 1px solid var(--wot-border-main) !important;
-  border-radius: var(--fa-radius-md, 12px) !important;
-}
-
-.wot-theme-dark .wd-button.logout-btn {
-  background: #191D24 !important;
+  color: #f56c6c !important;
+  background: transparent !important;
+  border: 2rpx solid rgb(245 108 108 / 45%) !important;
+  border-radius: 16rpx !important;
 }
 </style>

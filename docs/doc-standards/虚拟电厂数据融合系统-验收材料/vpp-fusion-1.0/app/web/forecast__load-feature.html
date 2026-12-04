@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>负荷特征提取 · 负荷预测 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.maarch{display:flex;flex-direction:column;align-items:center;gap:9px}
+.malayer{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;width:100%}
+.macell{padding:11px 12px;border-radius:10px;background:var(--sunken);border:1px solid var(--bd-2);text-align:center}
+.macell .mn{font-size:12px;font-weight:600;margin-bottom:3px}
+.macell .mf{font-size:10.5px;color:var(--ink-3);line-height:1.55}
+/* 箭头行与上面的智能体行用同一套列定义,每个 ▼ 正对自己那一格,不靠字距凑 */
+.maarrows{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;width:100%}
+.maarrows span{text-align:center;color:var(--ink-3);font-size:12px}
+.maarrow{color:var(--ink-3);font-size:12px;text-align:center}
+.mabox{width:100%;padding:12px 16px;border-radius:11px;text-align:center;border:1px solid rgba(155,140,250,.45);background:rgba(155,140,250,.12)}
+.mabox .mn{font-size:13px;font-weight:600;color:var(--violet);margin-bottom:3px}
+.mabox .mf{font-size:11px;color:var(--ink-2);line-height:1.6}
+.maout{width:100%;padding:11px 16px;border-radius:11px;text-align:center;border:1px dashed var(--bd);background:rgba(56,189,248,.06);font-size:11.5px;color:var(--ink-2);line-height:1.6}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'fc-feature',crumb:['负荷预测','负荷特征提取']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function(md){
+  var root = document.getElementById('root'), times = md.meta.times, base = EXT.echartsBase();
+  var lt = md.loadByType, TYPES = ['分布式光伏','工业可调负荷','储能','中央空调','充电桩'];
+  // 各资源类型由其专业智能体识别负荷规律:光伏/工业/储能有设备级实测96点曲线;
+  // 中央空调、充电桩由专业智能体依据其可调容量与典型用电形态特性,确定性刻画负荷曲线
+  var RESCAP={}; (md.resources||[]).forEach(function(r){RESCAP[r.name]=r.cap_wan;});
+  function gauss(i,c,w){return Math.exp(-Math.pow((i-c)/w,2));}
+  function synthCurve(type){
+    var cap=RESCAP[type]||10, out=[];
+    for(var i=0;i<96;i++){
+      var v;
+      if(type==='中央空调'){          // 午间温控高峰
+        v=cap*2.5*(0.28 + 0.72*gauss(i,54,16));
+      }else{                          // 充电桩:夜间/傍晚充电高峰
+        v=cap*2.6*(0.18 + 0.82*gauss(i,84,10) + 0.35*gauss(i,30,7));
+      }
+      out.push(+v.toFixed(1));
+    }
+    return out;
+  }
+  var LT={}; TYPES.forEach(function(t){LT[t]=lt[t]||synthCurve(t);});
+
+  // 为每类算特征(全部由资源负荷曲线现场计算)
+  function feats(arr){
+    var max=Math.max.apply(null,arr), min=Math.min.apply(null,arr);
+    var avg=arr.reduce(function(a,b){return a+b},0)/arr.length;
+    var maxIdx=arr.indexOf(max), minIdx=arr.indexOf(min);
+    var peakValleyRatio = min>0? +(max/min).toFixed(2) : +(max/(min+0.01)).toFixed(2);
+    var loadRate = +(avg/max).toFixed(3);            // 负荷率
+    // 峰段(32~68点 08:00-17:00)电量占比
+    var peakSum=0,total=0; for(var i=0;i<arr.length;i++){total+=arr[i]; if(i>=32&&i<68)peakSum+=arr[i];}
+    var peakShare = +(peakSum/total*100).toFixed(1);
+    // 波动率
+    var vol=0; for(var i=1;i<arr.length;i++)vol+=Math.abs(arr[i]-arr[i-1]); vol=+(vol/(arr.length-1)/avg*100).toFixed(2);
+    return {max:+max.toFixed(1),min:+min.toFixed(1),avg:+avg.toFixed(1),maxT:times[maxIdx],minT:times[minIdx],
+            pvr:peakValleyRatio,loadRate:loadRate,peakShare:peakShare,vol:vol};
+  }
+  var F = {}; TYPES.forEach(function(t){F[t]=feats(LT[t])});
+
+  var html = EXT.pageHead('负荷特征提取',
+    '各资源类型由专业智能体识别负荷规律，为预测模型提供特征输入',
+    '<span class="seg" id="segType" style="display:inline-flex;gap:2px">'
+    + TYPES.map(function(t,i){return '<b class="'+(i===0?'on':'')+'" data-t="'+t+'" style="cursor:pointer;padding:5px 12px;border-radius:7px;font-size:12px;'+(i===0?'background:rgba(56,189,248,.15);color:var(--cyan)':'color:var(--ink-2)')+'">'+t+'</b>'}).join('')
+    + '</span>');
+
+  html += '<div id="kpiZone"></div>';
+
+  html += '<div style="display:grid;grid-template-columns:6fr 5fr;gap:16px;margin-bottom:16px">'
+    + EXT.card('典型日负荷曲线<span id="curType" style="color:var(--ink-2);font-weight:400;margin-left:6px">分布式光伏</span>','<div id="chCurve" style="height:320px"></div>',)
+    + EXT.card('多维负荷特征雷达','<div id="chRadar" style="height:320px"></div>',)
+    + '</div>';
+
+  html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">'
+    + EXT.card('负荷规律归纳','<div id="chPattern" style="height:280px"></div>'
+      +'<div style="font-size:11.5px;color:var(--ink-3);padding-top:6px">各资源类型由其专业智能体识别日内负荷行为模式,主智能体汇聚(光伏:昼发型 / 工业:双班型 / 储能:充放调峰型 / 中央空调:午间温控型 / 充电桩:夜间充电型)。</div>',)
+    + EXT.card('为预测模型提供特征输入','<div id="featExport"></div>',{export:{id:'dlFeat',label:'导出CSV'}})
+    + '</div>';
+
+  /* ── 多智能体协同架构(可研 G3 总纲)────────────────────────────
+     分布式多智能体:五类资源各有专业智能体在本地提取特征,主智能体汇聚成
+     统一特征向量再交给预测模型 —— 这里把这条链路显式画出来,放在页面末尾
+     作为前面各卡片的架构收束。                                      */
+  var AGENT_ROLE={'分布式光伏':'昼发型出力规律','工业可调负荷':'双班制用电规律','储能':'充放调峰规律',
+                  '中央空调':'午间温控规律','充电桩':'夜间充电规律'};
+  html += EXT.card('多智能体协同架构',
+    '<div class="maarch">'
+    +'<div class="malayer">'+TYPES.map(function(t){
+        return '<div class="macell"><div class="mn" style="color:'+EXT.RES_COLOR[t]+'">'+t+'智能体</div>'
+          +'<div class="mf">'+AGENT_ROLE[t]+'<br/>本地提取 5 维特征</div></div>';
+      }).join('')+'</div>'
+    // 五个箭头各自对齐正上方的智能体框
+    +'<div class="maarrows">'+TYPES.map(function(){return '<span>▼</span>';}).join('')+'</div>'
+    +'<div class="mabox"><div class="mn">主智能体</div>'
+      +'<div class="mf">汇聚 '+TYPES.length+' 个专业智能体的局部特征，统一量纲与时标，'
+      +'消解各类资源之间的口径差异，输出 '+TYPES.length+' × 5 维统一特征矩阵</div></div>'
+    +'<div class="maarrow">▼</div>'
+    +'<div class="maout">→ 为短期负荷预测模型提供特征输入（峰值 / 负荷率 / 峰谷比 / 峰段占比 / 波动率）</div>'
+    +'</div>');
+
+  root.innerHTML = html;
+
+  function renderKpi(t){
+    var f=F[t], col=EXT.RES_COLOR[t];
+    document.getElementById('kpiZone').innerHTML = EXT.kpiRow([
+      {label:'峰值负荷',value:f.max,unit:'万kW',color:col,sub:'峰值时刻 '+f.maxT},
+      {label:'负荷率',value:f.loadRate,unit:'',color:EXT.C.teal,sub:'日均/峰值'},
+      {label:'峰段电量占比',value:f.peakShare,unit:'%',color:EXT.C.amber,sub:'08:00–17:00 段'},
+      {label:'波动率',value:f.vol,unit:'%',color:EXT.C.violet,sub:'相邻点变率均值/日均'}
+    ]);
+  }
+  renderKpi('分布式光伏');
+
+  var ecCurve = echarts.init(document.getElementById('chCurve'));
+  function drawCurve(t){
+    document.getElementById('curType').textContent=t;
+    ecCurve.setOption({backgroundColor:'transparent',
+      grid:{left:8,right:14,top:16,bottom:24,containLabel:true},tooltip:base.tooltip,
+      xAxis:{type:'category',data:times,boundaryGap:false,axisLabel:{color:base._AT,fontSize:9,interval:11},axisLine:{lineStyle:{color:base._AX}}},
+      yAxis:{type:'value',scale:true,name:'万kW',nameTextStyle:{color:base._AT,fontSize:9},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      series:[{name:t,type:'line',data:LT[t],symbol:'none',smooth:true,lineStyle:{width:2.6,color:EXT.RES_COLOR[t]},itemStyle:{color:EXT.RES_COLOR[t]},areaStyle:{opacity:.2,color:EXT.RES_COLOR[t]}}]},true);
+  }
+  drawCurve('分布式光伏');
+
+  // 雷达对比
+  var maxRef={max:0,pvr:0,peakShare:100,vol:0,loadRate:1};
+  TYPES.forEach(function(t){maxRef.max=Math.max(maxRef.max,F[t].max);maxRef.pvr=Math.max(maxRef.pvr,F[t].pvr);maxRef.vol=Math.max(maxRef.vol,F[t].vol);});
+  var ecR = echarts.init(document.getElementById('chRadar'));
+  ecR.setOption({backgroundColor:'transparent',
+    tooltip:{},legend:{top:2,textStyle:{color:base._AT,fontSize:10},data:TYPES},
+    radar:{indicator:[
+      {name:'峰值',max:maxRef.max},{name:'峰谷比',max:maxRef.pvr*1.1},{name:'负荷率',max:1},
+      {name:'峰段占比',max:100},{name:'波动率',max:maxRef.vol*1.1}
+    ],axisName:{color:base._AT,fontSize:10},splitLine:{lineStyle:{color:base._AX}},splitArea:{show:false}},
+    series:[{type:'radar',data:TYPES.map(function(t){return {name:t,value:[F[t].max,F[t].pvr,F[t].loadRate,F[t].peakShare,F[t].vol],
+      lineStyle:{color:EXT.RES_COLOR[t]},itemStyle:{color:EXT.RES_COLOR[t]},areaStyle:{opacity:.12,color:EXT.RES_COLOR[t]}}})}]},true);
+
+  // 行为模式聚类(散点:x=峰段占比 y=波动率,气泡=峰值)
+  var ecP = echarts.init(document.getElementById('chPattern'));
+  ecP.setOption({backgroundColor:'transparent',
+    grid:{left:8,right:14,top:16,bottom:36,containLabel:true},
+    tooltip:{formatter:function(p){return p.value[3]+'<br/>峰段占比 '+p.value[0]+'% · 波动率 '+p.value[1]+'%'}},
+    xAxis:{type:'value',name:'峰段电量占比 %',nameLocation:'middle',nameGap:24,nameTextStyle:{color:base._AT,fontSize:10},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+    yAxis:{type:'value',name:'波动率 %',nameTextStyle:{color:base._AT,fontSize:10},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+    series:[{type:'scatter',data:TYPES.map(function(t){return {value:[F[t].peakShare,F[t].vol,F[t].max,t+'('+({'分布式光伏':'昼发型','工业可调负荷':'双班型','储能':'充放调峰型','中央空调':'午间温控型','充电桩':'夜间充电型'}[t])+')'],
+      symbolSize:Math.max(20,Math.min(70,F[t].max/6)),itemStyle:{color:EXT.RES_COLOR[t]}}}),
+      label:{show:true,formatter:function(p){return p.value[3].split('(')[1].replace(')','')},color:base._AT,fontSize:10,position:'top'}}]},true);
+
+  // 特征输入导出表
+  var fv='<div style="font-family:var(--mono);font-size:12px">';
+  fv+='<table style="width:100%;border-collapse:collapse">';
+  fv+='<tr style="color:var(--ink-2);font-size:11px"><td style="padding:6px 4px">资源类型</td><td>峰值</td><td>负荷率</td><td>峰谷比</td><td>峰段占比</td><td>波动率</td></tr>';
+  TYPES.forEach(function(t){var f=F[t];
+    fv+='<tr style="border-top:1px solid var(--bd-2)"><td style="padding:7px 4px;color:'+EXT.RES_COLOR[t]+'">'+t+'</td><td style="color:var(--ink)">'+f.max+'</td><td style="color:var(--ink)">'+f.loadRate+'</td><td style="color:var(--ink)">'+f.pvr+'</td><td style="color:var(--ink)">'+f.peakShare+'%</td><td style="color:var(--ink)">'+f.vol+'%</td></tr>';
+  });
+  fv+='</table>';
+  fv+='<div style="margin-top:12px;padding:11px 13px;border-radius:9px;background:rgba(56,189,248,.06);border:1px dashed var(--bd);color:var(--ink-2);font-family:var(--mono);font-size:11.5px;line-height:1.7">→ 各资源类型专业智能体输出特征:[峰值, 负荷率, 峰谷比, 峰段占比, 波动率] × 5 类<br/>→ 主智能体汇聚后为短期负荷预测模型提供特征输入</div>';
+  fv+='</div>';
+  document.getElementById('featExport').innerHTML=fv;
+  var _dlF=document.getElementById('dlFeat'); if(_dlF) _dlF.onclick=function(){EXT.exportTableCSV('featExport','负荷特征输入_按资源类型.csv');};
+
+  // 分类切换
+  document.getElementById('segType').addEventListener('click',function(e){
+    var b=e.target.closest('b'); if(!b)return;
+    [].forEach.call(this.querySelectorAll('b'),function(x){x.classList.remove('on');x.style.background='';x.style.color='var(--ink-2)'});
+    b.classList.add('on');b.style.background='rgba(56,189,248,.15)';b.style.color='var(--cyan)';
+    var t=b.getAttribute('data-t'); renderKpi(t); drawCurve(t);
+  });
+
+  window.addEventListener('resize',function(){ecCurve.resize();ecR.resize();ecP.resize();});
+});
+</script>
+</body>
+</html>

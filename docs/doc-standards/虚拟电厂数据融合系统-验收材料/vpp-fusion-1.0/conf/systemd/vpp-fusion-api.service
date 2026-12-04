@@ -1,0 +1,20 @@
+[Unit]
+Description=虚拟电厂数据融合系统 主业务服务
+After=network-online.target clickhouse-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@PREFIX@/api
+EnvironmentFile=@CONF@/api.env
+ExecStart=/usr/bin/python3 @PREFIX@/api/sim_api.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+StandardOutput=append:@LOG@/api.log
+StandardError=append:@LOG@/api.log
+
+[Install]
+WantedBy=multi-user.target

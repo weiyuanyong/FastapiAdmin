@@ -21,7 +21,7 @@
     </div>
 
     <div class="navbar-right">
-      <FaStatusTag
+      <ElTag
         class="connection-status"
         effect="plain"
         :type="connectionStatus === 'connected' ? 'success' : 'danger'"
@@ -32,7 +32,7 @@
           <FaSvgIcon v-else icon="ri:error-warning-line" />
         </ElIcon>
         <span class="status-text">{{ connectionStatusText }}</span>
-      </FaStatusTag>
+      </ElTag>
       <ElButton text :icon="Setting" @click="handleToggleConnection">
         {{ isConnected ? "断开连接" : "重新连接" }}
       </ElButton>

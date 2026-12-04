@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>登录 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<style>
+body{display:grid;place-items:center;min-height:100vh;overflow:hidden;position:relative}
+/* 细网格 + 辉光背景 */
+.bgfx{position:fixed;inset:0;z-index:0;pointer-events:none;
+  background-image:linear-gradient(rgba(56,189,248,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.045) 1px,transparent 1px);
+  background-size:42px 42px;
+  mask-image:radial-gradient(900px 600px at 50% 42%,#000 38%,transparent 78%);
+  -webkit-mask-image:radial-gradient(900px 600px at 50% 42%,#000 38%,transparent 78%)}
+.glow{position:fixed;border-radius:50%;filter:blur(80px);z-index:0;pointer-events:none}
+.glow.a{width:540px;height:540px;left:-140px;top:-160px;background:radial-gradient(closest-side,rgba(56,189,248,.22),transparent 70%)}
+.glow.b{width:480px;height:480px;right:-130px;bottom:-150px;background:radial-gradient(closest-side,rgba(45,212,191,.16),transparent 70%)}
+.glow.c{width:360px;height:360px;left:50%;top:50%;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(155,140,250,.10),transparent 70%)}
+/* 登录卡 */
+.lwrap{position:relative;z-index:2;width:404px;max-width:92vw;padding:36px 36px 28px;display:flex;flex-direction:column;align-items:center}
+.lwrap .logo{width:64px;height:64px;border-radius:18px;display:grid;place-items:center;overflow:hidden;
+  box-shadow:0 0 0 1px rgba(140,170,225,.16),0 14px 36px -12px rgba(56,189,248,.5);margin-bottom:16px}
+.lwrap .logo img{width:64px;height:64px}
+.lwrap h1{font-size:18.5px;font-weight:700;color:var(--ink);text-align:center;letter-spacing:.02em;line-height:1.4}
+.lwrap .sub{font-size:12px;color:var(--ink-3);text-align:center;margin-top:7px;line-height:1.55;max-width:300px}
+.lform{width:100%;margin-top:24px;display:flex;flex-direction:column;gap:13px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:11.5px;color:var(--ink-2);letter-spacing:.04em;font-weight:500}
+.field .ipt{display:flex;align-items:center;gap:9px;background:rgba(9,16,30,.6);border:1px solid var(--bd);border-radius:10px;padding:0 13px;transition:.16s}
+.field .ipt:focus-within{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(56,189,248,.12)}
+.field .ipt .ic{color:var(--ink-3);font-size:14px;flex:0 0 auto}
+.field input{flex:1;background:none;border:0;outline:0;color:var(--ink);font-size:14px;padding:11px 0;font-family:"Inter","Noto Sans SC",sans-serif}
+.field input::placeholder{color:var(--ink-3)}
+.lrow{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--ink-3);margin-top:-2px}
+.lrow label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.lrow .lk{color:var(--cyan);cursor:pointer}
+.err{display:none;font-size:11.5px;color:#FCA5A5;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.25);border-radius:9px;padding:8px 12px;line-height:1.5}
+.err.show{display:block}
+.lbtn{margin-top:4px;width:100%;justify-content:center;padding:12px;font-size:14.5px}
+.foot{position:fixed;bottom:18px;left:0;right:0;text-align:center;font-size:11px;color:var(--ink-3);z-index:2;letter-spacing:.02em}
+.proto-corner{position:fixed;right:16px;top:14px;z-index:3;font-size:10.5px;color:var(--cyan);background:rgba(8,14,26,.7);border:1px solid var(--bd);border-radius:999px;padding:4px 12px;backdrop-filter:blur(5px)}
+</style>
+</head>
+<body>
+<div class="bgfx"></div>
+<div class="glow a"></div><div class="glow b"></div><div class="glow c"></div>
+
+
+<div class="glass lwrap">
+  <div class="logo"><img src="assets/logo.svg" alt="VPP"></div>
+  <h1>浙江省域虚拟电厂仿真推演平台</h1>
+  <div class="sub">浙江省域虚拟电厂仿真推演平台</div>
+
+  <form class="lform" id="loginForm" autocomplete="off">
+    <div class="field">
+      <label for="u">用户名</label>
+      <div class="ipt"><span class="ic">◐</span><input id="u" type="text" placeholder="请输入用户名" value=""></div>
+    </div>
+    <div class="field">
+      <label for="p">密码</label>
+      <div class="ipt"><span class="ic">⚷</span><input id="p" type="password" placeholder="请输入密码" value=""></div>
+    </div>
+    <div class="lrow">
+      <label><input id="remember" type="checkbox" checked style="accent-color:#38BDF8">记住登录</label>
+      <span class="lk" id="forgot">忘记密码?</span>
+    </div>
+    <div class="err" id="err">请输入用户名和密码。</div>
+    <button type="submit" class="btn primary lbtn">登 录</button>
+  </form>
+</div>
+
+<div class="foot">© 2026 浙江省域虚拟电厂仿真平台 · 仿真实验平台</div>
+
+<script>
+/* 轻量 toast */
+function toast(msg){
+  var t=document.createElement('div');
+  t.textContent=msg;
+  t.style.cssText='position:fixed;left:50%;top:24px;transform:translateX(-50%) translateY(-12px);z-index:99;'+
+    'background:#080E1A;border:1px solid rgba(56,189,248,.32);color:#E9F1F9;font-size:12.5px;'+
+    'padding:9px 16px;border-radius:10px;box-shadow:0 12px 30px -14px rgba(0,0,0,.6);'+
+    'opacity:0;transition:.22s';
+  document.body.appendChild(t);
+  requestAnimationFrame(function(){t.style.opacity='1';t.style.transform='translateX(-50%) translateY(0)';});
+  setTimeout(function(){t.style.opacity='0';t.style.transform='translateX(-50%) translateY(-12px)';
+    setTimeout(function(){t.remove();},240);},2200);
+}
+
+var rememberBox=document.getElementById('remember');
+/* 记住登录:读取并真切换持久化 */
+try{var saved=localStorage.getItem('vpp_remember');if(saved!==null)rememberBox.checked=(saved==='1');}catch(e){}
+rememberBox.addEventListener('change',function(){
+  try{localStorage.setItem('vpp_remember',rememberBox.checked?'1':'0');}catch(e){}
+  toast(rememberBox.checked?'已开启「记住登录」':'已关闭「记住登录」');
+});
+
+/* 忘记密码 */
+document.getElementById('forgot').addEventListener('click',function(){
+  toast('请联系平台管理员重置密码(admin@vpp.zj)');
+});
+
+/* 登录:接真实后端 POST /api/login,成功存 token 并按 ?redirect 跳转;失败/断网优雅提示 */
+var BASE=(location.protocol==='http:'||location.protocol==='https:')
+  ? (location.pathname.match(/^\/(vpp[\w-]*)\//)?('/'+location.pathname.split('/')[1]):'')
+  : 'http://localhost:8060';   /* 须与 assets/vpp-api.js 保持一致:接口按项目路径前缀分流 */
+function qp(k){ return new URLSearchParams(location.search).get(k); }
+var errBox=document.getElementById('err');
+var loginBtn=document.querySelector('#loginForm button[type="submit"]');
+document.getElementById('loginForm').addEventListener('submit',function(e){
+  e.preventDefault();
+  var u=document.getElementById('u').value.trim();
+  var p=document.getElementById('p').value;
+  if(!u||!p){
+    errBox.textContent='请输入用户名和密码。';
+    errBox.classList.add('show');
+    return;
+  }
+  errBox.classList.remove('show');
+  if(loginBtn){loginBtn.disabled=true;loginBtn.textContent='登录中…';}
+  fetch(BASE+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})})
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if(d&&d.ok){
+        try{localStorage.setItem('vpp_auth',d.token);}catch(_){}
+        try{localStorage.setItem('vpp_user',d.user||u);}catch(_){}
+        try{localStorage.setItem('vpp_role',d.role||'');}catch(_){}   /* 角色仅供顶栏展示,可见数据由后端按令牌判定 */
+        var rd=qp('redirect')||'sense__sense-overview.html';
+        if(/^https?:|^\/\//i.test(rd)) rd='sense__sense-overview.html';   // 防开放重定向
+        location.replace(rd);
+      }else{
+        errBox.textContent=(d&&d.msg)||'用户名或密码错误';
+        errBox.classList.add('show');
+        if(loginBtn){loginBtn.disabled=false;loginBtn.textContent='登 录';}
+      }
+    })
+    .catch(function(){
+      errBox.textContent='无法连接服务，请稍后重试';
+      errBox.classList.add('show');
+      if(loginBtn){loginBtn.disabled=false;loginBtn.textContent='登 录';}
+    });
+});
+</script>
+</body>
+</html>

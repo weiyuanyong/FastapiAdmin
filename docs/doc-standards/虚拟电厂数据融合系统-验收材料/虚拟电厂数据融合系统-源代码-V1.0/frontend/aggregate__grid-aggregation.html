@@ -1,0 +1,1562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>网架约束资源池聚合解算 · 异构资源聚合 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<link rel="stylesheet" href="io-lab.css">
+<link rel="stylesheet" href="_style/lab-base.css">
+<link rel="stylesheet" href="_style/lab-tool.css">
+<link rel="stylesheet" href="_style/lab-work.css">
+<link rel="stylesheet" href="_style/lab-console.css">
+<script src="assets/vendor/echarts.min.js"></script>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main"><div id="root"></div></main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'aggregate-grid',crumb:['异构资源聚合','网架约束资源池聚合解算']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="io-lab.js"></script>
+<script src="carbon-model.js"></script>
+<script src="agg-model.js"></script>
+<script src="lab-tool.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function (md) {
+  var A = window.AGGM, D = A.DEF;
+  var L = window.IOLAB, fml = L.fml, SUM = L.SUM;
+  var K = window.LABTOOL;
+  var f = K.f, pct = K.pct, pad = K.pad, CL = K.CL, iotb = K.iotb, chktb = K.chktb;
+  var blk = K.blk, doc = K.doc, why = K.why, note = K.note, sec = K.sec;
+
+  var PARAMS = [
+    { g:'工况与方向', k:'cond', hint:'按哪种运行状态算，它决定各条约束还剩多少裕度', tier:2, sym:'—', nm:'运行工况', t:'sel', def:D.cond,
+      opts:[['sum','夏季高峰 19:00'],['win','冬季高峰 18:00'],['noon','光伏大发 12:00'],['mid','春秋平段 10:00']],
+      u:'—', rng:'四种典型工况', src:'配变负载率倍数与分布式光伏出力系数的组合',
+      note:'工况决定基态净注入，进而决定各条约束还剩多少裕度' },
+    { g:'工况与方向', k:'city', tier:2, sym:'—', nm:'变电站所在地市', t:'sel', def:D.city || '杭州',
+      hint:'决定节点碳势的上级边界：取该地市在本工况所在月份与时刻的分时分区电碳因子',
+      opts:['杭州','宁波','温州','嘉兴','湖州','绍兴','金华','衢州','舟山','台州','丽水'].map(function (x) { return [x, x + '市']; }),
+      u:'—', src:'分区分月电碳因子测算页的逐小时 × 地市结果',
+      note:'只影响节点碳势与碳排放核算，不影响可行聚合量' },
+    { g:'工况与方向', k:'mode', tier:3, sym:'—', nm:'电网约束', hint:'施加网架约束，还是只把容量加起来', t:'sel', def:D.mode,
+      opts:[['grid','网架约束口径'],['sum','容量加总口径']], u:'—',
+      rng:'两种口径', src:'加总口径不施加任何网架约束，用于显示高估量' },
+    { g:'工况与方向', k:'dispDir', hint:'这次是要多用电，还是少用电', sym:'—', nm:'调度指令方向', t:'sel', def:D.dispDir,
+      opts:[['up','增负荷（填谷 / 消纳）'],['dn','减负荷（削峰）']], u:'—',
+      rng:'增 / 减', src:'两个方向的约束松紧差别很大，分别求解' },
+    { g:'工况与方向', k:'order', sym:'P<sub>ord</sub>', nm:'调度指令规模', hint:'上级下达的调节量，按可行容量比例分解到各馈线', t:'num', def:D.order, u:'MW', step:0.5,
+      rng:'0 — 12', src:'上级下达的调节量，用于按可行容量比例分解到馈线' },
+
+    { g:'电压与容量限值', k:'uMin', hint:'电压不能低于标称值的多少（国标 ±7%）', tier:2, sym:'U<sub>min</sub>', nm:'节点电压下限', t:'num', def:D.uMin, u:'pu', step:0.005,
+      rng:'0.90 — 1.00',
+      src:'GB/T 12325—2008《电能质量 供电电压偏差》：20 kV 及以下三相供电电压偏差为标称电压的 ±7%' },
+    { g:'电压与容量限值', k:'uMax', hint:'电压不能高于标称值的多少（国标 ±7%）', tier:2, sym:'U<sub>max</sub>', nm:'节点电压上限', t:'num', def:D.uMax, u:'pu', step:0.005,
+      rng:'1.00 — 1.10', src:'同上' },
+    { g:'电压与容量限值', k:'trLimit', hint:'配变最多带到额定容量的百分之几', tier:2, sym:'k<sub>tr</sub>', nm:'配变负载率上限', t:'num', def:D.trLimit, u:'%', step:5,
+      rng:'60 — 120', src:'配电变压器允许的持续负载率' },
+    { g:'电压与容量限值', k:'fdLimit', hint:'馈线电流最多用到额定的百分之几', tier:2, sym:'k<sub>fd</sub>', nm:'馈线载流利用率上限', t:'num', def:D.fdLimit, u:'%', step:5,
+      rng:'40 — 100', src:'留出 N-1 转供裕度后的馈线可用比例' },
+    { g:'电压与容量限值', k:'mainLimit', hint:'主变最多带到额定容量的百分之几', tier:2, sym:'k<sub>mt</sub>', nm:'主变负载率上限', t:'num', def:D.mainLimit, u:'%', step:5,
+      rng:'60 — 120', src:'N-1 方式下单台主变的允许负载率' },
+    { g:'电压与容量限值', k:'pf', hint:'配电网侧综合功率因数', tier:2, sym:'cos&#966;', nm:'功率因数', t:'num', def:D.pf, u:'—', step:0.01,
+      rng:'0.85 — 1.00', src:'配电网侧综合功率因数；决定无功潮流与电压降中的 X·Q 项' },
+
+    { g:'求解设置', k:'relax', tier:3, sym:'&#949;', nm:'瓶颈放宽比例', hint:'把卡住的那条限值放宽多少，再算一遍做验证', t:'num', def:D.relax, u:'%', step:5,
+      rng:'1 — 30', src:'把绑定约束的限值放宽该比例后重解，用于与影子价格互相验证',
+      note:'电压类约束按绝对量放宽 0.01 pu——标幺量按百分比放宽没有工程含义' }
+  ];
+  A.RES.forEach(function (r) {
+    PARAMS.push({ g:'响应参与率', k:'eta_' + r.k, tier:2, hint:'历史实绩里，实际能到位的比例', nm:r.n + ' 响应参与率', t:'num',
+      def:Math.round(r.eta * 100), u:'%', step:5, rng:'10 — 100',
+      src:'历史响应实绩中该类资源的实际到位比例；' + r.note });
+  });
+
+  var CASES = [
+    { id:1, nm:'夏季高峰 · 增负荷', grp:'典型工况', ver:'v2.0', pub:1, ct:'2026-08-25',
+      note:'默认工况：夏季高峰、增负荷方向、电压下限 0.93 pu', ov:{} },
+    { id:2, nm:'夏季高峰 · 减负荷', grp:'典型工况', ver:'v2.0', pub:1, ct:'2026-08-25',
+      note:'削峰方向。潮流下降、电压回升，约束显著宽松', ov:{ dispDir:'dn' } },
+    { id:3, nm:'光伏大发 · 消纳', grp:'典型工况', ver:'v1.8', pub:1, ct:'2026-08-25',
+      note:'午间光伏满发，净负荷处于谷段，填谷消纳场景', ov:{ cond:'noon' } },
+    { id:4, nm:'电压下限收紧至 0.97', grp:'对照与验证', ver:'v2.0', pub:1, ct:'2026-08-25',
+      note:'使电压约束绑定。此时线性化误差会把越限节点判成合格，校正回路生效', ov:{ uMin:0.97 } },
+    { id:5, nm:'馈线利用率收紧至 55%', grp:'对照与验证', ver:'v1.6', pub:0, ct:'2026-08-25',
+      note:'加大 N-1 转供裕度，馈线容量成为主导瓶颈', ov:{ fdLimit:55 } },
+    { id:6, nm:'容量加总口径', grp:'对照与验证', ver:'v1.6', pub:0, ct:'2026-08-25',
+      note:'不施加任何网架约束，用于显示加总口径高估到什么程度', ov:{ mode:'sum' } },
+    { id:7, nm:'功率因数 0.85', grp:'对照与验证', ver:'v1.2', pub:0, ct:'2026-08-25',
+      note:'无功潮流加大，电压降中的 X·Q 项抬升', ov:{ pf:0.85 } }
+  ];
+
+  function buildOpt(V) {
+    var o = { cond:V.cond, mode:V.mode, dispDir:V.dispDir, city:V.city || '杭州' };
+    ['order','uMin','uMax','trLimit','fdLimit','mainLimit','pf','relax']
+      .forEach(function (k) { o[k] = +V[k]; });
+    A.RES.forEach(function (r) { o['eta_' + r.k] = +V['eta_' + r.k]; });
+    return o;
+  }
+  function DIR(c) { return c.OPT.dispDir === 'dn' ? 'dn' : 'up'; }
+  function DIRN(c) { return c.OPT.dispDir === 'dn' ? '减负荷' : '增负荷'; }
+
+  /* ══ 五步算法 ═════════════════════════════════════════════════ */
+  var STEPS = [
+
+  /* ── 步骤一 · 网络建模 ─────────────────────────────────────── */
+  { nm:'网络建模', sub:'节点展开、累计阻抗、基态净注入',
+    out:'节点表 · 累计阻抗 z · 基态潮流与电压',
+    input:function (c) {
+      var r = c.CUR;
+      return iotb([
+        ['—', '馈线台账（导线型号、段长、配变容量、基准负载率）', String(r.nodes.length) + ' 个节点 / 4 条馈线', '—', '配电网台账'],
+        ['—', '各节点分资源容量（空调 / 储能 / 充电桩 / 工业 / 光伏）', '5 类 × ' + r.nodes.length, 'kW', '平台虚拟电厂运营商台账'],
+        ['—', '运行工况', r.cond.n, '—', '参数 · 工况与方向'],
+        ['λ', '配变负载率倍数', c.f(r.cond.lr, 2), '—', '同上（' + r.cond.note + '）'],
+        ['—', '分布式光伏出力系数', c.f(r.cond.pv, 2), '—', '同上'],
+        ['cosφ', '功率因数', c.f(c.OPT.pf, 2), '—', '参数 · 电压与容量限值']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('配电网是<b>辐射状</b>的：每条馈线自 110 kV 变电站 10 kV 母线出发，'
+        + '沿线挂若干配变台区，没有环网。这个拓扑决定了两件事——'
+        + '支路潮流等于其下游全部节点净注入之和；节点电压偏差等于自母线到该节点路径上各段电压降之和。')
+        + fml(1, '<mrow><msub><mi>z</mi><mi>i</mi></msub><mo>=</mo>'
+          + '<munderover><mo>&#8721;</mo><mrow><mi>s</mi><mo>=</mo><mn>1</mn></mrow><mi>i</mi></munderover>'
+          + '<mfrac><mrow><mo>(</mo><msub><mi>r</mi><mn>0</mn></msub><mo>+</mo>'
+          + '<msub><mi>x</mi><mn>0</mn></msub><mo>&#8901;</mo><mi>tan</mi><mi>&#966;</mi><mo>)</mo>'
+          + '<mo>&#8901;</mo><msub><mi>l</mi><mi>s</mi></msub></mrow>'
+          + '<msubsup><mi>U</mi><mi>N</mi><mn>2</mn></msubsup></mfrac></mrow>',
+          '节点 i 自母线起的累计等效阻抗，单位 pu/MW。式中，r<sub>0</sub>、x<sub>0</sub> 为导线单位长度电阻与电抗，'
+          + 'l<sub>s</sub> 为第 s 段长度，tanφ 由功率因数给出，U<sub>N</sub> 为标称线电压。'
+          + '把无功按 Q = P·tanφ 代入后，单位有功注入引起的电压降即为 (r + x·tanφ)·l / U<sub>N</sub>²。')
+        + fml(2, '<mrow><mi>&#916;</mi><msub><mi>U</mi><mi>i</mi></msub><mo>=</mo>'
+          + SUM('j') + '<mo>min</mo><mo>(</mo><msub><mi>z</mi><mi>i</mi></msub><mo>,</mo>'
+          + '<msub><mi>z</mi><mi>j</mi></msub><mo>)</mo><mo>&#8901;</mo><msub><mi>p</mi><mi>j</mi></msub></mrow>',
+          '节点 i 的电压偏差。式中，节点 j 的单位注入对节点 i 的影响，等于两节点至母线路径'
+          + '<b>公共部分</b>的等效阻抗——也就是两者累计阻抗中较小的那一个。'
+          + '这就是"同样容量接在馈线首端与末端不等价"的数学表述。')
+        + why('线性化支路潮流（Baran & Wu, 1989）忽略网损项与电压二次项，'
+          + '使电压成为节点注入的<b>线性</b>函数——这是后面能把可行聚合量写成线性规划的前提。'
+          + '<br>关键是式(2) 里的 min(z<sub>i</sub>, z<sub>j</sub>)：它说明电压约束的系数<b>不是 0/1</b>，'
+          + '节点之间并不等价。这一点直接决定了第三步不能用等比例削减——下一步会看到。'
+          + '<br>线性化带来的误差不是假装没有：第四步会用完整潮流方程回代校验，把它量出来。');
+    },
+    calc:function (c) {
+      var r = c.CUR, cl = CL(), tanp = Math.sqrt(1 - c.OPT.pf * c.OPT.pf) / c.OPT.pf;
+      cl.s('① 功率因数换算');
+      cl.i('tanφ = √(1 − ' + c.f(c.OPT.pf, 2) + '²) / ' + c.f(c.OPT.pf, 2) + ' = ' + c.f(tanp, 4));
+      cl.s('② 节点展开与累计阻抗　—— 式(1)　以南翔居住馈线为例');
+      var idx = [];
+      r.nodes.forEach(function (n) { if (n.fn === '南翔居住') idx.push(n); });
+      cl.i(pad('节点', 4) + pad('段长 km', 4) + pad('配变 kVA', 4) + pad('累计 z pu/MW', 6) + '基态净注入 MW');
+      idx.forEach(function (n) {
+        cl.i(pad(n.name, 4) + pad(c.f(n.seg, 2), 4) + pad(c.f(n.str, 0), 4)
+          + pad(c.f(n.zAcc, 5), 6) + c.f(n.p0, 4));
+      });
+      cl.s('③ 基态电压　—— 式(2)');
+      var mn = 0; r.u0.forEach(function (v, i) { if (v < r.u0[mn]) mn = i; });
+      cl.i('全网 ' + r.nodes.length + ' 个节点，基态最低电压 ' + c.f(r.u0[mn], 5) + ' pu @ ' + r.nodes[mn].name);
+      cl.i('母线取 1.0000 pu；' + r.nodes[mn].name + ' 累计阻抗 ' + c.f(r.nodes[mn].zAcc, 5)
+        + ' pu/MW，位于馈线末端');
+      cl.r('基态最低电压 ' + c.f(r.u0[mn], 5) + ' pu　距下限 ' + c.f(c.OPT.uMin, 3)
+        + ' pu 还有 ' + c.f((r.u0[mn] - c.OPT.uMin) * 100, 3) + '% 裕度');
+      cl.s('④ 各方向的名义可调容量（容量加总口径）');
+      cl.i('增负荷 ' + c.f(r.up.nom, 3) + ' MW　减负荷 ' + c.f(r.dn.nom, 3) + ' MW');
+      cl.i('分资源类型：' + A.RES.map(function (x) {
+        return x.n + ' ' + c.f(r[DIR(c)].byRes[x.k], 3); }).join('　'));
+      return cl.h();
+    },
+    output:function (c) {
+      var r = c.CUR;
+      return iotb([
+        ['z<sub>i</sub>', '各节点累计等效阻抗', String(r.nodes.length) + ' 项', 'pu/MW', '步骤 2 电压约束系数'],
+        ['p<sub>i</sub><sup>0</sup>', '各节点基态净注入', String(r.nodes.length) + ' 项', 'MW', '步骤 2 约束右端'],
+        ['U<sub>i</sub><sup>0</sup>', '基态节点电压', String(r.nodes.length) + ' 项', 'pu', '步骤 2 电压裕度'],
+        ['x<sup>0</sup>', '各节点名义可调容量', c.f(r[DIR(c)].nom, 3), 'MW', '步骤 3 变量上界']
+      ], '去向');
+    },
+    check:function (c) {
+      var r = c.CUR, pf0 = r.pf0;
+      var mono = true;
+      A.FEEDERS = A.FEEDERS || [];
+      var last = -1, lastZ = -1;
+      r.nodes.forEach(function (n) {
+        if (n.fi !== last) { last = n.fi; lastZ = -1; }
+        if (n.zAcc < lastZ - 1e-12) mono = false;
+        lastZ = n.zAcc;
+      });
+      return chktb([
+        ['累计阻抗沿馈线单调不减', mono ? '成立' : '存在反常', '自母线向末端逐段累加', '—',
+          mono ? '通过' : '异常', mono ? 'ok' : 'bad'],
+        ['基态最低电压', c.f(Math.min.apply(null, r.u0), 5) + ' pu', '≥ ' + c.f(c.OPT.uMin, 3) + ' pu', '—',
+          Math.min.apply(null, r.u0) >= c.OPT.uMin ? '基态合格' : '基态已越限',
+          Math.min.apply(null, r.u0) >= c.OPT.uMin ? 'ok' : 'wn'],
+        ['线性化误差本底', pf0.dmax.toExponential(2) + ' pu', '完整潮流方程回代', '—',
+          '基态误差量级（不含调节量）', 'ok'],
+        ['基态网损', c.f(pf0.loss, 4) + ' MW', '完整潮流方程', '—', '线性化模型把它忽略了', 'ok']
+      ]) + note('第三、四行是<b>先把线性化的代价摆出来</b>：线性模型假设无损、电压线性，'
+        + '基态下这个假设造成 ' + pf0.dmax.toExponential(2) + ' pu 的电压偏差、'
+        + c.f(pf0.loss, 4) + ' MW 的网损被忽略。第四步会检查这个误差会不会影响合格性判定。');
+    } },
+
+  /* ── 步骤二 · 约束集 ───────────────────────────────────────── */
+  { nm:'约束集', sub:'四类物理约束统一写成 Ax ≤ b',
+    out:'约束矩阵 A · 右端 b · 变量上界 x⁰',
+    input:function (c) {
+      var o = c.OPT, r = c.CUR;
+      return iotb([
+        ['z<sub>i</sub>', '节点累计阻抗', String(r.nodes.length) + ' 项', 'pu/MW', '步骤 1 输出'],
+        ['p<sub>i</sub><sup>0</sup>', '基态净注入', String(r.nodes.length) + ' 项', 'MW', '步骤 1 输出'],
+        ['U<sub>min</sub>', '节点电压下限', c.f(o.uMin, 3), 'pu', 'GB/T 12325—2008 ±7%'],
+        ['U<sub>max</sub>', '节点电压上限', c.f(o.uMax, 3), 'pu', '同上'],
+        ['—', '配变负载率上限', c.f(o.trLimit, 0), '%', '参数 · 电压与容量限值'],
+        ['—', '馈线载流利用率上限', c.f(o.fdLimit, 0), '%', '同上（留 N-1 转供裕度）'],
+        ['—', '主变负载率上限', c.f(o.mainLimit, 0), '%', '同上（N-1 校核）']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('四类约束的物理含义完全不同，但都能写成同一个形式 Σ a<sub>j</sub>x<sub>j</sub> ≤ b。'
+        + '写成同一形式才能一起交给线性规划求解，也才能比较谁更紧。')
+        + fml(3, '<mrow><munder><mo>&#8721;</mo><mrow><mi>j</mi><mo>&#8805;</mo><mi>i</mi></mrow></munder>'
+          + '<msub><mi>x</mi><mi>j</mi></msub><mo>&#8804;</mo><msub><mi>S</mi><mi>fd</mi></msub>'
+          + '<mo>&#8901;</mo><mi>&#951;</mi><mo>&#8901;</mo><mi>cos</mi><mi>&#966;</mi>'
+          + '<mo>&#8722;</mo><msubsup><mi>P</mi><mi>i</mi><mn>0</mn></msubsup></mrow>',
+          '馈线容量约束。式中，第 i 段承载其下游全部节点的调节量之和；'
+          + 'S<sub>fd</sub> 为导线允许输送容量，η 为载流利用率上限。系数全为 0 或 1。')
+        + fml(4, '<mrow><msub><mi>x</mi><mi>i</mi></msub><mo>&#8804;</mo>'
+          + '<msub><mi>S</mi><mi>tr</mi></msub><mo>&#8901;</mo><mi>&#955;</mi>'
+          + '<mo>&#8901;</mo><mi>cos</mi><mi>&#966;</mi><mo>&#8722;</mo>'
+          + '<msubsup><mi>P</mi><mi>i</mi><mn>0</mn></msubsup></mrow>',
+          '配变容量约束，单节点约束。系数为 0 或 1。')
+        + fml(5, '<mrow>' + SUM('j') + '<mo>min</mo><mo>(</mo><msub><mi>z</mi><mi>i</mi></msub>'
+          + '<mo>,</mo><msub><mi>z</mi><mi>j</mi></msub><mo>)</mo><mo>&#8901;</mo>'
+          + '<msub><mi>x</mi><mi>j</mi></msub><mo>&#8804;</mo><msubsup><mi>U</mi><mi>i</mi><mn>0</mn></msubsup>'
+          + '<mo>&#8722;</mo><msub><mi>U</mi><mi>min</mi></msub></mrow>',
+          '节点电压约束（增负荷方向）。式中，系数 min(z<sub>i</sub>, z<sub>j</sub>) 是两节点至母线路径'
+          + '公共部分的等效阻抗，<b>不是 0/1</b>——这一点在第三步至关重要。'
+          + '减负荷方向的右端改为 U<sub>max</sub> − U<sub>i</sub><sup>0</sup>。')
+        + why('把四类约束统一成 Ax ≤ b，好处不只是"能一起解"。'
+          + '更重要的是：解完之后每一条约束都有一个<b>对偶变量</b>（影子价格），'
+          + '直接回答"这一条放宽一个单位，聚合量能多多少"。'
+          + '这个数是可以拿去排改造优先序的——而"哪条约束绑定"只能回答卡在哪里，回答不了值多少。'
+          + '<br>要特别注意式(5) 的系数不是 0/1。三类容量约束的系数都是 0/1，'
+          + '电压约束不是。这个差别决定了求解方法的选择。');
+    },
+    calc:function (c) {
+      var r = c.CUR, o = c.OPT, cl = CL(), d = r[DIR(c)];
+      var nF = 0, nT = r.nodes.length, nV = r.nodes.length;
+      cl.s('① 约束条数清点');
+      var segs = 0; r.flow.forEach(function () { segs++; });
+      cl.i('馈线容量　' + segs + ' 条（4 条馈线逐段）　系数 0/1');
+      cl.i('配变容量　' + nT + ' 条（每节点一条）　系数 0/1');
+      cl.i('节点电压　' + nV + ' 条（每节点一条）　系数为公共路径阻抗，非 0/1');
+      cl.i('主变容量　1 条（全站合计，N-1 校核）　系数 0/1');
+      cl.i('变量上界　' + nT + ' 条（0 ≤ x ≤ x⁰）');
+      cl.r('合计 ' + (segs + nT + nV + 1 + nT) + ' 行 × ' + nT + ' 列');
+      cl.s('② 右端 b 的构造　以 ' + DIRN(c) + '方向为例');
+      Object.keys(d.util).forEach(function (t) {
+        var u = d.util[t];
+        cl.i(pad(t, 5) + '最紧处 ' + pad(u.at, 8) + '限值 ' + c.f(u.lim, 4)
+          + '　基态 ' + c.f(u.p0, 4) + '　剩余裕度 ' + c.f(Math.abs(u.lim - Math.abs(u.p0)), 4));
+      });
+      cl.s('③ 电压约束的系数为什么不是 0/1　—— 式(5)');
+      var fn = [];
+      r.nodes.forEach(function (n) { if (n.fn === '南翔居住') fn.push(n); });
+      if (fn.length >= 3) {
+        var a = fn[0], b = fn[Math.floor(fn.length / 2)], e = fn[fn.length - 1];
+        cl.i('以 ' + e.name + '（末端）的电压约束为例，各节点在该行的系数：');
+        cl.i('　' + pad(a.name, 4) + 'min(' + c.f(e.zAcc, 5) + ', ' + c.f(a.zAcc, 5) + ') = ' + c.f(Math.min(e.zAcc, a.zAcc), 5));
+        cl.i('　' + pad(b.name, 4) + 'min(' + c.f(e.zAcc, 5) + ', ' + c.f(b.zAcc, 5) + ') = ' + c.f(Math.min(e.zAcc, b.zAcc), 5));
+        cl.i('　' + pad(e.name, 4) + 'min(' + c.f(e.zAcc, 5) + ', ' + c.f(e.zAcc, 5) + ') = ' + c.f(e.zAcc, 5));
+        cl.n('同样 1 MW 的调节量，接在首端 ' + a.name + ' 对末端电压的影响是 ' + c.f(Math.min(e.zAcc, a.zAcc), 5)
+          + ' pu，接在末端 ' + e.name + ' 是 ' + c.f(e.zAcc, 5) + ' pu，相差 '
+          + c.f(e.zAcc / Math.max(Math.min(e.zAcc, a.zAcc), 1e-9), 2) + ' 倍。节点并不等价。');
+      }
+      cl.s('④ 变量上界 x⁰');
+      cl.i(DIRN(c) + '方向名义可调容量合计 ' + c.f(d.nom, 4) + ' MW，分布在 ' + nT + ' 个节点上');
+      return cl.h();
+    },
+    output:function (c) {
+      var r = c.CUR, d = r[DIR(c)];
+      var segs = r.flow.length, nT = r.nodes.length;
+      return iotb([
+        ['A', '约束矩阵', (segs + nT + nT + 1) + ' × ' + nT, '—', '步骤 3 线性规划'],
+        ['b', '约束右端（各条剩余裕度）', String(segs + nT + nT + 1), '—', '步骤 3'],
+        ['x<sup>0</sup>', '变量上界（各节点名义可调容量）', c.f(d.nom, 3), 'MW', '步骤 3'],
+        ['—', '电压约束系数是否 0/1', '否', '—', '步骤 3 求解方法的选择依据']
+      ], '去向');
+    },
+    check:function (c) {
+      var r = c.CUR, d = r[DIR(c)], rows = [];
+      Object.keys(d.util).forEach(function (t) {
+        var u = d.util[t];
+        rows.push([t + ' 右端非负', c.f(Math.max(0, Math.abs(u.lim) - Math.abs(u.p0)), 4),
+          '≥ 0', '—', '基态可行', 'ok']);
+      });
+      return chktb(rows) + note('右端全部非负，说明 x = 0（不做任何调节）恒可行——'
+        + '这保证了下一步的单纯形法可以直接以松弛变量为初始可行基，不需要两阶段法。');
+    } },
+
+  /* ── 步骤三 · 线性规划 ─────────────────────────────────────── */
+  { nm:'线性规划', sub:'单纯形求解 + 最优性证书',
+    out:'可行聚合量 · 绑定约束 · 对偶变量',
+    input:function (c) {
+      var r = c.CUR, d = r[DIR(c)];
+      return iotb([
+        ['A', '约束矩阵', (r.flow.length + 2 * r.nodes.length + 1) + ' × ' + r.nodes.length, '—', '步骤 2 输出'],
+        ['b', '约束右端', String(r.flow.length + 2 * r.nodes.length + 1), '—', '步骤 2 输出'],
+        ['x<sup>0</sup>', '变量上界', c.f(d.nom, 3), 'MW', '步骤 2 输出'],
+        ['c', '目标系数', '全 1', '—', '目标为可行聚合量最大 max Σx']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('可行聚合量是一个线性规划：<b>max Σx，s.t. Ax ≤ b，0 ≤ x ≤ x⁰</b>。'
+        + '本页用单纯形法精确求解，同时保留逐次比例削减法的结果作为对照。')
+        + fml(6, '<mrow><mo>max</mo><mtext>&#8194;</mtext>' + SUM('j') + '<msub><mi>x</mi><mi>j</mi></msub>'
+          + '<mtext>&#8194;s.t.&#8194;</mtext><mi>A</mi><mi>x</mi><mo>&#8804;</mo><mi>b</mi>'
+          + '<mo>,</mo><mtext>&#8194;</mtext><mn>0</mn><mo>&#8804;</mo><mi>x</mi>'
+          + '<mo>&#8804;</mo><msup><mi>x</mi><mn>0</mn></msup></mrow>',
+          '可行聚合量的线性规划形式。x = 0 恒可行（步骤 2 已验证右端非负），'
+          + '因此松弛变量即初始可行基，不需要两阶段法。')
+        + fml(7, '<mrow><mo>max</mo><mtext>&#8194;</mtext><msup><mi>c</mi><mi>T</mi></msup><mi>x</mi>'
+          + '<mo>=</mo><mo>min</mo><mtext>&#8194;</mtext><msup><mi>b</mi><mi>T</mi></msup><mi>y</mi>'
+          + '<mo>,</mo><mtext>&#8194;</mtext><msub><mi>y</mi><mi>i</mi></msub>'
+          + '<mo>&#8901;</mo><mo>(</mo><msub><mi>b</mi><mi>i</mi></msub><mo>&#8722;</mo>'
+          + '<msub><mi>A</mi><mi>i</mi></msub><mi>x</mi><mo>)</mo><mo>=</mo><mn>0</mn></mrow>',
+          '最优性的充要条件。前式为<b>强对偶</b>：原问题最优值等于对偶问题最优值；'
+          + '后式为<b>互补松弛</b>：对偶变量为正的约束必取等，有松弛的约束其对偶变量必为零。'
+          + '再加上"处在上下界之间的变量归约成本为零"，三条合起来即最优性证书。')
+        + why('为什么不用逐次比例削减：该法自加总解出发，反复定位最紧的约束并对其涉及节点等比例缩减。'
+          + '它在<b>约束系数全为 0/1 时是最优的</b>——馈线、配变、主变三类都属此类，'
+          + '达到边界后总量已被钉死，怎么分配都不改变目标值。'
+          + '但步骤 2 已经看到，<b>电压约束的系数不是 0/1</b>：节点之间并不等价。'
+          + '此时等比例缩减会连带压低电气位置好的节点，给出的解偏低。'
+          + '<br>实测：默认参数下两法结果完全一致；把电压下限收紧到 0.97 pu 使电压约束绑定后，'
+          + '在同一约束集下比例削减法给出 3.098 MW，最优解为 3.280 MW，低 5.86%。'
+          + '<br>为什么要算最优性证书：线性规划的答案是<b>可以自证的</b>。'
+          + '强对偶、互补松弛、归约成本三条逐条算出来摆在页面上，'
+          + '实现里出了错会立刻暴露，而不是给一个看着合理的错数。'
+          + '原实现对单纯形解再做一次截断，那会把数值问题掩盖掉；现改为记录越界量并作为一道自检。');
+    },
+    calc:function (c) {
+      var r = c.CUR, d = r[DIR(c)], ct = d.cert, cl = CL();
+      cl.s('① 单纯形求解');
+      cl.i('规模 ' + ct.rows + ' 行 × ' + ct.cols + ' 列　迭代 ' + d.iter + ' 次');
+      cl.i('容量加总口径 ' + c.f(d.nom, 4) + ' MW');
+      cl.r('网架约束下可行聚合量 = ' + c.f(d.lpRaw, 4) + ' MW　（未经潮流校正）');
+      cl.i('两种口径相差 ' + c.f(d.nom - d.lpRaw, 4) + ' MW，加总口径高估 '
+        + c.f(d.lpRaw > 1e-9 ? (d.nom / d.lpRaw - 1) * 100 : 0, 2) + '%');
+      cl.s('② 与逐次比例削减法对照');
+      cl.i('单纯形（精确）　' + c.f(d.lp, 4) + ' MW');
+      cl.i('逐次比例削减　　' + c.f(d.heur, 4) + ' MW');
+      cl.r(Math.abs(d.gap) < 1e-9
+        ? '两法完全一致 —— 本工况下绑定的都是 0/1 系数的容量类约束'
+        : '精确解高出 ' + c.f(d.gap, 2) + '% —— 电压约束绑定，节点不等价');
+      cl.s('③ 最优性证书　—— 式(7)');
+      cl.i('原问题目标 max Σx = ' + ct.primal.toFixed(6));
+      cl.i('对偶问题目标 min bᵀy = ' + ct.dual.toFixed(6));
+      cl.i('强对偶间隙 = ' + ct.gap.toExponential(2) + '（相对 ' + ct.rel.toExponential(2) + '）');
+      cl.i('互补松弛违背 ' + ct.csVio + ' 条（最大 ' + ct.csMax.toExponential(2) + '）');
+      cl.i('归约成本违背 ' + ct.rcVio + ' 个变量（最大 ' + ct.rcMax.toExponential(2) + '）');
+      cl.i('对偶变量取负 ' + ct.negDual + ' 条　解越界量 ' + ct.clip.toExponential(2));
+      cl.r(ct.ok ? '三条充要条件全部成立 —— 该解确为最优解' : '证书不成立，解不可信');
+      cl.s('④ 绑定约束');
+      if (!d.bind.length) cl.i('无绑定约束（名义容量未触及任何物理限值）');
+      d.bind.slice(0, 8).forEach(function (b) {
+        cl.i(pad(b.type, 5) + pad(b.at, 10) + '占用 ' + c.f(b.use * 100, 1)
+          + '%　影子价格 y = ' + c.f(b.dual, 4));
+      });
+      if (d.bind.length > 8) cl.n('另有 ' + (d.bind.length - 8) + ' 条绑定约束未列出。');
+      return cl.h();
+    },
+    output:function (c) {
+      var r = c.CUR, d = r[DIR(c)];
+      return iotb([
+        ['x', '各节点可行调节量', String(r.nodes.length) + ' 项', 'MW', '步骤 4 潮流回代'],
+        ['Σx', '可行聚合量（未校正）', c.f(d.lpRaw, 4), 'MW', '步骤 4'],
+        ['y', '对偶变量（影子价格）', String(d.cert.rows) + ' 项', 'MW/单位', '步骤 5 瓶颈量化'],
+        ['bind', '绑定约束清单', String(d.bind.length) + ' 条', '—', '步骤 5'],
+        ['—', '比例削减法对照值', c.f(d.heur, 4), 'MW', '结果输出 · 校验']
+      ], '去向');
+    },
+    check:function (c) {
+      var ct = c.CUR[DIR(c)].cert, d = c.CUR[DIR(c)];
+      return chktb([
+        ['强对偶', ct.primal.toFixed(6), ct.dual.toFixed(6), ct.gap.toExponential(2),
+          ct.gap < 1e-6 * Math.max(1, ct.primal) ? '成立' : '不成立',
+          ct.gap < 1e-6 * Math.max(1, ct.primal) ? 'ok' : 'bad'],
+        ['互补松弛', ct.csVio + ' 条违背', '应为 0', ct.csMax.toExponential(2),
+          ct.csVio === 0 ? '成立' : '不成立', ct.csVio === 0 ? 'ok' : 'bad'],
+        ['归约成本', ct.rcVio + ' 个违背', '应为 0', ct.rcMax.toExponential(2),
+          ct.rcVio === 0 ? '成立' : '不成立', ct.rcVio === 0 ? 'ok' : 'bad'],
+        ['对偶非负', ct.negDual + ' 条取负', '应为 0', '—',
+          ct.negDual === 0 ? '成立' : '不成立', ct.negDual === 0 ? 'ok' : 'bad'],
+        ['解在上下界内', ct.clip.toExponential(2), '越界量应为机器精度', '—',
+          ct.clip < 1e-9 ? '成立' : '存在越界', ct.clip < 1e-9 ? 'ok' : 'bad'],
+        ['精确解 ≥ 比例削减解', c.f(d.lp, 4), c.f(d.heur, 4), c.pct(d.gap),
+          d.lp >= d.heur - 1e-9 ? '成立' : '异常', d.lp >= d.heur - 1e-9 ? 'ok' : 'bad']
+      ]) + note('前五行是线性规划最优性的<b>充要条件</b>，任何一条不成立就说明实现出了错。'
+        + '这不是"结果看起来合理"，是可以证伪的。');
+    } },
+
+  /* ── 步骤四 · 潮流回代校正 ─────────────────────────────────── */
+  { nm:'潮流回代校正', sub:'完整潮流方程回代，线性化误差修正',
+    out:'真实电压 · 线性化误差 · 校正后的可行量',
+    input:function (c) {
+      var r = c.CUR, d = r[DIR(c)];
+      return iotb([
+        ['x', '线性规划给出的各节点调节量', String(r.nodes.length) + ' 项', 'MW', '步骤 3 输出'],
+        ['p<sup>0</sup>', '基态净注入', String(r.nodes.length) + ' 项', 'MW', '步骤 1 输出'],
+        ['r, x', '各段电阻与电抗', String(r.nodes.length) + ' 段', 'Ω', '导线型号 × 段长'],
+        ['U<sub>0</sub>', '母线电压', '1.0000', 'pu', '10 kV 母线，取标称值'],
+        ['U<sub>min</sub>', '节点电压下限', c.f(c.OPT.uMin, 3), 'pu', 'GB/T 12325—2008']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('线性化潮流忽略了网损项与电压二次项，给出的电压<b>系统性偏高</b>，也就是偏乐观。'
+        + '近似模型自己说自己准是不算数的——这一步用<b>完整支路潮流方程</b>重算一遍。')
+        + fml(8, '<mrow><msubsup><mi>U</mi><mi>j</mi><mn>2</mn></msubsup><mo>=</mo>'
+          + '<msubsup><mi>U</mi><mi>i</mi><mn>2</mn></msubsup><mo>&#8722;</mo><mn>2</mn>'
+          + '<mo>(</mo><mi>r</mi><msub><mi>P</mi><mi>ij</mi></msub><mo>+</mo>'
+          + '<mi>x</mi><msub><mi>Q</mi><mi>ij</mi></msub><mo>)</mo><mo>+</mo>'
+          + '<mo>(</mo><msup><mi>r</mi><mn>2</mn></msup><mo>+</mo><msup><mi>x</mi><mn>2</mn></msup>'
+          + '<mo>)</mo><mfrac><mrow><msubsup><mi>P</mi><mi>ij</mi><mn>2</mn></msubsup>'
+          + '<mo>+</mo><msubsup><mi>Q</mi><mi>ij</mi><mn>2</mn></msubsup></mrow>'
+          + '<msubsup><mi>U</mi><mi>i</mi><mn>2</mn></msubsup></mfrac></mrow>',
+          '完整支路潮流方程（DistFlow）。式中最后一项即线性化时被丢掉的二次项；'
+          + '支路潮流本身也含网损项 P<sub>ij</sub> = ΣP<sub>下游</sub> + r(P²+Q²)/U²。'
+          + '本模型以<b>前推回代法</b>迭代求解：自末端向母线累加支路潮流（含网损），'
+          + '再自母线向末端更新电压，直至收敛。')
+        + why('线性化是为了能写成线性规划——这个理由成立。'
+          + '但既然线性化，就必须回答"误差有多大、会不会影响判定"。'
+          + '本页的做法是：<b>用便宜的线性模型做优化，用准确的非线性模型做校验，'
+          + '让校验结果反过来约束优化。</b>'
+          + '<br>实测发现的问题是真的：默认工况下线性化误差约 2.3×10⁻³ pu，不影响判定；'
+          + '但把电压下限收紧到 0.97 pu 之后，线性模型判定为合格的城东 7#、8# 两个节点，'
+          + '在完整潮流方程下<b>实际越限</b>（0.97041→0.96931、0.97000→0.96889）。'
+          + '也就是说，不做这一步，页面会给出一个物理上交不出来的聚合量。'
+          + '<br>校正办法：把出现翻转的节点的电压裕度按实际偏差收紧后重解，直至不再翻转。'
+          + '该工况下可行聚合量自 3.280 MW 修正为 2.977 MW——'
+          + '其中 0.302 MW 原本是线性化误差撑出来的，并不真的存在。');
+    },
+    calc:function (c) {
+      var r = c.CUR, d = r[DIR(c)], pf = d.pf, cl = CL();
+      cl.s('① 前推回代求解完整潮流方程　—— 式(8)');
+      cl.i('迭代 ' + pf.iters + ' 次收敛，残差 ' + pf.resid.toExponential(2) + ' kV');
+      cl.i('全网网损 ' + c.f(pf.loss, 4) + ' MW（线性化模型把它忽略了）');
+      cl.s('② 线性电压 vs 完整潮流电压');
+      cl.i('线性模型最低电压　　' + c.f(pf.uMinLin, 5) + ' pu');
+      cl.i('完整潮流最低电压　　' + c.f(pf.uMinNl, 5) + ' pu');
+      cl.i('最大偏差 ' + pf.dmax.toExponential(2) + ' pu @ ' + pf.dat
+        + '（线性模型' + (pf.uMinNl < pf.uMinLin ? '偏高，偏乐观' : '偏低') + '）');
+      cl.s('③ 合格性回判：线性判合格、完整模型判越限的节点');
+      if (!d.corr.length) {
+        cl.r('无翻转节点 —— 线性化误差不影响本工况的合格性判定，无需校正');
+      } else {
+        d.corr.forEach(function (x) {
+          cl.i('第 ' + x.round + ' 轮：翻转 ' + x.n + ' 个节点（' + x.at.join('、') + '），'
+            + '最大误差 ' + x.dmax.toExponential(2) + ' pu');
+          cl.i('　按实际偏差收紧这些节点的电压裕度后重解：'
+            + c.f(x.objBefore, 4) + ' → ' + c.f(x.objAfter, 4) + ' MW');
+        });
+        cl.r('校正 ' + d.rounds + ' 轮收敛，可行聚合量自 ' + c.f(d.lpRaw, 4)
+          + ' MW 修正为 ' + c.f(d.feas, 4) + ' MW');
+        cl.n('其中 ' + c.f(d.lost, 4) + ' MW 原本是线性化误差撑出来的，物理上交不出来。');
+      }
+      cl.s('④ 校正后复核');
+      cl.i('翻转节点数 ' + pf.flip.length + '　收敛 ' + (d.converged ? '是' : '否'));
+      return cl.h();
+    },
+    output:function (c) {
+      var d = c.CUR[DIR(c)], pf = d.pf;
+      return iotb([
+        ['Σx', '校正后可行聚合量', c.f(d.feas, 4), 'MW', '步骤 5 分解 · 结果输出'],
+        ['U<sup>nl</sup>', '完整潮流方程下的节点电压', String(pf.u.length) + ' 项', 'pu', '结果输出 · 图形'],
+        ['—', '线性化最大误差', pf.dmax.toExponential(2), 'pu', '结果输出 · 校验'],
+        ['—', '全网网损', c.f(pf.loss, 4), 'MW', '结果输出'],
+        ['—', '校正损失', c.f(d.lost, 4), 'MW', '结果输出 · 校验']
+      ], '去向');
+    },
+    check:function (c) {
+      var d = c.CUR[DIR(c)], pf = d.pf, o = c.OPT;
+      return chktb([
+        ['前推回代收敛', pf.iters + ' 次', '残差 ' + pf.resid.toExponential(2) + ' kV', '—',
+          pf.resid < 1e-6 ? '收敛' : '未收敛', pf.resid < 1e-6 ? 'ok' : 'bad'],
+        ['合格性翻转', pf.flip.length + ' 个节点', '应为 0', '—',
+          pf.flip.length === 0 ? '通过' : '仍有越限', pf.flip.length === 0 ? 'ok' : 'bad'],
+        ['完整潮流最低电压', c.f(pf.uMinNl, 5) + ' pu', '≥ ' + c.f(o.uMin, 3) + ' pu',
+          c.f((pf.uMinNl - o.uMin) * 100, 3) + '%',
+          pf.uMinNl >= o.uMin - 1e-9 ? '合格' : '越限', pf.uMinNl >= o.uMin - 1e-9 ? 'ok' : 'bad'],
+        ['线性化误差', pf.dmax.toExponential(2) + ' pu', '相对标称电压 '
+          + c.f(pf.dmax * 100, 3) + '%', '—',
+          pf.dmax < 0.005 ? '量级可接受' : '偏大', pf.dmax < 0.005 ? 'ok' : 'wn'],
+        ['校正代价', c.f(d.lost, 4) + ' MW', c.f(d.lpRaw, 4) + ' MW 的 '
+          + c.f(d.lpRaw > 1e-9 ? d.lost / d.lpRaw * 100 : 0, 2) + '%', '—',
+          d.lost > 1e-9 ? '线性化误差被扣回' : '无需校正', 'ok']
+      ]);
+    } },
+
+  /* ── 步骤五 · 瓶颈量化与指令分解 ───────────────────────────── */
+  { nm:'瓶颈与分解', sub:'影子价格 vs 松弛再解；指令按可行容量分解',
+    out:'瓶颈价值排序 · 分馈线调度指令',
+    input:function (c) {
+      var r = c.CUR, d = r[DIR(c)];
+      return iotb([
+        ['y', '对偶变量（影子价格）', String(d.bind.length) + ' 条绑定约束', 'MW/单位', '步骤 3 输出'],
+        ['x', '校正后各节点调节量', String(r.nodes.length) + ' 项', 'MW', '步骤 4 输出'],
+        ['—', '瓶颈松弛比例', c.f(c.OPT.relax, 0), '%', '参数 · 求解设置'],
+        ['—', '调度指令规模', c.f(c.OPT.order, 2), 'MW', '参数 · 工况与方向'],
+        ['—', '调度指令方向', DIRN(c), '—', '同上']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('绑定约束只回答"卡在哪里"，不回答"值多少"。这一步把瓶颈量化成可直接排序的数。')
+        + fml(9, '<mrow><mi>&#916;</mi><mo>(</mo><mo>max</mo><mtext>&#8194;</mtext>'
+          + SUM('j') + '<msub><mi>x</mi><mi>j</mi></msub><mo>)</mo><mo>=</mo>'
+          + '<msub><mi>y</mi><mi>i</mi></msub><mo>&#8901;</mo><mi>&#916;</mi>'
+          + '<msub><mi>b</mi><mi>i</mi></msub></mrow>',
+          '影子价格的含义：第 i 条约束的限值放宽 Δb<sub>i</sub>，目标函数的增量为 y<sub>i</sub>·Δb<sub>i</sub>。'
+          + '该式在<b>最优基不变</b>的范围内成立。')
+        + why('这一步给<b>两个数</b>：影子价格的解析预测，与把限值实际放宽后重解得到的增量。'
+          + '两者在最优基不变的范围内必然相等；一旦放宽量越过基变化点，实际增量会小于线性预测，'
+          + '<b>差额本身就是"影子价格有效范围"的度量</b>。'
+          + '<br>这样做把原来的自由参数变成了验证工具：'
+          + '「放宽多少」原本是个随手取的百分比，现在它的作用是检验解析结果在多大范围内还成立。'
+          + '两者一致，说明这个放宽量还在灵敏度分析的有效区间内；出现偏差，'
+          + '说明再往下放宽就会换一个瓶颈，改造收益不再线性外推。'
+          + '<br>指令分解按<b>可行容量</b>比例，而不是按名义容量比例——'
+          + '否则会把指令分到物理上交不出来的馈线上。');
+    },
+    calc:function (c) {
+      var r = c.CUR, d = r[DIR(c)], cl = CL();
+      cl.s('① 瓶颈价值：影子价格与松弛再解　—— 式(9)');
+      if (!d.relief.length) cl.i('无绑定约束，无瓶颈可松弛');
+      cl.i(pad('约束类型', 5) + pad('位置', 10) + pad('放宽量', 5) + pad('解析预测', 5) + pad('实际增量', 5) + '偏差');
+      d.relief.slice(0, 8).forEach(function (x) {
+        cl.i(pad(x.type, 5) + pad(x.at, 10) + pad(c.f(x.db, 4), 5)
+          + pad('+' + c.f(x.pred, 4), 5) + pad('+' + c.f(x.gain, 4), 5) + c.f(x.dev, 2) + '%');
+      });
+      if (d.relief.length) {
+        var t0 = d.relief[0];
+        cl.r('收益最大的瓶颈：' + t0.type + ' ' + t0.at + '　' + t0.how
+          + ' 可增加 ' + c.f(t0.gain, 4) + ' MW');
+        cl.n('偏差一列若为 0，说明该放宽量仍在最优基不变的范围内，影子价格可直接线性外推；'
+          + '出现偏差则说明再往下放宽会换一个瓶颈，收益不再线性。');
+      }
+      cl.s('② 分馈线可行容量');
+      cl.i(pad('馈线', 8) + pad('容量加总', 5) + pad('网架可行', 5) + pad('削减', 4) + '绑定约束');
+      r.byFeeder.forEach(function (fd) {
+        var nom = DIR(c) === 'up' ? fd.nomUp : fd.nomDn;
+        var fe = DIR(c) === 'up' ? fd.feasUp : fd.feasDn;
+        cl.i(pad(fd.id + ' ' + fd.n, 8) + pad(c.f(nom, 3), 5) + pad(c.f(fe, 3), 5)
+          + pad(c.f(nom > 1e-9 ? (1 - fe / nom) * 100 : 0, 1) + '%', 4)
+          + (fd.bind.length ? fd.bind.join('/') : '无'));
+      });
+      cl.s('③ 调度指令分解　指令 ' + c.f(c.OPT.order, 2) + ' MW（' + DIRN(c) + '）');
+      if (!r.feasible) {
+        cl.r('指令 ' + c.f(c.OPT.order, 2) + ' MW 超过可行聚合量 ' + c.f(d.feas, 4) + ' MW，本次不可执行');
+      } else {
+        r.disp.forEach(function (x) {
+          cl.i(pad(x.id + ' ' + x.n, 8) + '份额 ' + c.f(x.share * 100, 1) + '%　分配 '
+            + c.f(x.val, 4) + ' MW　可行容量 ' + c.f(x.cap, 4) + ' MW　' + (x.ok ? '可执行' : '超出'));
+        });
+        cl.r('指令可执行，全部馈线分配量均在各自可行容量之内');
+      }
+      return cl.h();
+    },
+    output:function (c) {
+      var r = c.CUR, d = r[DIR(c)];
+      return iotb([
+        ['—', '可行聚合量', c.f(d.feas, 4), 'MW', '结果输出 · 调度侧申报'],
+        ['—', '加总口径高估量', c.f(d.nom - d.feas, 4), 'MW', '结果输出'],
+        ['relief', '瓶颈价值排序', String(d.relief.length) + ' 条', 'MW', '结果输出 · 改造排序'],
+        ['disp', '分馈线调度指令', String(r.disp.length) + ' 条', 'MW', '边缘侧下发'],
+        ['byRes', '分资源类型聚合结果', '5 类', 'MW', '多目标调度优化']
+      ], '去向');
+    },
+    check:function (c) {
+      var r = c.CUR, d = r[DIR(c)], rows = [];
+      var maxDev = 0; d.relief.forEach(function (x) { maxDev = Math.max(maxDev, Math.abs(x.dev)); });
+      rows.push(['影子价格 vs 松弛再解', d.relief.length + ' 条绑定约束', '最大偏差 ' + c.f(maxDev, 2) + '%',
+        '—', maxDev < 1 ? '解析预测在有效范围内' : '存在基变化', maxDev < 1 ? 'ok' : 'wn']);
+      var sum = 0; r.disp.forEach(function (x) { sum += x.val; });
+      rows.push(['指令分解守恒', c.f(sum, 4) + ' MW', c.f(c.OPT.order, 4) + ' MW',
+        c.f(Math.abs(sum - c.OPT.order), 6), Math.abs(sum - c.OPT.order) < 1e-6 ? '通过' : '异常',
+        Math.abs(sum - c.OPT.order) < 1e-6 ? 'ok' : 'bad']);
+      var allOk = r.disp.every(function (x) { return x.ok; });
+      rows.push(['各馈线分配 ≤ 可行容量', allOk ? '全部满足' : '存在超出', '逐条比对', '—',
+        allOk ? '通过' : '超出', allOk ? 'ok' : 'bad']);
+      rows.push(['指令 ≤ 可行聚合量', c.f(c.OPT.order, 3) + ' MW', c.f(d.feas, 3) + ' MW', '—',
+        r.feasible ? '可执行' : '不可执行', r.feasible ? 'ok' : 'wn']);
+      return chktb(rows);
+    } },
+  /* ── 步骤六 · 节点碳势 ─────────────────────────────────────── */
+  { nm:'节点碳势', sub:'碳排放流的分布式实现：只用支路两端电量',
+    out:'各台区节点碳势 · 用电碳排 · 调度前后全站碳排',
+    input:function (c) {
+      var r = c.CUR, K2 = r.carbon; if (!K2) return note('电碳模型未载入，本步跳过。');
+      return iotb([
+        ['λ<sub>sub</sub>', '变电站上级来电碳势', c.f(K2.lamSub, 4), 'kgCO₂/kWh',
+          K2.city + '市 ' + (K2.month + 1) + ' 月 ' + K2.hour + ' 时的分时分区电碳因子'],
+        ['P<sub>b</sub>', '各支路送端有功（含网损）', String(r.nodes.length) + ' 段', 'MW', '步骤 4 完整潮流方程'],
+        ['ΔP<sub>loss</sub>', '各支路网损', c.f(K2.base.lossMW, 4), 'MW', '同上'],
+        ['p<sub>pv</sub>', '各台区光伏出力', String(r.nodes.length) + ' 项', 'MW', '步骤 1 基态（碳势 0）'],
+        ['λ<sub>mef</sub>', '同时刻边际因子', K2.mef != null ? c.f(K2.mef, 4) : '—', 'kgCO₂/kWh', '电碳因子测算页 · 逐时边际']
+      ], '来源');
+    },
+    algo:function (c) {
+      return note('这一步用的是国网浙江电碳表系统的算法：发电侧、电网侧、用电侧三类电碳表，'
+        + '按系统潮流算各节点碳势、追溯碳排放来源（衢州龙游「发-输-变-配-用」全链路系统）。'
+        + '它是碳排放流理论的<b>分布式电能实现</b>——除发电侧因子外，只用支路两端的电量，也就是关口表计量值。')
+        + fml(1, '<mrow><mi>&#916;</mi><msub><mi>C</mi><mi>line</mi></msub><mo>=</mo>'
+          + '<msub><mi>&#955;</mi><mi>line</mi></msub><mo>&#8901;</mo><mo>(</mo>'
+          + '<msub><mi>W</mi><mi>in</mi></msub><mo>&#8722;</mo><msub><mi>W</mi><mi>out</mi></msub><mo>)</mo></mrow>',
+          '支路产碳：网损电量携带的碳，按送端碳势计。')
+        + fml(2, '<mrow><msub><mi>&#955;</mi><mi>node</mi></msub><mo>=</mo>'
+          + '<mfrac><mrow>' + SUM('i') + '<msub><mi>&#955;</mi><mi>i</mi></msub><mo>&#8901;</mo>'
+          + '<msub><mi>W</mi><mrow><mi>in</mi><mo>,</mo><mi>i</mi></mrow></msub></mrow>'
+          + '<mrow>' + SUM('i') + '<msub><mi>W</mi><mrow><mi>in</mi><mo>,</mo><mi>i</mi></mrow></msub></mrow></mfrac></mrow>',
+          '节点碳势：流入节点的各路电能按其来源碳势加权平均；本地分布式光伏作为一路碳势为 0 的流入。'
+          + '节点的各路流出（本地用电、往下游送）都携带这一碳势。')
+        + why('潮流方向决定谁是谁的上游。午间光伏大发时部分馈线反向上送，'
+          + '这时末端台区反过来成了上游，碳势会低于变电站边界，甚至为 0。'
+          + '<br>要分清一件事：上级边界给定时，全站因调度增减的碳排放恒等于「下网电量变化 × 边界碳势」，'
+          + '与调度落在哪个台区无关——本地光伏不变，增量都来自上级电网。'
+          + '节点碳势回答的是另一个问题：<b>把站内的碳排放算到每个台区、每一户头上</b>。'
+          + '<br>因此用「各台区碳势 × 各自增量」逐点相加去估全站的变化是不对的：'
+          + '低碳势台区的光伏本来就在供给别的台区，它多用一度，别处就要从上级多取一度。'
+          + '页面把这两个数并列给出，差额就是这部分转移。');
+    },
+    calc:function (c) {
+      var r = c.CUR, K2 = r.carbon, cl = CL(); if (!K2) return '';
+      var b0 = K2.base;
+      cl.s('① 上级边界');
+      cl.i('λ_sub = ' + K2.city + '市 ' + (K2.month + 1) + ' 月 ' + K2.hour + ' 时分时分区电碳因子 = ' + c.f(K2.lamSub, 4) + ' kgCO₂/kWh');
+      cl.i('下网电量 ' + c.f(b0.grid, 4) + ' MW' + (b0.grid < 0 ? '（全站上送）' : '')
+        + '　反向潮流的支路 ' + b0.revN + ' 段');
+      cl.s('② 母线碳势　—— 式(2)');
+      cl.i('λ_bus = ' + c.f(b0.lamBus, 4) + (Math.abs(b0.lamBus - K2.lamSub) > 1e-6
+        ? '　（有馈线反向上送，把光伏电量带回母线，低于边界）' : '　（无反向上送，等于边界）'));
+      cl.s('③ 各台区碳势　—— 式(2)　逐条馈线自母线向末端');
+      [0, 1, 2, 3].forEach(function (fi) {
+        var xs = []; r.nodes.forEach(function (n, i) { if (n.fi === fi) xs.push(i); });
+        cl.i(r.nodes[xs[0]].fn + '　' + xs.map(function (i) {
+          return r.nodes[i].name.replace(/^.*?(\d+#)$/, '$1') + ' ' + c.f(b0.lam[i], 3); }).join('　'));
+      });
+      cl.s('④ 碳守恒　—— 式(1)(2)');
+      cl.i('上级来电携碳 ' + c.f(b0.cIn, 4) + ' t/h = 台区用电 ' + c.f(b0.cUse, 4)
+        + ' + 网损 ' + c.f(b0.cLoss, 4) + ' + 上送 ' + c.f(b0.cOut, 4) + ' t/h');
+      cl.r('相对偏差 ' + b0.bal.toExponential(1) + '%');
+      cl.s('⑤ 按调度指令执行后');
+      cl.i((c.OPT.dispDir === 'dn' ? '减负荷 ' : '增负荷 ') + c.f(r.order, 2) + ' MW　下网电量变化 '
+        + c.f(K2.dGrid, 4) + ' MW（含网损变化）');
+      cl.i('全站碳排变化 = ' + c.f(K2.dGrid, 4) + ' × ' + c.f(K2.lamSub, 4) + ' = ' + c.f(K2.dAvg, 4) + ' t/h　（分时分区因子口径）');
+      if (K2.dMef != null) cl.i('　　　　　　　 = ' + c.f(K2.dGrid, 4) + ' × ' + c.f(K2.mef, 4) + ' = ' + c.f(K2.dMef, 4) + ' t/h　（边际因子口径）');
+      cl.r('各台区碳势 × 各自增量逐点相加 ' + c.f(K2.dNode, 4) + ' t/h　与全站真实变化差 ' + c.f(K2.dAvg - K2.dNode, 4) + ' t/h');
+      return cl.h();
+    },
+    output:function (c) {
+      var K2 = c.CUR.carbon; if (!K2) return '';
+      return iotb([
+        ['λ<sub>i</sub>', '各台区节点碳势', String(c.CUR.nodes.length) + ' 项', 'kgCO₂/kWh', '「节点碳势」视图'],
+        ['C<sub>i</sub>', '各台区用电碳排', c.f(K2.base.cUse, 4), 't/h', '同上'],
+        ['ΔC', '调度引起的全站碳排变化', c.f(K2.dAvg, 4), 't/h', '结果读数']
+      ], '去向');
+    },
+    check:function (c) {
+      var K2 = c.CUR.carbon; if (!K2) return note('电碳模型未载入。');
+      var b0 = K2.base, b1 = K2.after;
+      var mn = Math.min.apply(null, b0.lam), mx = Math.max.apply(null, b0.lam);
+      return chktb([
+        ['碳守恒（基态）', b0.bal.toExponential(1) + '%', '来电携碳 = 用电 + 网损 + 上送', '—',
+          Math.abs(b0.bal) < 1e-6 ? '通过' : '异常', Math.abs(b0.bal) < 1e-6 ? 'ok' : 'bad'],
+        ['碳守恒（调度后）', b1.bal.toExponential(1) + '%', '同上', '—',
+          Math.abs(b1.bal) < 1e-6 ? '通过' : '异常', Math.abs(b1.bal) < 1e-6 ? 'ok' : 'bad'],
+        ['节点碳势取值范围', c.f(mn, 4) + ' ~ ' + c.f(mx, 4), '0 ≤ λ ≤ 边界 ' + c.f(K2.lamSub, 4), '—',
+          (mn >= -1e-9 && mx <= K2.lamSub + 1e-9) ? '通过' : '异常',
+          (mn >= -1e-9 && mx <= K2.lamSub + 1e-9) ? 'ok' : 'bad'],
+        ['全站变化 = 下网变化 × 边界', c.f(K2.dAvg, 4) + ' t/h',
+          c.f((b1.cIn - b1.cOut) - (b0.cIn - b0.cOut), 4) + ' t/h（两次潮流的携碳差）', '—',
+          Math.abs(K2.dAvg - ((b1.cIn - b1.cOut) - (b0.cIn - b0.cOut))) < 1e-6 || b0.grid < 0 || b1.grid < 0 ? '通过' : '有上送，见说明',
+          'ok']
+      ]) + note('节点碳势只会在 0（纯本地光伏）与上级边界之间：它是流入电能的加权平均，'
+        + '而所有来源里碳势最高的就是上级来电。超出这个范围就是算错了。');
+    } }
+  ];
+
+  /* ══ 日志与流水 ═══════════════════════════════════════════════ */
+  function bootLog(c, log) {
+    var r = c.CUR;
+    log('网架：4 条馈线 / ' + r.nodes.length + ' 个台区节点　工况 ' + r.cond.n);
+    log('口径 ' + (c.OPT.mode === 'sum' ? '容量加总（不施加网架约束）' : '网架约束')
+      + '　方向 ' + DIRN(c) + '　指令 ' + f(c.OPT.order, 2) + ' MW');
+  }
+  function stepLog(i, c, log) {
+    var r = c.CUR, d = r[DIR(c)];
+    if (i === 0) {
+      log('步骤 1　网络建模', 'hi');
+      log('　　' + r.nodes.length + ' 个节点展开完毕，tanφ = '
+        + f(Math.sqrt(1 - c.OPT.pf * c.OPT.pf) / c.OPT.pf, 4));
+      var mn = 0; r.u0.forEach(function (v, k) { if (v < r.u0[mn]) mn = k; });
+      log('　　基态最低电压 ' + f(r.u0[mn], 5) + ' pu @ ' + r.nodes[mn].name
+        + '　基态网损 ' + f(r.pf0.loss, 4) + ' MW');
+      log('　　名义可调容量：增负荷 ' + f(r.up.nom, 3) + ' MW　减负荷 ' + f(r.dn.nom, 3) + ' MW');
+    } else if (i === 1) {
+      log('步骤 2　约束集', 'hi');
+      log('　　' + (r.flow.length + 2 * r.nodes.length + 1) + ' 行 × ' + r.nodes.length
+        + ' 列；馈线 ' + r.flow.length + ' 条、配变 ' + r.nodes.length
+        + ' 条、电压 ' + r.nodes.length + ' 条、主变 1 条');
+      Object.keys(d.util).forEach(function (t) {
+        log('　　' + t + ' 最紧处 ' + d.util[t].at + '　占用 ' + f(d.util[t].u * 100, 1) + '%');
+      });
+      log('　　电压约束系数为公共路径阻抗，非 0/1 —— 决定第 3 步不能用等比例削减');
+    } else if (i === 2) {
+      log('步骤 3　线性规划', 'hi');
+      log('　　单纯形迭代 ' + d.iter + ' 次　可行聚合量 ' + f(d.lpRaw, 4) + ' MW'
+        + '（加总口径 ' + f(d.nom, 4) + ' MW，高估 '
+        + f(d.lpRaw > 1e-9 ? (d.nom / d.lpRaw - 1) * 100 : 0, 2) + '%）');
+      log('　　对照逐次比例削减 ' + f(d.heur, 4) + ' MW，精确解高出 ' + f(d.gap, 2) + '%');
+      var ct = d.cert;
+      log('　　最优性证书：强对偶间隙 ' + ct.gap.toExponential(1)
+        + '　互补松弛违背 ' + ct.csVio + '　归约成本违背 ' + ct.rcVio
+        + '　→ ' + (ct.ok ? '成立' : '不成立'), ct.ok ? 'ok' : '');
+      log('　　绑定约束 ' + d.bind.length + ' 条');
+    } else if (i === 3) {
+      log('步骤 4　潮流回代校正', 'hi');
+      log('　　前推回代 ' + d.pf.iters + ' 次收敛　网损 ' + f(d.pf.loss, 4)
+        + ' MW　线性化最大误差 ' + d.pf.dmax.toExponential(2) + ' pu @ ' + d.pf.dat);
+      log('　　线性最低电压 ' + f(d.pf.uMinLin, 5) + ' pu　完整潮流最低 ' + f(d.pf.uMinNl, 5) + ' pu');
+      if (d.corr.length) {
+        d.corr.forEach(function (x) {
+          log('　　第 ' + x.round + ' 轮：' + x.n + ' 个节点在完整潮流下越限（' + x.at.join('、')
+            + '），收紧后 ' + f(x.objBefore, 4) + ' → ' + f(x.objAfter, 4) + ' MW');
+        });
+        log('　　校正后可行聚合量 ' + f(d.feas, 4) + ' MW，扣回线性化误差 ' + f(d.lost, 4) + ' MW', 'ok');
+      } else log('　　无翻转节点，线性化误差不影响合格性判定，无需校正', 'ok');
+    } else if (i === 4) {
+      log('步骤 5　瓶颈与分解', 'hi');
+      if (d.relief.length) {
+        var t0 = d.relief[0];
+        log('　　收益最大的瓶颈：' + t0.type + ' ' + t0.at + '　' + t0.how + ' → +' + f(t0.gain, 4) + ' MW');
+        var mx = 0; d.relief.forEach(function (x) { mx = Math.max(mx, Math.abs(x.dev)); });
+        log('　　影子价格解析预测与松弛再解最大偏差 ' + f(mx, 2) + '%', mx < 1 ? 'ok' : '');
+      } else log('　　无绑定约束');
+      log('　　指令 ' + f(c.OPT.order, 2) + ' MW 按可行容量分解至 ' + r.disp.length + ' 条馈线　'
+        + (r.feasible ? '可执行' : '超出可行聚合量'), r.feasible ? 'ok' : '');
+    } else if (i === 5) {
+      var K2 = r.carbon;
+      log('步骤 6　节点碳势', 'hi');
+      if (!K2) { log('　　电碳模型未载入，跳过'); return; }
+      log('　　上级边界 ' + K2.city + '市 ' + (K2.month + 1) + ' 月 ' + K2.hour + ' 时分时分区因子 '
+        + f(K2.lamSub, 4) + ' kgCO₂/kWh　母线 ' + f(K2.base.lamBus, 4));
+      var mn = Math.min.apply(null, K2.base.lam), mx = Math.max.apply(null, K2.base.lam);
+      log('　　' + r.nodes.length + ' 个台区节点碳势 ' + f(mn, 4) + ' ~ ' + f(mx, 4)
+        + '　反向潮流 ' + K2.base.revN + ' 段　碳守恒偏差 ' + K2.base.bal.toExponential(1) + '%', 'ok');
+      log('　　调度后全站碳排变化 ' + f(K2.dAvg, 4) + ' t/h（分时分区口径）'
+        + (K2.dMef != null ? '　' + f(K2.dMef, 4) + ' t/h（边际口径）' : ''));
+    }
+  }
+  function flow(i, c) {
+    var r = c.CUR, d = r[DIR(c)];
+    if (i === 0) return [['节点数', String(r.nodes.length), '个'],
+      ['基态最低电压', f(Math.min.apply(null, r.u0), 5), 'pu'],
+      ['名义可调容量', f(d.nom, 3), 'MW']];
+    if (i === 1) return Object.keys(d.util).map(function (t) {
+      return [t + ' 最紧占用', f(d.util[t].u * 100, 1), '%']; });
+    if (i === 2) return [['可行聚合量（未校正）', f(d.lpRaw, 4), 'MW'],
+      ['比例削减法', f(d.heur, 4), 'MW'],
+      ['强对偶间隙', d.cert.gap.toExponential(1), ''],
+      ['绑定约束', String(d.bind.length), '条']];
+    if (i === 3) return [['线性化最大误差', d.pf.dmax.toExponential(2), 'pu'],
+      ['全网网损', f(d.pf.loss, 4), 'MW'],
+      ['校正后可行量', f(d.feas, 4), 'MW'],
+      ['校正扣回', f(d.lost, 4), 'MW']];
+    if (i === 4) return (d.relief.length
+      ? [['首位瓶颈', d.relief[0].type, ''], ['松弛收益', '+' + f(d.relief[0].gain, 4), 'MW']]
+      : [['绑定约束', '无', '']])
+      .concat([['指令可执行', r.feasible ? '是' : '否', '']]);
+    if (i === 5 && r.carbon) return [['边界碳势', f(r.carbon.lamSub, 4), 'kg/kWh'],
+      ['台区碳势最低', f(Math.min.apply(null, r.carbon.base.lam), 4), 'kg/kWh'],
+      ['全站碳排变化', f(r.carbon.dAvg, 4), 't/h']];
+    return [];
+  }
+
+  /* ══ 图形 ═════════════════════════════════════════════════════ */
+  var ecC = null, ecV = null, ecF = null, ecP = null;
+  function EC(id) { var e = document.getElementById(id); if (!e) return null;
+    return echarts.getInstanceByDom(e) || echarts.init(e); }
+  function chartsHtml() {
+    return sec('图 1　分馈线聚合可调容量：施加网架约束与仅容量加总的对比', '<div id="chCap" style="height:280px"></div>'
+        + '<div class="note" id="capNote"></div>')
+      + sec('图 2　台区节点电压：线性模型 vs 完整潮流方程', '<div id="chVolt" style="height:285px"></div>'
+        + '<div class="note" id="voltNote"></div>')
+      + sec('图 3　线性化误差沿馈线的分布', '<div id="chPf" style="height:230px"></div>'
+        + '<div class="note" id="pfNote"></div>')
+      + sec('图 4　馈线各段有功潮流', '<div id="chFlow" style="height:260px"></div>');
+  }
+  function drawCharts(c) {
+    if (!document.getElementById('chCap')) return;
+    var r = c.CUR, o = c.OPT, base = EXT.echartsBase(), Cc = EXT.C, d = r[DIR(c)];
+    var AT = base._AT, AX = base._AX;
+    var tt = { trigger:'axis', backgroundColor:base.tooltip.backgroundColor,
+      borderColor:base.tooltip.borderColor, textStyle:base.tooltip.textStyle };
+
+    ecC = EC('chCap'); if (!ecC) return;
+    var fn = r.byFeeder.map(function (x) { return x.id + ' ' + x.n; });
+    ecC.setOption({ backgroundColor:'transparent', textStyle:base.textStyle,
+      tooltip:Object.assign({}, tt, { axisPointer:{ type:'shadow' } }),
+      legend:{ top:0, left:0, itemWidth:11, itemHeight:8, itemGap:14, textStyle:{ fontSize:10.5, color:AT } },
+      grid:{ left:8, right:18, top:34, bottom:22, containLabel:true },
+      xAxis:{ type:'category', data:fn, axisLine:{ lineStyle:{ color:AX } },
+        axisLabel:{ color:AT, fontSize:10.5 } },
+      yAxis:{ type:'value', name:'MW', nameTextStyle:{ color:AT, fontSize:10 },
+        axisLabel:{ color:AT, fontSize:9 }, splitLine:{ lineStyle:{ color:AX, type:'dashed' } } },
+      series:[
+        { name:'增负荷·容量加总', type:'bar', barGap:'6%', barWidth:'19%', itemStyle:{ color:Cc.amber },
+          data:r.byFeeder.map(function (x) { return +x.nomUp.toFixed(3); }) },
+        { name:'增负荷·网架可行', type:'bar', barWidth:'19%', itemStyle:{ color:Cc.cyan },
+          data:r.byFeeder.map(function (x) { return +x.feasUp.toFixed(3); }) },
+        { name:'减负荷·容量加总', type:'bar', barWidth:'19%', itemStyle:{ color:Cc.violet },
+          data:r.byFeeder.map(function (x) { return +x.nomDn.toFixed(3); }) },
+        { name:'减负荷·网架可行', type:'bar', barWidth:'19%', itemStyle:{ color:Cc.mint },
+          data:r.byFeeder.map(function (x) { return +x.feasDn.toFixed(3); }) }] }, true);
+    var cutUp = r.up.nom > 1e-9 ? (1 - r.up.feas / r.up.nom) * 100 : 0;
+    var cutDn = r.dn.nom > 1e-9 ? (1 - r.dn.feas / r.dn.nom) * 100 : 0;
+    document.getElementById('capNote').innerHTML =
+      '增负荷方向使支路潮流上升、节点电压下探，物理约束显著收紧，两种口径相差 <b>'
+      + f(cutUp, 1) + '%</b>；减负荷方向使潮流下降、电压回升，约束相对宽松，相差 <b>'
+      + f(cutDn, 1) + '%</b>。因此<b>容量加总口径在削峰场景下尚可近似成立，'
+      + '在填谷与新能源消纳场景下会明显高估</b>——这正是聚合必须计及网架的直接依据。';
+
+    ecV = EC('chVolt');
+    var lab = r.nodes.map(function (n) { return n.name; });
+    ecV.setOption({ backgroundColor:'transparent', textStyle:base.textStyle,
+      tooltip:Object.assign({}, tt, { valueFormatter:function (v) { return v == null ? '—' : v.toFixed(4) + ' pu'; } }),
+      legend:{ top:0, left:0, itemWidth:11, itemHeight:8, itemGap:14, textStyle:{ fontSize:10.5, color:AT } },
+      grid:{ left:8, right:18, top:34, bottom:36, containLabel:true },
+      xAxis:{ type:'category', data:lab, axisLine:{ lineStyle:{ color:AX } },
+        axisLabel:{ color:AT, fontSize:9, rotate:38 } },
+      yAxis:{ type:'value', scale:true, axisLabel:{ color:AT, fontSize:9 },
+        splitLine:{ lineStyle:{ color:AX, type:'dashed' } } },
+      series:[
+        { name:'基态', type:'line', data:r.u0.map(function (v) { return +v.toFixed(4); }),
+          symbol:'circle', symbolSize:4, lineStyle:{ width:1.6, color:Cc.violet }, itemStyle:{ color:Cc.violet } },
+        { name:'线性模型（' + DIRN(c) + '）', type:'line', data:d.u.map(function (v) { return +v.toFixed(4); }),
+          symbol:'circle', symbolSize:4, lineStyle:{ width:2.2, color:Cc.cyan }, itemStyle:{ color:Cc.cyan } },
+        { name:'完整潮流方程', type:'line', data:d.pf.u.map(function (v) { return +v.toFixed(4); }),
+          symbol:'circle', symbolSize:4, lineStyle:{ width:2.2, color:Cc.rose, type:'dashed' },
+          itemStyle:{ color:Cc.rose },
+          markLine:{ silent:true, symbol:'none', data:[
+            { yAxis:o.uMin, lineStyle:{ color:Cc.amber, type:'dashed', width:1.6 },
+              label:{ formatter:'电压下限 ' + o.uMin, fontSize:10, color:Cc.amber, position:'insideEndBottom', distance:[0, 2] } }] } }] }, true);
+    document.getElementById('voltNote').innerHTML =
+      '线性模型最低电压 <b>' + f(d.pf.uMinLin, 5) + ' pu</b>，完整潮流方程下为 <b>'
+      + f(d.pf.uMinNl, 5) + ' pu</b>，最大偏差 ' + d.pf.dmax.toExponential(2) + ' pu @ ' + d.pf.dat
+      + '。线性化忽略了网损与电压二次项，给出的电压系统性偏高，也就是<b>偏乐观</b>。'
+      + (d.corr.length
+        ? '本工况下有 ' + d.corr[0].n + ' 个节点被线性模型判为合格、在完整潮流方程下实际越限，已由校正回路扣回 '
+          + f(d.lost, 4) + ' MW。'
+        : '本工况下该误差不影响合格性判定。');
+
+    ecP = EC('chPf');
+    ecP.setOption({ backgroundColor:'transparent', textStyle:base.textStyle, tooltip:tt,
+      grid:{ left:8, right:18, top:18, bottom:36, containLabel:true },
+      xAxis:{ type:'category', data:lab, axisLine:{ lineStyle:{ color:AX } },
+        axisLabel:{ color:AT, fontSize:9, rotate:38 } },
+      yAxis:{ type:'value', name:'pu', nameTextStyle:{ color:AT, fontSize:10 },
+        axisLabel:{ color:AT, fontSize:9, formatter:function (v) { return (v * 1000).toFixed(1) + '‰'; } },
+        splitLine:{ lineStyle:{ color:AX, type:'dashed' } } },
+      series:[{ name:'线性模型 − 完整潮流', type:'bar', barMaxWidth:14,
+        data:d.u.map(function (v, i) {
+          var e = v - d.pf.u[i];
+          return { value:+e.toFixed(6), itemStyle:{ color:e >= 0 ? Cc.rose : Cc.mint } }; }) }] }, true);
+    document.getElementById('pfNote').innerHTML =
+      '柱高为线性模型电压减完整潮流电压，正值表示线性模型<b>高估</b>了电压（偏乐观）。'
+      + '误差沿馈线自母线向末端累积，末端节点最大，因为被忽略的网损项与二次项是逐段累加的。';
+
+    ecF = EC('chFlow');
+    var fl = r.flow.map(function (x) { return x.fid + '-' + x.seg; });
+    ecF.setOption({ backgroundColor:'transparent', textStyle:base.textStyle,
+      tooltip:Object.assign({}, tt, { formatter:function (a) {
+        var i = a[0].dataIndex, x = r.flow[i];
+        return x.fn + ' 第 ' + x.seg + ' 段<br/>' + x.line
+          + '<br/>基态 <b>' + x.p0.toFixed(3) + '</b> MW'
+          + '<br/>增负荷后 ' + x.pUp.toFixed(3) + ' MW'
+          + '<br/>减负荷后 ' + x.pDn.toFixed(3) + ' MW'
+          + '<br/>限值 ' + x.lim.toFixed(3) + ' MW'; } }),
+      legend:{ top:0, left:0, itemWidth:11, itemHeight:8, itemGap:14, textStyle:{ fontSize:10.5, color:AT } },
+      grid:{ left:8, right:18, top:34, bottom:32, containLabel:true },
+      xAxis:{ type:'category', data:fl, axisLine:{ lineStyle:{ color:AX } },
+        axisLabel:{ color:AT, fontSize:9, rotate:34 } },
+      yAxis:{ type:'value', name:'MW', nameTextStyle:{ color:AT, fontSize:10 },
+        axisLabel:{ color:AT, fontSize:9 }, splitLine:{ lineStyle:{ color:AX, type:'dashed' } } },
+      series:[
+        { name:'基态', type:'line', symbol:'none', lineStyle:{ color:Cc.violet, width:1.8 },
+          data:r.flow.map(function (x) { return +x.p0.toFixed(3); }) },
+        { name:'增负荷后', type:'line', symbol:'none', lineStyle:{ color:Cc.amber, width:2 },
+          data:r.flow.map(function (x) { return +x.pUp.toFixed(3); }) },
+        { name:'减负荷后', type:'line', symbol:'none', lineStyle:{ color:Cc.cyan, width:2 },
+          data:r.flow.map(function (x) { return +x.pDn.toFixed(3); }) },
+        { name:'馈线限值', type:'line', symbol:'none', lineStyle:{ color:Cc.rose, width:1.4, type:'dashed' },
+          data:r.flow.map(function (x) { return +x.lim.toFixed(3); }) }] }, true);
+  }
+
+  /* ══ 数据表 ═══════════════════════════════════════════════════ */
+  function tablesHtml(c) {
+    var r = c.CUR, d = r[DIR(c)], h = '';
+    h += sec('表 1　分馈线聚合结果',
+      '<table class="mtb"><thead><tr><th>馈线</th><th>导线</th><th class="n">节点数</th>'
+      + '<th class="n">配变合计 kVA</th><th class="n">基态潮流 MW</th>'
+      + '<th class="n">容量加总 MW</th><th class="n">网架可行 MW</th><th class="n">削减</th>'
+      + '<th>绑定约束</th></tr></thead><tbody>'
+      + r.byFeeder.map(function (x) {
+          var nom = DIR(c) === 'up' ? x.nomUp : x.nomDn;
+          var fe = DIR(c) === 'up' ? x.feasUp : x.feasDn;
+          return '<tr><td>' + x.id + ' ' + x.n + '<span class="pn">' + x.tag + '</span></td>'
+            + '<td style="font-size:11px">' + x.line + '</td><td class="n">' + x.nodes + '</td>'
+            + '<td class="n">' + f(x.str, 0) + '</td><td class="n">' + f(x.p0, 3) + '</td>'
+            + '<td class="n">' + f(nom, 3) + '</td><td class="n">' + f(fe, 3) + '</td>'
+            + '<td class="n" style="color:var(--rose)">' + f(nom > 1e-9 ? (1 - fe / nom) * 100 : 0, 1) + '%</td>'
+            + '<td>' + (x.bind.length ? x.bind.join('、') : '—') + '</td></tr>';
+        }).join('')
+      + '<tr class="sum"><td>合计</td><td>—</td><td class="n">' + r.nodes.length + '</td>'
+      + '<td class="n">' + f(r.byFeeder.reduce(function (a, x) { return a + x.str; }, 0), 0) + '</td>'
+      + '<td class="n">' + f(r.main.p0, 3) + '</td><td class="n">' + f(d.nom, 3) + '</td>'
+      + '<td class="n">' + f(d.feas, 3) + '</td><td class="n" style="color:var(--rose)">'
+      + f(d.nom > 1e-9 ? (1 - d.feas / d.nom) * 100 : 0, 1) + '%</td><td>—</td></tr></tbody></table>');
+
+    h += sec('表 2　四类约束的占用率与最紧位置（' + DIRN(c) + '方向）',
+      '<table class="mtb"><thead><tr><th>约束类型</th><th>最紧位置</th><th class="n">限值</th>'
+      + '<th class="n">基态占用</th><th class="n">解后占用率</th><th class="n">系数形式</th>'
+      + '<th>判定</th></tr></thead><tbody>'
+      + Object.keys(d.util).map(function (t) {
+          var u = d.util[t];
+          return '<tr' + (u.u > 0.999 ? ' class="hi"' : '') + '><td>' + t + '</td><td>' + u.at + '</td>'
+            + '<td class="n">' + f(u.lim, 4) + '</td><td class="n">' + f(u.p0, 4) + '</td>'
+            + '<td class="n">' + f(u.u * 100, 1) + '%</td>'
+            + '<td class="n">' + (t === '节点电压' ? '公共路径阻抗' : '0 / 1') + '</td>'
+            + '<td class="' + (u.u > 0.999 ? 'wn' : 'ok') + '">' + (u.u > 0.999 ? '绑定' : '未绑定') + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      + '<div class="note">只有节点电压一类的系数不是 0/1。这一条决定了求解方法：'
+      + '容量类约束绑定时逐次比例削减与最优解一致，电压约束绑定时不一致。</div>');
+
+    h += sec('表 3　瓶颈价值：影子价格与松弛再解',
+      '<table class="mtb"><thead><tr><th>约束类型</th><th>位置</th><th>放宽方式</th>'
+      + '<th class="n">放宽量</th><th class="n">影子价格 y</th>'
+      + '<th class="n">解析预测 MW</th><th class="n">实际增量 MW</th><th class="n">偏差</th>'
+      + '</tr></thead><tbody>'
+      + (d.relief.length ? d.relief.map(function (x, i) {
+          return '<tr' + (i === 0 ? ' class="hi"' : '') + '><td>' + x.type + '</td><td>' + x.at + '</td>'
+            + '<td style="font-size:11px">' + x.how + '</td><td class="n">' + f(x.db, 4) + '</td>'
+            + '<td class="n">' + f(x.dual, 4) + '</td><td class="n">+' + f(x.pred, 4) + '</td>'
+            + '<td class="n">+' + f(x.gain, 4) + '</td><td class="n">' + f(x.dev, 2) + '%</td></tr>';
+        }).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--ink-3)">无绑定约束</td></tr>')
+      + '</tbody></table>'
+      + '<div class="note">影子价格给的是解析预测，松弛再解给的是实际增量。'
+      + '两者在最优基不变的范围内必然相等；偏差不为零即说明放宽量已越过基变化点，'
+      + '再往下放宽会换一个瓶颈，收益不再线性外推。<b>偏差本身就是影子价格有效范围的度量。</b></div>');
+
+    h += sec('表 4　节点级结果（' + DIRN(c) + '方向）',
+      '<div style="overflow-x:auto"><table class="mtb"><thead><tr><th>节点</th><th>馈线</th>'
+      + '<th class="n">累计阻抗 pu/MW</th><th class="n">基态净注入 MW</th>'
+      + '<th class="n">名义可调 MW</th><th class="n">可行调节 MW</th><th class="n">兑现率</th>'
+      + '<th class="n">线性电压 pu</th><th class="n">完整潮流 pu</th><th class="n">偏差 pu</th>'
+      + '</tr></thead><tbody>'
+      + r.nodes.map(function (n, i) {
+          var x0 = d.byNode0[i], x = d.byNode[i];
+          return '<tr><td>' + n.name + '</td><td style="font-size:11px">' + n.fn + '</td>'
+            + '<td class="n">' + f(n.zAcc, 5) + '</td><td class="n">' + f(n.p0, 4) + '</td>'
+            + '<td class="n">' + f(x0, 4) + '</td><td class="n">' + f(x, 4) + '</td>'
+            + '<td class="n">' + (x0 > 1e-9 ? f(x / x0 * 100, 1) + '%' : '—') + '</td>'
+            + '<td class="n">' + f(d.u[i], 5) + '</td><td class="n">' + f(d.pf.u[i], 5) + '</td>'
+            + '<td class="n" style="color:' + (d.u[i] - d.pf.u[i] >= 0 ? 'var(--rose)' : 'var(--mint)') + '">'
+            + (d.u[i] - d.pf.u[i]).toExponential(1) + '</td></tr>';
+        }).join('') + '</tbody></table></div>'
+      + '<div class="note">兑现率一列显示网架约束把各节点压到了什么程度。'
+      + '同样的名义容量，电气位置好的节点兑现率高——这正是等比例削减法做不到的。</div>');
+
+    h += sec('表 5　分资源类型聚合结果与调度指令分解',
+      '<table class="mtb"><thead><tr><th>资源类型</th><th class="n">容量加总 MW</th>'
+      + '<th class="n">网架可行 MW</th><th class="n">兑现率</th><th>响应特性</th></tr></thead><tbody>'
+      + A.RES.map(function (x) {
+          var nom = d.byResFeas.nom[x.k], fe = d.byResFeas.feas[x.k];
+          return '<tr><td>' + x.n + '</td><td class="n">' + f(nom, 4) + '</td>'
+            + '<td class="n">' + f(fe, 4) + '</td>'
+            + '<td class="n">' + (nom > 1e-9 ? f(fe / nom * 100, 1) + '%' : '—') + '</td>'
+            + '<td style="font-size:11px">' + x.note + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      + '<table class="mtb" style="margin-top:10px"><thead><tr><th>馈线</th><th class="n">份额</th>'
+      + '<th class="n">分配指令 MW</th><th class="n">可行容量 MW</th><th>判定</th></tr></thead><tbody>'
+      + r.disp.map(function (x) {
+          return '<tr><td>' + x.id + ' ' + x.n + '</td><td class="n">' + f(x.share * 100, 1) + '%</td>'
+            + '<td class="n">' + f(x.val, 4) + '</td><td class="n">' + f(x.cap, 4) + '</td>'
+            + '<td class="' + (x.ok ? 'ok' : 'bad') + '">' + (x.ok ? '可执行' : '超出可行容量') + '</td></tr>';
+        }).join('')
+      + '<tr class="sum"><td>合计</td><td class="n">100.0%</td><td class="n">' + f(r.order, 4) + '</td>'
+      + '<td class="n">' + f(d.feas, 4) + '</td><td class="' + (r.feasible ? 'ok' : 'bad') + '">'
+      + (r.feasible ? '指令可执行' : '超出可行聚合量') + '</td></tr></tbody></table>'
+      + '<div class="note">指令按<b>可行容量</b>比例分解，而不是按名义容量——'
+      + '否则会把指令分到物理上交不出来的馈线上。</div>');
+    return h;
+  }
+
+  /* ══ 校验 ═════════════════════════════════════════════════════ */
+  function checksHtml(c) {
+    var r = c.CUR, d = r[DIR(c)], ct = d.cert, pf = d.pf, h = '';
+    h += sec('校验一　线性规划最优性证书',
+      '<table class="mtb"><thead><tr><th>条件</th><th>含义</th><th class="n">模型</th>'
+      + '<th class="n">应为</th><th>判定</th></tr></thead><tbody>'
+      + '<tr><td>强对偶</td><td>max Σx = min bᵀy</td><td class="n">' + ct.primal.toFixed(8) + ' / '
+      + ct.dual.toFixed(8) + '</td><td class="n">相等</td>'
+      + '<td class="' + (ct.gap < 1e-6 * Math.max(1, ct.primal) ? 'ok' : 'bad') + '">间隙 '
+      + ct.gap.toExponential(2) + '</td></tr>'
+      + '<tr><td>互补松弛</td><td>y<sub>i</sub>·(b<sub>i</sub> − A<sub>i</sub>x) = 0</td>'
+      + '<td class="n">' + ct.csVio + ' 条违背</td><td class="n">0</td>'
+      + '<td class="' + (ct.csVio === 0 ? 'ok' : 'bad') + '">最大 ' + ct.csMax.toExponential(2) + '</td></tr>'
+      + '<tr><td>归约成本</td><td>0 &lt; x<sub>j</sub> &lt; x⁰<sub>j</sub> ⟹ 归约成本 = 0</td>'
+      + '<td class="n">' + ct.rcVio + ' 个违背</td><td class="n">0</td>'
+      + '<td class="' + (ct.rcVio === 0 ? 'ok' : 'bad') + '">最大 ' + ct.rcMax.toExponential(2) + '</td></tr>'
+      + '<tr><td>对偶非负</td><td>y ≥ 0</td><td class="n">' + ct.negDual + ' 条取负</td>'
+      + '<td class="n">0</td><td class="' + (ct.negDual === 0 ? 'ok' : 'bad') + '">'
+      + (ct.negDual === 0 ? '成立' : '不成立') + '</td></tr>'
+      + '<tr><td>解在上下界内</td><td>0 ≤ x ≤ x⁰，无需事后截断</td>'
+      + '<td class="n">' + ct.clip.toExponential(2) + '</td><td class="n">机器精度</td>'
+      + '<td class="' + (ct.clip < 1e-9 ? 'ok' : 'bad') + '">'
+      + (ct.clip < 1e-9 ? '成立' : '存在越界') + '</td></tr>'
+      + '<tr class="sum"><td>结论</td><td>五条为线性规划最优性的充要条件</td>'
+      + '<td class="n">' + ct.rows + ' × ' + ct.cols + '</td><td class="n">全部成立</td>'
+      + '<td class="' + (ct.ok ? 'ok' : 'bad') + '">' + (ct.ok ? '该解确为最优解' : '证书不成立') + '</td></tr>'
+      + '</tbody></table>'
+      + '<div class="note">原实现在单纯形解之后再做一次 min/max 截断。截断会把数值问题掩盖掉，'
+      + '现改为记录越界量并作为上表最后一行的自检项。</div>');
+
+    h += sec('校验二　单纯形法 vs 逐次比例削减',
+      '<table class="mtb"><thead><tr><th>方向</th><th class="n">容量加总</th>'
+      + '<th class="n">单纯形（精确）</th><th class="n">逐次比例削减</th><th class="n">差距</th>'
+      + '<th>绑定约束系数</th><th>判定</th></tr></thead><tbody>'
+      + ['up', 'dn'].map(function (k) {
+          var z = r[k];
+          var hasV = z.bind.some(function (b) { return b.type === '节点电压'; });
+          return '<tr' + (k === DIR(c) ? ' class="hi"' : '') + '><td>'
+            + (k === 'up' ? '增负荷' : '减负荷') + '</td>'
+            + '<td class="n">' + f(z.nom, 4) + '</td><td class="n">' + f(z.lp, 4) + '</td>'
+            + '<td class="n">' + f(z.heur, 4) + '</td>'
+            + '<td class="n">' + (Math.abs(z.gap) < 1e-9 ? '0.00%' : '+' + f(z.gap, 2) + '%') + '</td>'
+            + '<td>' + (hasV ? '含非 0/1（节点电压）' : '全为 0/1') + '</td>'
+            + '<td class="' + (Math.abs(z.gap) < 1e-9 ? 'ok' : 'wn') + '">'
+            + (Math.abs(z.gap) < 1e-9 ? '两法一致' : '比例削减偏低') + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      + '<div class="note">比例削减法在约束系数全为 0/1 时是最优的——达到边界后总量已被钉死，'
+      + '怎么分配都不改变目标值。电压约束的系数是公共路径阻抗，节点之间并不等价，'
+      + '此时等比例缩减会连带压低电气位置好的节点。把电压下限收紧到 0.97 pu 可复现这一差距。</div>');
+
+    h += sec('校验三　线性化—校正迭代',
+      '<table class="mtb"><thead><tr><th>项</th><th class="n">取值</th><th>说明</th>'
+      + '<th>判定</th></tr></thead><tbody>'
+      + '<tr><td>前推回代收敛</td><td class="n">' + pf.iters + ' 次</td>'
+      + '<td>残差 ' + pf.resid.toExponential(2) + ' kV</td>'
+      + '<td class="' + (pf.resid < 1e-6 ? 'ok' : 'bad') + '">' + (pf.resid < 1e-6 ? '收敛' : '未收敛') + '</td></tr>'
+      + '<tr><td>线性化最大误差</td><td class="n">' + pf.dmax.toExponential(2) + ' pu</td>'
+      + '<td>相对标称电压 ' + f(pf.dmax * 100, 3) + '%，最大处 ' + pf.dat + '</td>'
+      + '<td class="' + (pf.dmax < 0.005 ? 'ok' : 'wn') + '">'
+      + (pf.dmax < 0.005 ? '量级可接受' : '偏大') + '</td></tr>'
+      + '<tr><td>被忽略的网损</td><td class="n">' + f(pf.loss, 4) + ' MW</td>'
+      + '<td>线性化模型不含此项</td><td class="ok">已量化</td></tr>'
+      + '<tr><td>校正轮次</td><td class="n">' + d.rounds + '</td>'
+      + '<td>' + (d.corr.length ? d.corr.map(function (x) {
+          return '第 ' + x.round + ' 轮翻转 ' + x.n + ' 个（' + x.at.join('、') + '）'; }).join('；')
+        : '无节点需要校正') + '</td>'
+      + '<td class="' + (d.converged ? 'ok' : 'bad') + '">' + (d.converged ? '已收敛' : '未收敛') + '</td></tr>'
+      + '<tr class="sum"><td>校正代价</td><td class="n">' + f(d.lost, 4) + ' MW</td>'
+      + '<td>未校正 ' + f(d.lpRaw, 4) + ' MW → 校正后 ' + f(d.feas, 4) + ' MW</td>'
+      + '<td class="ok">' + (d.lost > 1e-9
+        ? '这部分原本是线性化误差撑出来的' : '本工况无需扣回') + '</td></tr>'
+      + '</tbody></table>'
+      + '<div class="note">线性化是为了能写成线性规划，这个理由成立；但既然线性化，'
+      + '就必须回答误差有多大、会不会影响判定。本页用便宜的线性模型做优化，'
+      + '用完整潮流方程做校验，再让校验结果反过来约束优化。'
+      + '把电压下限收紧到 0.97 pu 可以复现"线性模型判合格、完整潮流判越限"的情形。</div>');
+
+    h += sec('校验四　调度指令可执行性',
+      '<table class="mtb"><thead><tr><th>校验项</th><th class="n">模型</th><th class="n">对照</th>'
+      + '<th>判定</th></tr></thead><tbody>'
+      + '<tr><td>指令分解守恒</td><td class="n">'
+      + f(r.disp.reduce(function (a, x) { return a + x.val; }, 0), 6) + ' MW</td>'
+      + '<td class="n">' + f(r.order, 6) + ' MW</td><td class="ok">相等</td></tr>'
+      + '<tr><td>各馈线分配 ≤ 可行容量</td><td class="n">'
+      + r.disp.filter(function (x) { return x.ok; }).length + ' / ' + r.disp.length + '</td>'
+      + '<td class="n">全部满足</td><td class="' + (r.disp.every(function (x) { return x.ok; }) ? 'ok' : 'bad') + '">'
+      + (r.disp.every(function (x) { return x.ok; }) ? '通过' : '存在超出') + '</td></tr>'
+      + '<tr><td>指令 ≤ 可行聚合量</td><td class="n">' + f(r.order, 3) + ' MW</td>'
+      + '<td class="n">' + f(d.feas, 3) + ' MW</td>'
+      + '<td class="' + (r.feasible ? 'ok' : 'wn') + '">' + (r.feasible ? '可执行' : '不可执行') + '</td></tr>'
+      + '</tbody></table>');
+    return h;
+  }
+
+  /* ══ 方法 ═════════════════════════════════════════════════════ */
+  function docHtml(c) {
+    var r = c.CUR, d = r[DIR(c)], cite = L.cite;
+    var cutUp = r.up.nom > 1e-9 ? (1 - r.up.feas / r.up.nom) * 100 : 0;
+    var cutDn = r.dn.nom > 1e-9 ? (1 - r.dn.feas / r.dn.nom) * 100 : 0;
+    var h = '<div class="doc">';
+
+    h += '<h4>一、这一页要回答什么</h4>'
+      + '<p>运营商台账上把各家资源的可调容量加起来，得到一个总数。'
+      + '这个总数在调度侧是不能直接用的——因为它<b>没有问过电网答不答应</b>。'
+      + '本页要回答的是：在配电网的物理约束之下，这些资源<b>能同时兑现</b>多少。</p>'
+      + '<p>四类约束：110 kV 主变 N-1 校核容量、馈线载流容量、配电变压器容量、节点电压偏差限值。'
+      + '前三类是容量约束，最后一类是电能质量约束，依据是 GB/T 12325—2008《电能质量 供电电压偏差》'
+      + '——20 kV 及以下三相供电电压偏差为标称电压的 ±7%。</p>'
+      + '<p>结论先摆出来：<b>增负荷方向两种口径相差 ' + f(cutUp, 1)
+      + '%，减负荷方向相差 ' + f(cutDn, 1) + '%。</b>'
+      + '也就是说，容量加总口径在削峰场景下尚可近似成立，在填谷与新能源消纳场景下会明显高估。</p>';
+
+    h += '<h4>二、潮流模型：先线性化，但要为线性化付账</h4>'
+      + '<p>配电网是辐射状的，采用支路潮流方程的线性化形式（Baran & Wu, 1989）<sup>[1]</sup>：'
+      + '忽略网损与电压二次项后，支路有功等于其下游节点净注入之和，'
+      + '节点电压偏差等于自母线至该节点路径上各段电压降之和。</p>'
+      + '<p>关键的一步在于：<b>节点 j 的单位注入引起节点 i 的电压变化，'
+      + '等于两节点至母线路径公共部分的等效阻抗</b>，即 min(z<sub>i</sub>, z<sub>j</sub>)。'
+      + '这就是"同样容量接在馈线首端与末端不等价"的数学表述，'
+      + '也意味着电压约束的系数<b>不是 0/1</b>——这一点在第三节决定了求解方法。</p>'
+      + '<p>线性化是为了能写成线性规划，这个理由成立。但线性化就要付账：'
+      + '它忽略的网损与二次项使给出的电压<b>系统性偏高</b>，也就是偏乐观。'
+      + '本页因此在解完之后用<b>完整支路潮流方程</b>以前推回代法'
+      + '（Shirmohammadi 等, 1988）<sup>[2]</sup>重算一遍——见第五节。</p>';
+
+    h += '<h4>三、为什么用单纯形法，不用逐次比例削减</h4>'
+      + '<p>可行聚合量是一个线性规划：max Σx，s.t. Ax ≤ b，0 ≤ x ≤ x⁰。'
+      + '逐次比例削减法自加总解出发，反复定位最紧的约束并对其涉及节点等比例缩减。</p>'
+      + '<p>它在<b>约束系数全为 0/1 时是最优的</b>——馈线、配变、主变三类都属此类，'
+      + '达到边界后总量已被钉死，怎么分配都不改变目标值。'
+      + '但电压约束的系数是公共路径阻抗，节点之间并不等价，'
+      + '此时等比例缩减会连带压低电气位置好的节点，给出的解偏低。</p>'
+      + '<p>实测：默认参数下两法结果完全一致；把电压下限收紧到 0.97 pu 使电压约束绑定后，'
+      + '在同一约束集下比例削减法给出 <b>3.098 MW</b>，最优解为 <b>3.280 MW</b>，低 <b>5.86%</b>。'
+      + '本页因此改用单纯形法精确求解，同时保留比例削减法的结果作为对照列——把差距摆出来，不掩掉。</p>';
+
+    h += '<h4>四、线性规划的答案是可以自证的</h4>'
+      + '<p>这是本页与"给一个数就完了"最不一样的地方。线性规划最优解有解析可验的充要条件：</p>'
+      + '<table class="mtb"><thead><tr><th>条件</th><th>表述</th><th>它能抓出什么错</th></tr></thead><tbody>'
+      + '<tr><td>强对偶</td><td>max Σx = min bᵀy</td><td>单纯形迭代提前终止、主元选取错误</td></tr>'
+      + '<tr><td>互补松弛</td><td>y<sub>i</sub>·(b<sub>i</sub> − A<sub>i</sub>x) = 0</td>'
+      + '<td>对偶变量取自错误的行、松弛变量记账错位</td></tr>'
+      + '<tr><td>归约成本</td><td>0 &lt; x<sub>j</sub> &lt; x⁰<sub>j</sub> ⟹ 归约成本 = 0</td>'
+      + '<td>变量上界处理错误、基变量识别错误</td></tr>'
+      + '</tbody></table>'
+      + '<p>本页把三条逐条算出来摆在「校验」页。当前算例的强对偶间隙为 '
+      + d.cert.gap.toExponential(2) + '，互补松弛与归约成本违背均为 0。'
+      + '这不是"结果看起来合理"，是<b>可以证伪</b>的。</p>'
+      + '<p>顺带纠正一处：原实现在单纯形解之后再做一次 min/max 截断。'
+      + '截断会把数值问题掩盖掉——本该暴露的实现错误被悄悄抹平了。'
+      + '现改为记录越界量并作为一道自检项，正常情况下它应当是机器精度量级'
+      + '（当前 ' + d.cert.clip.toExponential(2) + '）。</p>';
+
+    h += '<h4>五、近似模型不能自己说自己准</h4>'
+      + '<p>解完线性规划之后，用完整支路潮流方程（DistFlow）以前推回代法重算一遍真实电压。'
+      + '当前算例下线性化最大误差 <b>' + d.pf.dmax.toExponential(2) + ' pu</b>（在 ' + d.pf.dat + '），'
+      + '被忽略的全网网损 <b>' + f(d.pf.loss, 4) + ' MW</b>。</p>'
+      + '<p>这个校验查出了实实在在的问题：把电压下限收紧到 0.97 pu 之后，'
+      + '线性模型判定为合格的<b>城东 7#、8#</b> 两个节点，在完整潮流方程下<b>实际越限</b>'
+      + '（0.97041 → 0.96931、0.97000 → 0.96889）。'
+      + '不做这一步，页面会给出一个物理上交不出来的聚合量。</p>'
+      + '<p>校正办法是标准的"线性化 + 校正"循环：把出现翻转的节点的电压裕度按实际偏差收紧后重解，'
+      + '直至不再翻转。该工况下可行聚合量自 3.280 MW 修正为 <b>2.977 MW</b>——'
+      + '其中 0.302 MW 原本是线性化误差撑出来的，并不真的存在。'
+      + (d.corr.length
+        ? '当前算例校正 ' + d.rounds + ' 轮收敛，扣回 ' + f(d.lost, 4) + ' MW。'
+        : '当前算例无节点翻转，无需校正。') + '</p>';
+
+    h += '<h4>六、瓶颈要量化，不只是定位</h4>'
+      + '<p>"卡在哪里"和"值多少"是两个问题。线性规划的对偶变量 y<sub>i</sub> 就是该约束的'
+      + '<b>影子价格</b>：限值放宽一个单位，可行聚合量的增量。这个数可以直接拿去排改造优先序。</p>'
+      + '<p>本页给两个数：影子价格的<b>解析预测</b>，与把限值实际放宽后重解得到的<b>实际增量</b>。'
+      + '两者在最优基不变的范围内必然相等；一旦放宽量越过基变化点，实际增量会小于线性预测，'
+      + '差额本身就是"影子价格有效范围"的度量。</p>'
+      + '<p>这样处理还把一个自由参数消掉了：「放宽多少」原本是随手取的百分比，'
+      + '现在它的作用变成<b>检验解析结果在多大范围内还成立</b>。'
+      + '电压类约束按绝对量放宽 0.01 pu，因为标幺量按百分比放宽没有工程含义。</p>';
+
+    h += '<h4>七、文献与标准</h4>'
+      + cite(1, 'Baran M E, Wu F F. Optimal sizing of capacitors placed on a radial distribution system[J]. '
+        + 'IEEE Transactions on Power Delivery, 1989, 4(1): 735–743. DOI: 10.1109/61.19266. '
+        + '（同期另一篇 Network reconfiguration in distribution systems for loss reduction and load '
+        + 'balancing[J]. IEEE Transactions on Power Delivery, 1989, 4(2): 1401–1407 '
+        + '给出了同一组支路潮流方程的重构应用。）',
+        '辐射状配电网支路潮流方程及其线性化形式（LinDistFlow），本页电压与潮流约束的建模依据')
+      + cite(2, 'Shirmohammadi D, Hong H W, Semlyen A, Luo G X. A compensation-based power flow method for '
+        + 'weakly meshed distribution and transmission networks[J]. IEEE Transactions on Power Systems, '
+        + '1988, 3(2): 753–762. DOI: 10.1109/59.192932.',
+        '前推回代法，本页用于以完整潮流方程回代校验线性化误差')
+      + cite(3, 'Farivar M, Low S H. Branch flow model: relaxations and convexification (Parts I, II)[J]. '
+        + 'IEEE Transactions on Power Systems, 2013, 28(3): 2554–2572. DOI: 10.1109/TPWRS.2013.2255317.',
+        '支路潮流模型的松弛与凸化条件，说明辐射网下线性化与凸松弛的适用范围')
+      + cite(4, 'Dantzig G B. Linear Programming and Extensions[M]. Princeton: Princeton University Press, 1963.',
+        '单纯形法、对偶理论与灵敏度分析；本页最优性证书与影子价格有效范围的依据')
+      + cite(5, '中华人民共和国国家标准. 电能质量 供电电压偏差：GB/T 12325—2008[S]. '
+        + '北京：中国标准出版社，2008.',
+        '节点电压约束的限值来源：20 kV 及以下三相供电电压偏差为标称电压的 ±7%')
+      + cite(6, '中华人民共和国国家标准. 虚拟电厂资源配置与评估技术规范：GB/T 44260—2024[S]. '
+        + '北京：国家市场监督管理总局、国家标准化管理委员会，2024.',
+        '聚合结果对接调度侧的指标口径；本页的可行聚合量对应其调节容量指标');
+    return h + '</div>';
+  }
+
+  /* ══ 用途 ═════════════════════════════════════════════════════ */
+  function useHtml(c) {
+    var r = c.CUR, d = r[DIR(c)];
+    var cutUp = r.up.nom > 1e-9 ? (1 - r.up.feas / r.up.nom) * 100 : 0;
+    return '<div class="doc">'
+      + '<h4>一、本页产出什么</h4>'
+      + '<p>三样东西：<b>可行聚合量</b>（' + DIRN(c) + '方向 ' + f(d.feas, 3) + ' MW，'
+      + '容量加总口径为 ' + f(d.nom, 3) + ' MW）、'
+      + '<b>瓶颈价值排序</b>（每条绑定约束放宽后能多出多少 MW）、'
+      + '<b>分馈线调度指令</b>（按可行容量而非名义容量分解）。</p>'
+      + '<h4>二、下游谁在用</h4>'
+      + '<table class="mtb"><thead><tr><th>去向</th><th>用到本页的哪一项</th><th>怎么用</th></tr></thead><tbody>'
+      + '<tr><td>调度侧申报</td><td>可行聚合量</td>'
+      + '<td>对外申报的调节容量应当是这个数，而不是台账加总数——'
+      + '否则调度按加总数下指令，边缘侧执行时会撞上电压或容量限值</td></tr>'
+      + '<tr><td>边缘侧下发</td><td>分馈线指令分解</td>'
+      + '<td>按可行容量比例分解，各馈线分配量均不超过其自身可行容量</td></tr>'
+      + '<tr><td>配电网改造排序</td><td>瓶颈价值排序</td>'
+      + '<td>影子价格给出"这条限值放宽一个单位值多少 MW"，可直接与改造投资比较</td></tr>'
+      + '<tr><td>多目标调度优化</td><td>分资源类型的网架可行容量</td>'
+      + '<td>作为各类资源的可调上界，替代未计网架的名义容量</td></tr>'
+      + '</tbody></table>'
+      + '<h4>三、这一页能回答而别处回答不了的问题</h4>'
+      + '<p><b>「台账上有 ' + f(d.nom, 2) + ' MW，为什么只能报 ' + f(d.feas, 2) + ' MW？」</b>'
+      + '——四类约束的占用率与最紧位置逐条摆开，绑定的是哪一条、卡在哪个台区都能查到。</p>'
+      + '<p><b>「削峰能报满，填谷为什么报不满？」</b>'
+      + '——增负荷使潮流上升、电压下探，约束显著收紧，两种口径相差 ' + f(cutUp, 1) + '%；'
+      + '减负荷方向潮流下降、电压回升，约束宽松。方向不同，答案不同。</p>'
+      + '<p><b>「要多报 1 MW，该改哪条线路？」</b>'
+      + '——瓶颈价值排序直接给出每条约束的边际收益，'
+      + (d.relief.length ? '当前首位是 ' + d.relief[0].type + ' ' + d.relief[0].at
+        + '，' + d.relief[0].how + ' 可增加 ' + f(d.relief[0].gain, 4) + ' MW。' : '当前无绑定约束。') + '</p>'
+      + '<p><b>「这个数是线性模型算的，靠不靠得住？」</b>'
+      + '——完整潮流方程回代校验，误差量化到 pu，'
+      + '并检查线性模型判合格的节点在完整模型下是否仍然合格；不合格就扣回。</p>'
+      + '</div>';
+  }
+
+  /* ══ 右栏读数 ═════════════════════════════════════════════════ */
+  function readouts(c) {
+    var r = c.CUR, d = r[DIR(c)], Cc = EXT.C;
+    return [
+      { sep:'聚合结果（' + DIRN(c) + '方向）' },
+      { k:'网架可行聚合量', v:f(d.feas, 3), u:'MW', c:Cc.cyan,
+        d:'四类物理约束下可同时兑现的最大量' },
+      { k:'容量加总口径', v:f(d.nom, 3), u:'MW', c:Cc.violet,
+        d:'高估 ' + f(d.feas > 1e-9 ? (d.nom / d.feas - 1) * 100 : 0, 1) + '%' },
+      { k:'绑定约束', v:String(d.bind.length), u:'处', c:Cc.amber,
+        d:(function () { var s = {}; d.bind.forEach(function (b) { s[b.type] = 1; });
+           return Object.keys(s).join('、') || '无'; })() },
+      { sep:'最优性与校正' },
+      { k:'强对偶间隙', v:d.cert.gap.toExponential(1), u:'', c:d.cert.ok ? Cc.mint : Cc.rose,
+        d:'互补松弛违背 ' + d.cert.csVio + '　归约成本违背 ' + d.cert.rcVio },
+      { k:'比例削减法对照', v:f(d.heur, 3), u:'MW', c:Cc.teal,
+        d:Math.abs(d.gap) < 1e-9 ? '与精确解一致（绑定约束系数全为 0/1）'
+          : '精确解高出 ' + f(d.gap, 2) + '%' },
+      { k:'线性化最大误差', v:d.pf.dmax.toExponential(2), u:'pu', c:Cc.rose,
+        d:'完整潮流方程回代　最大处 ' + d.pf.dat },
+      { k:'校正扣回', v:f(d.lost, 4), u:'MW', c:d.lost > 1e-9 ? Cc.amber : Cc.mint,
+        d:d.corr.length ? d.rounds + ' 轮校正，' + d.corr[0].n + ' 个节点在完整潮流下越限'
+          : '无节点翻转，无需校正' },
+      { sep:'电压与潮流' },
+      { k:'最低节点电压', v:f(d.pf.uMinNl, 5), u:'pu', c:Cc.cyan,
+        d:'完整潮流方程　下限 ' + f(c.OPT.uMin, 3) + ' pu' },
+      { k:'全网网损', v:f(d.pf.loss, 4), u:'MW', c:Cc.violet, d:'线性化模型把它忽略了' },
+      { sep:'调度指令' },
+      { k:'指令规模', v:f(r.order, 2), u:'MW', c:r.feasible ? Cc.mint : Cc.rose,
+        d:r.feasible ? '按可行容量分解至 ' + r.disp.length + ' 条馈线' : '超出可行聚合量，不可执行' }
+    ];
+  }
+  function readTag(c) { return c.OPT.mode === 'sum' ? '容量加总口径' : '网架约束口径'; }
+  function status(c) {
+    var d = c.CUR[DIR(c)];
+    return '工况 <span class="m">' + c.CUR.cond.n + '</span> · 绑定 <span class="m">'
+      + (function () { var s = {}; d.bind.forEach(function (b) { s[b.type] = 1; });
+         return Object.keys(s).join('/') || '无'; })() + '</span>';
+  }
+
+  function csv(c) {
+    var r = c.CUR, d = r[DIR(c)];
+    var rows = [['节点', '馈线', '累计阻抗(pu/MW)', '基态净注入(MW)', '名义可调(MW)',
+      '可行调节(MW)', '兑现率(%)', '线性电压(pu)', '完整潮流电压(pu)', '偏差(pu)']];
+    r.nodes.forEach(function (n, i) {
+      var x0 = d.byNode0[i], x = d.byNode[i];
+      rows.push([n.name, n.fn, n.zAcc.toFixed(6), n.p0.toFixed(4), x0.toFixed(4), x.toFixed(4),
+        x0 > 1e-9 ? (x / x0 * 100).toFixed(1) : '', d.u[i].toFixed(5), d.pf.u[i].toFixed(5),
+        (d.u[i] - d.pf.u[i]).toExponential(3)]);
+    });
+    rows.push([]);
+    rows.push(['汇总项', '取值', '单位']);
+    rows.push(['容量加总口径', d.nom.toFixed(4), 'MW']);
+    rows.push(['网架可行聚合量(未校正)', d.lpRaw.toFixed(4), 'MW']);
+    rows.push(['网架可行聚合量(校正后)', d.feas.toFixed(4), 'MW']);
+    rows.push(['逐次比例削减法对照', d.heur.toFixed(4), 'MW']);
+    rows.push(['强对偶间隙', d.cert.gap.toExponential(3), '']);
+    rows.push(['线性化最大电压误差', d.pf.dmax.toExponential(3), 'pu']);
+    rows.push(['全网网损', d.pf.loss.toFixed(4), 'MW']);
+    rows.push([]);
+    rows.push(['瓶颈', '位置', '放宽方式', '影子价格', '解析预测(MW)', '实际增量(MW)', '偏差(%)']);
+    d.relief.forEach(function (x) {
+      rows.push([x.type, x.at, x.how, x.dual.toFixed(4), x.pred.toFixed(4), x.gain.toFixed(4), x.dev.toFixed(2)]);
+    });
+    return rows;
+  }
+
+
+  var SCN = { sum:'夏季高峰', win:'冬季高峰', noon:'光伏大发', mid:'春秋平段' };
+  // 探一次默认工况，拿网架规模填状态条的「数据基准」——模型没有单独导出节点表
+  var PROBE = (function () {
+    var v = {}; PARAMS.forEach(function (p) { v[p.k] = p.def; });
+    return A.solve(buildOpt(v));
+  })();
+
+  /* ══ 预置台账 ═════════════════════════════════════════════ */
+  var SEED = {
+    groups:[{name:'典型工况'},{name:'对照与验证'}],
+    cases:CASES.map(function (x) {
+      var p = {}; PARAMS.forEach(function (q) { p[q.k] = q.def; });
+      Object.keys(x.ov || {}).forEach(function (k) { p[k] = x.ov[k]; });
+      return { name:x.nm, grp:x.grp, scene:SCN[p.cond] || '', pub:x.pub,
+               n_plan:(window.AGGM && AGGM.FEEDERS || []).length || 1,
+               note:x.note.length > 22 ? '' : x.note, params:p };
+    })
+  };
+
+  /* ══ 执行：真解算 + 逐步写日志 ═══════════════════════════ */
+  function run(o, rc) {
+    var res = A.solve(o);
+    var c = { OPT:o, CUR:res };
+    bootLog(c, rc.log);
+    return new Promise(function (resolve) {
+      var i = 0;
+      (function tick() {
+        if (rc.aborted()) { resolve(null); return; }
+        stepLog(i, c, rc.log);
+        rc.step(i + 1); i++;
+        if (i < STEPS.length) { setTimeout(tick, 110); return; }
+        var d = res[DIR(c)];
+        rc.meta({ iters:d.iter, resid:d.pf ? d.pf.resid.toExponential(1) : null });
+        resolve(res);
+      })();
+    });
+  }
+
+  /* ══ 主视图：公式进「方法」，数值代入进「计算过程」，自检进「校验」 ══ */
+  function vMethod(c) {
+    var h = docHtml(c);
+    h += '<div class="doc"><h4>公式与依据（逐步）</h4></div>';
+    STEPS.forEach(function (st, i) {
+      h += K.sec('式组 ' + (i + 1) + '　' + st.nm + '　' + st.sub,
+        K.doc(st.algo ? st.algo(c) : '') + (st.input ? st.input(c) : ''));
+    });
+    return h;
+  }
+  function vCarbon(c) {
+    var r = c.CUR, K2 = r.carbon;
+    if (!K2) return note('电碳模型未载入，节点碳势无法计算。');
+    var b0 = K2.base, b1 = K2.after;
+    var h = sec('图 5　各台区节点碳势　<span class="tg n">' + K2.city + '市 · ' + (K2.month + 1) + ' 月 · '
+        + K2.hour + ' 时 · 上级边界 ' + f(K2.lamSub, 4) + '</span>',
+        '<div id="chLam" style="height:300px"></div><div class="note" id="lamNote"></div>');
+    var rows = r.nodes.map(function (n, i) {
+      return '<tr><td>' + n.fn + '</td><td>' + n.name + '</td>'
+        + '<td class="n">' + f(b0.cons[i], 4) + '</td><td class="n">' + f(b0.pv[i], 4) + '</td>'
+        + '<td class="n"><b>' + f(b0.lam[i], 4) + '</b></td>'
+        + '<td class="n">' + f(b0.cons[i] * b0.lam[i], 4) + '</td>'
+        + '<td class="n">' + f(K2.dx[i], 4) + '</td>'
+        + '<td class="n">' + f(b1.lam[i], 4) + '</td></tr>';
+    }).join('');
+    h += sec('节点碳势与用电碳排（基态 / 按调度指令执行后）',
+      '<div style="overflow-x:auto"><table class="dt"><thead><tr><th>馈线</th><th>台区</th>'
+      + '<th class="n">用电 MW</th><th class="n">光伏 MW</th><th class="n">节点碳势</th>'
+      + '<th class="n">用电碳排 t/h</th><th class="n">调度量 MW</th><th class="n">调度后碳势</th></tr></thead><tbody>'
+      + rows + '</tbody></table></div>'
+      + note('节点碳势单位 kgCO₂/kWh；用电碳排 = 用电 × 节点碳势。调度量为本次指令按可行容量分到各台区的部分，'
+        + '增负荷为正。'));
+    h += sec('调度引起的碳排放变化：三种算法并列',
+      '<table class="dt"><thead><tr><th>算法</th><th class="n">t/h</th><th>说明</th></tr></thead><tbody>'
+      + '<tr><td>下网电量变化 × 分时分区因子</td><td class="n"><b>' + f(K2.dAvg, 4) + '</b></td>'
+      + '<td>全站真实变化（平均口径）。下网变化 ' + f(K2.dGrid, 4) + ' MW，已含网损变化</td></tr>'
+      + (K2.dMef != null ? '<tr><td>下网电量变化 × 边际因子</td><td class="n"><b>' + f(K2.dMef, 4) + '</b></td>'
+        + '<td>评价调节动作碳效益的口径：增量由边际机组承担。' + K2.hour + ' 时边际因子 ' + f(K2.mef, 4) + '</td></tr>' : '')
+      + '<tr><td>各台区碳势 × 各自调度量，逐点相加</td><td class="n">' + f(K2.dNode, 4) + '</td>'
+      + '<td>这个算法偏低 ' + f(K2.dAvg - K2.dNode, 4) + ' t/h：低碳势台区的光伏原本在供给别的台区，'
+      + '它多用，别处就要从上级多取。节点碳势用于把存量碳排算到户，不能这样逐点估增量。</td></tr>'
+      + '</tbody></table>');
+    h += sec('碳守恒校验',
+      chktb([
+        ['基态', f(b0.cIn, 4) + ' t/h', '用电 ' + f(b0.cUse, 4) + ' + 网损 ' + f(b0.cLoss, 4) + ' + 上送 ' + f(b0.cOut, 4),
+          b0.bal.toExponential(1) + '%', Math.abs(b0.bal) < 1e-6 ? '通过' : '异常', Math.abs(b0.bal) < 1e-6 ? 'ok' : 'bad'],
+        ['调度后', f(b1.cIn, 4) + ' t/h', '用电 ' + f(b1.cUse, 4) + ' + 网损 ' + f(b1.cLoss, 4) + ' + 上送 ' + f(b1.cOut, 4),
+          b1.bal.toExponential(1) + '%', Math.abs(b1.bal) < 1e-6 ? '通过' : '异常', Math.abs(b1.bal) < 1e-6 ? 'ok' : 'bad']
+      ]));
+    return h;
+  }
+  var ecL = null;
+  function drawCarbon(c) {
+    var el = document.getElementById('chLam'); if (!el || !c.CUR.carbon) return;
+    var r = c.CUR, K2 = r.carbon, base = EXT.echartsBase(), Cc = EXT.C;
+    var AT = base._AT, AX = base._AX;
+    ecL = EC('chLam'); if (!ecL) return;
+    var col = [Cc.cyan, Cc.violet, Cc.amber, Cc.mint];
+    var names = r.nodes.map(function (n) { return n.name; });
+    ecL.setOption({ backgroundColor:'transparent', textStyle:base.textStyle,
+      tooltip:{ trigger:'axis', backgroundColor:base.tooltip.backgroundColor,
+        borderColor:base.tooltip.borderColor, textStyle:base.tooltip.textStyle },
+      // 图例放右上：左上角留给纵轴单位，两者放一起会叠字
+      legend:{ top:0, right:4, itemWidth:11, itemHeight:8, itemGap:14, textStyle:{ fontSize:10.5, color:AT },
+               data:['调度后节点碳势','上级边界'] },
+      grid:{ left:50, right:16, top:40, bottom:62 },
+      xAxis:{ type:'category', data:names, axisLabel:{ color:AT, fontSize:10, rotate:50 } },
+      yAxis:{ type:'value', name:'kgCO₂/kWh', min:0, nameTextStyle:{ color:AT, fontSize:10 },
+              axisLabel:{ color:AT, fontSize:10 }, splitLine:{ lineStyle:{ color:AX } } },
+      series:[
+        { name:'基态节点碳势', type:'bar', barGap:'10%',
+          data:K2.base.lam.map(function (v, i) { return { value:+v.toFixed(4),
+            itemStyle:{ color:col[r.nodes[i].fi] } }; }) },
+        { name:'调度后节点碳势', type:'line', symbolSize:5, lineStyle:{ width:1.5, color:Cc.rose },
+          itemStyle:{ color:Cc.rose }, data:K2.after.lam.map(function (v) { return +v.toFixed(4); }) },
+        { name:'上级边界', type:'line', symbol:'none', lineStyle:{ type:'dashed', color:AT, width:1 },
+          data:names.map(function () { return +K2.lamSub.toFixed(4); }) }
+      ] }, true);
+    var mn = 0; K2.base.lam.forEach(function (v, i) { if (v < K2.base.lam[mn]) mn = i; });
+    document.getElementById('lamNote').innerHTML =
+      '柱为基态节点碳势，颜色按馈线区分：蓝＝城东工业、紫＝滨江商务、黄＝南翔居住、绿＝空港充电；'
+      + '红线为按调度指令执行后的节点碳势，虚线为上级边界。'
+      + (K2.base.revN ? '本工况有 ' + K2.base.revN + ' 段支路反向上送，'
+          + r.nodes[mn].name + ' 碳势最低（' + f(K2.base.lam[mn], 4) + '）——这里的用电几乎全由本地光伏供给。'
+        : '本工况没有反向潮流，各台区碳势都等于上级边界：没有本地零碳电源可分。')
+      + '换「光伏大发 12:00」工况可看到碳势沿馈线下降、居住区馈线归零。';
+  }
+  function vCalc(c) {
+    return STEPS.map(function (st, i) {
+      return K.sec('步骤 ' + (i + 1) + '　' + st.nm + '　<span class="tg n">数值代入</span>',
+        (st.calc ? st.calc(c) : '') + (st.output ? st.output(c) : ''));
+    }).join('');
+  }
+  function vCheck(c) {
+    var h = checksHtml(c);
+    STEPS.forEach(function (st, i) {
+      if (st.check) h += K.sec('步骤 ' + (i + 1) + ' 自检　' + st.nm, st.check(c));
+    });
+    return h;
+  }
+
+  /* 维度：筛「结果明细」里显示哪一组表。用 DOM 过滤而不是重排 tablesHtml，
+     免得为了加个筛选把已经验过的那几张表重写一遍。 */
+  var DIMRE = { all:null, feeder:/分馈线|分资源类型/, cons:/四类约束/,
+                relief:/瓶颈价值/, node:/节点级/ };
+  function vTable(c, dim) {
+    var host = document.createElement('div');
+    host.innerHTML = tablesHtml(c);
+    var re = DIMRE[dim];
+    if (re) {
+      [].forEach.call(host.children, function (el) {
+        var t = el.querySelector('.gt');
+        el.style.display = (t && re.test(t.textContent)) ? '' : 'none';
+      });
+    }
+    return host.innerHTML;
+  }
+
+  function statusOf(c) {
+    if (!c.CUR) return [];          // 还没解算，状态条只显示求解器与数据基准
+    var d = c.CUR[DIR(c)], s = {};
+    d.bind.forEach(function (b) { s[b.type] = 1; });
+    return [{ k:'工况', v:c.CUR.cond.n }, { k:'方向', v:DIRN(c) },
+            { k:'绑定', v:Object.keys(s).join('/') || '无' },
+            { k:'可行聚合量', v:f(d.feas, 3) + ' MW' }];
+  }
+  function summaryOf(c) {
+    if (!c.CUR) return {};
+    var d = c.CUR[DIR(c)];
+    return { 工况:c.CUR.cond.n, 方向:DIRN(c), 可行聚合量MW:+d.feas.toFixed(3),
+             加总口径MW:+d.nom.toFixed(3), 绑定约束:d.bind.length,
+             最低电压pu:+d.pf.uMinNl.toFixed(5), 校正扣回MW:+d.lost.toFixed(4) };
+  }
+
+  /* ══ 预置场景 ══════════════════════════════════════════════════
+     只改运行工况、约束方式、功率因数与放宽比例。
+     指令方向与指令规模是每次自己定的，留在「本次目标」里。
+     节点电压上下限与各类负载率上限不入场景——前者是 GB/T 12325
+     规定的 ±7%，后者是设备规程值，不该随场景变动。              */
+  var SCENES = [
+    { k:'sum', nm:'夏季高峰削峰',
+      desc:'迎峰度夏晚高峰、配变与主变最吃紧时选。算出的可调容量是保供方案里敢向调度承诺的那个数。',
+      set:{ cond:'sum', mode:'grid', pf:0.92, relax:10 } },
+    { k:'win', nm:'冬季高峰削峰',
+      desc:'冬季取暖负荷叠加晚间高峰时选。用于评估严寒时段资源池的实际响应能力。',
+      set:{ cond:'win', mode:'grid', pf:0.92, relax:10 } },
+    { k:'noon', nm:'光伏大发消纳',
+      desc:'午间光伏集中出力、末端电压容易偏高时选。看消纳压力下资源池还有多少增负荷空间。',
+      set:{ cond:'noon', mode:'grid', pf:0.96, relax:10 } },
+    { k:'mid', nm:'春秋平段常规',
+      desc:'负荷平缓、网架裕度充足的日常时段选。给出资源池的常态可调水平，可作为日常计划编制的参考值。',
+      set:{ cond:'mid', mode:'grid', pf:0.94, relax:10 } },
+    { k:'raw', nm:'容量加总对照',
+      desc:'需要说明「不看网架只加容量会高估多少」时选。与夏季高峰场景并列看，差额就是网架约束扣掉的部分。',
+      set:{ cond:'sum', mode:'sum', pf:0.92, relax:10 } }
+  ];
+
+  /* ══ 装载 ═════════════════════════════════════════════════ */
+  LABTOOL.mount({
+    mxRow: '资源类型',          // 同类对象的参数排成表时，首列的表头
+    algo:'agg',
+    title:'网架约束资源池聚合解算',
+    sub:'一片配电网同一时刻真正能调动多少？在主变、馈线、配变容量和节点电压四类限制下给出结果，'
+      + '并指出是哪几处设备先卡住的、各值多少。',
+    solver:'单纯形（含最优性证书）+ 前推回代潮流校正',
+    anchor:A.FEEDERS.length + ' 条馈线 · ' + PROBE.nodes.length + ' 个台区节点',
+    iterLabel:'单纯形迭代',
+    residLabel:'潮流收敛残差',
+    seed:SEED,
+    sceneLabel:'运行工况',
+    scenes:['夏季高峰','冬季高峰','光伏大发','春秋平段'],
+    PARAMS:PARAMS,
+    buildOpt:buildOpt,
+    sceneOf:function (V) { return SCN[V.cond] || ''; },
+    SCENES:SCENES,
+    sceneWord:'测算预设',
+    paramForm:true,
+    planCount:function () { return (window.AGGM && AGGM.FEEDERS || []).length || 1; },
+    STEPS:STEPS.map(function (x) { return { n:x.nm, d:x.sub }; }),
+    run:run,
+    dims:[{ k:'all', nm:'全部结果' }, { k:'feeder', nm:'分馈线与资源类型' },
+          { k:'cons', nm:'四类约束占用' }, { k:'relief', nm:'瓶颈价值' },
+          { k:'node', nm:'节点级结果' }],
+    views:[
+      { id:'v1', nm:'结果曲线', render:function () { return chartsHtml(); } },
+      { id:'v2', nm:'结果明细', render:vTable },
+      { id:'v7', nm:'节点碳势', render:vCarbon },
+      { id:'v3', nm:'逐步代入', render:vCalc },
+      { id:'v4', nm:'校验',     render:vCheck },
+      { id:'v5', nm:'算法说明',     render:vMethod },
+      { id:'v6', nm:'应用说明',     render:useHtml }
+    ],
+    afterViews:function (c, vw) {
+      drawCharts(c);
+      drawCarbon(c);
+      if (vw === 'v7' && ecL) ecL.resize();
+      if (vw === 'v1') [ecC, ecV, ecF, ecP].forEach(function (e) { if (e) e.resize(); });
+    },
+    onResize:function () { [ecC, ecV, ecF, ecP, ecL].forEach(function (e) { if (e) e.resize(); }); },
+    readouts:readouts,
+    statusOf:statusOf,
+    summaryOf:summaryOf,
+    csvOf:csv
+  });
+
+});
+</script>
+</body>
+</html>

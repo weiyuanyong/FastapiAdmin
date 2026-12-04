@@ -42,12 +42,11 @@ export default {
   <slot />
   <wd-gap
     safe-area-bottom
-    height="calc(var(--wot-tabbar-height, 50px) + env(safe-area-inset-bottom))"
+    height="var(--wot-tabbar-height, 50px)"
     custom-class="tabbar-gap"
   />
   <wd-tabbar
     :model-value="activeTabbar.name" bordered safe-area-inset-bottom fixed
-    custom-style="background: var(--wot-tabbar-bg, #FFFFFF);"
     @change="handleTabbarChange"
   >
     <wd-tabbar-item

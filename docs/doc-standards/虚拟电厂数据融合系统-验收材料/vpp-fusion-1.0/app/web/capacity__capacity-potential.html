@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>潜力挖掘 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<script src="assets/vpp-api.js"></script>
+<style>
+.scn{display:inline-flex;gap:8px;flex-wrap:wrap}
+.scn .sb{padding:7px 15px;border-radius:9px;font-size:13px;font-weight:500;color:var(--ink-2);cursor:pointer;border:1px solid var(--bd);background:rgba(9,16,30,.5);transition:.16s;display:flex;align-items:center;gap:7px}
+.scn .sb .e{font-size:14px;opacity:.85}
+.scn .sb:hover{color:var(--ink);border-color:var(--cyan)}
+.scn .sb.on{background:linear-gradient(135deg,rgba(56,189,248,.9),rgba(45,212,191,.8));color:#04101c;font-weight:600;border-color:transparent;box-shadow:0 8px 20px -8px rgba(56,189,248,.6)}
+.dist{height:420px}
+.tbwrap{max-height:560px;overflow-y:auto}
+.bar-mini{height:7px;border-radius:4px;background:rgba(140,170,225,.1);overflow:hidden;min-width:60px}
+.bar-mini i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--cyan),var(--teal))}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>潜力挖掘</h1><span class="desc">尚未激活的可调资源家底 · 按特殊场景挖掘增量潜力</span>
+      <span class="sp"></span>
+      <button class="btn" id="btnExport">⤓ 导出潜力清单</button>
+    </div>
+
+    <!-- 场景选择 -->
+    <div class="glass" style="padding:13px 18px;margin-bottom:16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <span class="muted" style="font-size:12px;letter-spacing:.04em">分析场景</span>
+      <span class="scn" id="scn">
+        <span class="sb on" data-k="heat"><span class="e">☀</span>高温</span>
+        <span class="sb" data-k="summer"><span class="e">▲</span>迎峰度夏</span>
+        <span class="sb" data-k="winter"><span class="e">❄</span>迎峰度冬</span>
+        <span class="sb" data-k="cold"><span class="e">☃</span>低温</span>
+        <span class="sb" data-k="holiday"><span class="e">⚑</span>节假日</span>
+      </span>
+      <span class="sp" style="flex:1"></span>
+      <span class="badge info" id="scnTag">当前:高温场景</span>
+    </div>
+
+    <!-- KPI×3 -->
+    <div class="grid cols-3" style="margin-bottom:16px">
+      <div class="glass kpi"><div class="lab"><span class="ic">⤢</span>未挖掘潜力容量</div><div class="val" id="k1">— <span class="u">万千瓦</span></div><div class="sub"><span class="chip info" id="k1c">—</span><span>占理论上限</span></div></div>
+      <div class="glass kpi" style="--c1:#2DD4BF;--c2:#34D399"><div class="lab"><span class="ic">☷</span>潜力用户数</div><div class="val" id="k2">— <span class="u">户</span></div><div class="sub">可触达待激活主体</div></div>
+      <div class="glass kpi" style="--c1:#F6B83C;--c2:#F59E0B"><div class="lab"><span class="ic">↗</span>相对已激活提升</div><div class="val" id="k3">— <span class="u">%</span></div><div class="sub" id="k3s">潜力 ÷ 现有可调能力</div></div>
+    </div>
+    <div id="basisNote" style="display:none;margin:-6px 0 16px;padding:9px 13px;border-radius:9px;
+         background:rgba(246,184,60,.09);border:1px solid rgba(246,184,60,.28);
+         font-size:12px;line-height:1.6;color:var(--ink-2)"></div>
+
+    <!-- 地市分布 + Top20 -->
+    <div class="grid" style="grid-template-columns:1.05fr 1.35fr">
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">各地市潜力分布</span><span class="en">By City</span><span class="sp"></span><span class="tag">按潜力容量升序</span></div>
+        <div class="pb"><div class="chart dist" id="cDist"></div></div>
+      </div>
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">潜力用户 Top 20</span><span class="en">Top Potential Users</span><span class="sp"></span><span class="tag" id="topTag">高温场景</span></div>
+        <div class="pb"><div class="tbwrap"><table class="vtable"><thead><tr><th>#</th><th>用户(脱敏)</th><th>地市</th><th>行业</th><th class="num">潜力容量 万kW</th></tr></thead><tbody id="topBody"></tbody></table></div></div>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="proto-badge">真实数据接入</div>
+
+<script>window.VPP_PAGE={page:'cap-potential',crumb:['可调能力','潜力挖掘']};</script>
+<script src="vpp-shell.js"></script>
+<script>
+var AX='rgba(140,170,225,.10)', AT='#7E90B0', YL='#AEBED6';
+function grad(a,b,v){return new echarts.graphic.LinearGradient(0,0,v?0:1,v?1:0,[{offset:0,color:a},{offset:1,color:b}]);}
+function tip(o){o.backgroundColor='rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px;backdrop-filter:blur(4px)';return o;}
+function fmt(n){return n.toLocaleString('en-US');}
+function dl(name,rows){var c=rows.map(function(r){return r.map(function(x){var s=String(x==null?'':x);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\n');var b=new Blob(['﻿'+c],{type:'text/csv;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},800);}
+
+var CITIES=['杭州','宁波','温州','绍兴','嘉兴','金华','台州','湖州','衢州','丽水','舟山'];
+var BASE_CITY=[96.4,84.2,61.5,47.8,44.1,40.9,35.7,31.2,21.6,17.4,11.8];
+var INDS=['钢铁冶金','化工','水泥建材','纺织印染','数据中心','电解铝','造纸','商业综合体','公共建筑','港口冷链'];
+// 用户基底:[脱敏名, 地市idx, 行业idx, 基础潜力]
+var USERS=[];
+(function(){
+  var names=['杭*钢铁','宁*石化','镇*水泥','绍*印染','杭*数据港','金*铝业','衢*纸业','杭*万象城','省*政务中心','宁*冷链','温*化纤','嘉*玻璃','台*医药','湖*铜业','绍*热电','宁*港务','金*汽配','衢*硅业','温*鞋革','丽*木业','舟*船舶','嘉*光伏','台*塑胶','湖*纺织','杭*商务区','宁*钢管','绍*染整','金*食品','衢*水泥','温*泵阀'];
+  for(var i=0;i<names.length;i++){
+    USERS.push([names[i], i%11, i%10, +(46-i*1.25+Math.sin(i)*3).toFixed(2)]);
+  }
+})();
+
+// 场景因子:不同特殊场景对各行业/地市潜力的放大
+var SCN={
+  heat:   {name:'高温',     cap:208.6, users:1862, lift:24.6, cf:1.00, ic:[1.0,0.9,0.85,1.0,1.35,0.8,0.7,1.4,1.45,1.2]},
+  summer: {name:'迎峰度夏', cap:241.3, users:2104, lift:28.5, cf:1.16, ic:[1.05,0.95,0.9,1.05,1.4,0.85,0.75,1.5,1.55,1.25]},
+  winter: {name:'迎峰度冬', cap:176.4, users:1588, lift:20.8, cf:0.85, ic:[1.2,1.1,1.05,1.25,0.9,1.0,1.1,0.95,1.05,0.85]},
+  cold:   {name:'低温',     cap:158.9, users:1431, lift:18.7, cf:0.76, ic:[1.25,1.15,1.1,1.3,0.85,1.05,1.15,0.85,1.0,0.8]},
+  holiday:{name:'节假日',   cap:122.7, users:1107, lift:14.4, cf:0.59, ic:[0.6,0.55,0.5,0.7,0.95,0.5,0.45,1.6,1.3,1.1]}
+};
+
+var cDist=echarts.init(document.getElementById('cDist'));
+var curKey='heat';
+var lastRows=[], lastUsersAll=[];
+var lastKPI={cap:0,users:0,lift:0,name:''}; // 当前已渲染的 KPI(本地或真实),供导出复用
+
+function render(key){
+  var s=SCN[key]; curKey=key;
+  lastKPI={cap:s.cap,users:s.users,lift:s.lift,name:s.name};
+  document.getElementById('k1').innerHTML=s.cap.toFixed(1)+' <span class="u">万千瓦</span>';
+  document.getElementById('k1c').textContent=(s.cap/(s.cap+682.4)*100).toFixed(1)+'%';
+  document.getElementById('k2').innerHTML=fmt(s.users)+' <span class="u">户</span>';
+  document.getElementById('k3').innerHTML=s.lift.toFixed(1)+' <span class="u">%</span>';
+  var _bn=document.getElementById('basisNote'); if(_bn){_bn.style.display='none';_bn.innerHTML='';}
+  var _k3s=document.getElementById('k3s'); if(_k3s)_k3s.textContent='潜力 ÷ 现有可调能力';
+  document.getElementById('scnTag').textContent='当前:'+s.name+'场景';
+  document.getElementById('topTag').textContent=s.name+'场景';
+
+  // 地市分布(乘场景因子)升序
+  var rows=CITIES.map(function(c,i){return [c, +(BASE_CITY[i]*s.cf).toFixed(1)];});
+  rows.sort(function(a,b){return a[1]-b[1];});
+  lastRows=rows;
+  cDist.setOption({
+    tooltip:tip({trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(56,189,248,.06)'}},valueFormatter:function(v){return v+' 万千瓦';}}),
+    grid:{left:6,right:54,top:10,bottom:6,containLabel:true},
+    xAxis:{type:'value',name:'万千瓦',nameTextStyle:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10},axisLine:{show:false},axisTick:{show:false}},
+    yAxis:{type:'category',data:rows.map(function(r){return r[0];}),axisLabel:{color:YL,fontSize:11.5},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    series:[{type:'bar',barWidth:'56%',data:rows.map(function(r,i){var hi=i>=rows.length-3;return {value:r[1],itemStyle:{borderRadius:[0,5,5,0],color:grad(hi?'rgba(45,212,191,.2)':'rgba(56,189,248,.14)',hi?'#2DD4BF':'#38BDF8')}};}),label:{show:true,position:'right',color:'#CFE0EE',fontSize:11,fontFamily:'Space Grotesk'}}]
+  },true);
+
+  // Top20 用户
+  var usAll=USERS.map(function(u){
+    return {nm:u[0],city:CITIES[u[1]],ind:INDS[u[2]],val:+(u[3]*s.ic[u[2]]*s.cf).toFixed(2)};
+  }).filter(function(u){return u.val>0;}).sort(function(a,b){return b.val-a.val;});
+  lastUsersAll=usAll;
+  var us=usAll.slice(0,20);
+  document.getElementById('topBody').innerHTML=us.map(function(u,i){
+    return '<tr><td class="num" style="color:var(--ink-3)">'+(i+1)+'</td><td>'+u.nm+'</td><td><span class="muted">'+u.city+'</span></td><td>'+u.ind+'</td><td class="num accent">'+u.val.toFixed(2)+'</td></tr>';
+  }).join('');
+}
+
+document.getElementById('scn').addEventListener('click',function(e){
+  var b=e.target.closest('.sb'); if(!b)return;
+  this.querySelectorAll('.sb').forEach(function(x){x.classList.remove('on');});
+  b.classList.add('on'); go(b.getAttribute('data-k'));
+});
+document.getElementById('btnExport').onclick=function(){
+  var s=lastKPI;
+  var rows=[];
+  rows.push(['潜力挖掘清单 · '+s.name+'场景']);
+  rows.push(['未挖掘潜力容量(万千瓦)',(+s.cap).toFixed(1),'潜力用户数(户)',s.users,'相对已激活提升(%)',(+s.lift).toFixed(1)]);
+  rows.push([]);
+  rows.push(['各地市潜力分布(万千瓦)']);
+  rows.push(['地市','潜力容量_万千瓦']);
+  lastRows.slice().reverse().forEach(function(r){rows.push([r[0],r[1]]);});
+  rows.push([]);
+  rows.push(['潜力用户清单']);
+  rows.push(['排名','用户(脱敏)','地市','行业','潜力容量_万千瓦']);
+  lastUsersAll.forEach(function(u,i){rows.push([i+1,u.nm,u.city,u.ind,u.val.toFixed(2)]);});
+  dl('潜力挖掘_'+s.name+'.csv',rows);
+};
+window.addEventListener('resize',function(){cDist.resize();});
+
+/* ===== 真实后端接入:/api/capacity/potential?scenario=<key> ===== */
+/* 真实字段→现有结构: untapped_potential_wan→k1, active_wan(与潜力合算占理论上限)→k1c,
+   potential_users→k2, uplift_pct→k3, by_city[{city,potentialWan}]→地市分布(升序),
+   top_users[{userName,city,industry,potentialWan}]→Top20。失败/离线→保留本地 render 回落。 */
+function renderReal(d,key){
+  var s=SCN[key]||SCN.heat; curKey=key;
+  var name=d.scenario_name||s.name;
+  var cap=+d.untapped_potential_wan||0, active=+d.active_wan||0;
+  lastKPI={cap:cap,users:(d.potential_users||0),lift:(+d.uplift_pct||0),name:name};
+  document.getElementById('k1').innerHTML=cap.toFixed(1)+' <span class="u">万千瓦</span>';
+  document.getElementById('k1c').textContent=((cap+active)>0?cap/(cap+active)*100:0).toFixed(1)+'%';
+  document.getElementById('k2').innerHTML=fmt(d.potential_users||0)+' <span class="u">户</span>';
+  /* 实绩底盘不足时不展示"提升空间":该场景历史上几乎没有对应实绩,分母极小会算出上千个百分点,
+     那反映的是数据缺口而非可实现的增量。此时只给覆盖度,让读数的人自己判断。 */
+  var thin=(d.basis==='thin'), cov=(d.coverage_pct==null?null:+d.coverage_pct);
+  var k3=document.getElementById('k3'), k3s=document.getElementById('k3s'), bn=document.getElementById('basisNote');
+  if(thin){
+    k3.innerHTML='— <span class="u">%</span>';
+    if(k3s)k3s.textContent='该场景实绩样本不足,不作测算';
+  }else{
+    k3.innerHTML=(+d.uplift_pct||0).toFixed(1)+' <span class="u">%</span>';
+    if(k3s)k3s.textContent='潜力 ÷ 现有可调能力';
+  }
+  if(bn){
+    if(thin){
+      bn.style.display='block';
+      bn.innerHTML='<b style="color:var(--amber)">实绩覆盖偏低</b> · 全省 '+fmt(d.scope_users||0)+' 户中,仅 <b>'+
+        fmt(d.active_users||0)+'</b> 户在「'+name+'」场景下有过实际调节记录'+
+        (cov==null?'':'(覆盖 '+cov.toFixed(1)+'%)')+
+        '。此处的「未挖掘潜力」等于这些户的基准容量,反映的是<b>该场景缺少历史实绩</b>,'+
+        '不宜直接当作可兑现的增量;「相对已激活提升」因分母过小已不作展示。';
+    }else{ bn.style.display='none'; bn.innerHTML=''; }
+  }
+  document.getElementById('scnTag').textContent='当前:'+name+'场景';
+  document.getElementById('topTag').textContent=name+'场景';
+  var rows=(d.by_city||[]).map(function(c){return [c.city,+(+c.potentialWan).toFixed(1)];});
+  rows.sort(function(a,b){return a[1]-b[1];});
+  lastRows=rows;
+  cDist.setOption({
+    tooltip:tip({trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(56,189,248,.06)'}},valueFormatter:function(v){return v+' 万千瓦';}}),
+    grid:{left:6,right:54,top:10,bottom:6,containLabel:true},
+    xAxis:{type:'value',name:'万千瓦',nameTextStyle:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10},axisLine:{show:false},axisTick:{show:false}},
+    yAxis:{type:'category',data:rows.map(function(r){return r[0];}),axisLabel:{color:YL,fontSize:11.5},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    series:[{type:'bar',barWidth:'56%',data:rows.map(function(r,i){var hi=i>=rows.length-3;return {value:r[1],itemStyle:{borderRadius:[0,5,5,0],color:grad(hi?'rgba(45,212,191,.2)':'rgba(56,189,248,.14)',hi?'#2DD4BF':'#38BDF8')}};}),label:{show:true,position:'right',color:'#CFE0EE',fontSize:11,fontFamily:'Space Grotesk'}}]
+  },true);
+  var usAll=(d.top_users||[]).map(function(u){return {nm:u.userName||'',city:u.city||'',ind:u.industry||'',val:+(+u.potentialWan).toFixed(2)};}).filter(function(u){return u.val>0;}).sort(function(a,b){return b.val-a.val;});
+  lastUsersAll=usAll;
+  document.getElementById('topBody').innerHTML=usAll.slice(0,20).map(function(u,i){
+    return '<tr><td class="num" style="color:var(--ink-3)">'+(i+1)+'</td><td>'+u.nm+'</td><td><span class="muted">'+u.city+'</span></td><td>'+u.ind+'</td><td class="num accent">'+u.val.toFixed(2)+'</td></tr>';
+  }).join('');
+}
+/* 切场景:原来每次都先 render(key) 用内置数据画一遍再去请求,接口回来又画一遍 ——
+   一次点击数字动两回(实测切「迎峰度夏」:2,104 户 → 446 户,间隔 50ms 左右)。
+   现在只有两种情况才用内置数据:首屏(KPI 还是「—」、Top20 表还是空的,得先铺一版)、
+   以及这一发真取不到(接口报错/断网)。其余时候数字留着上一个场景的真值,新值到位一次性替换。
+   代次闸:连着点几个场景时请求并发发出,回来顺序不保证,回调只认最新一代。 */
+var _pRendered=false,_pGen=0;
+function go(key){
+  var g=++_pGen, s=SCN[key]||SCN.heat;
+  curKey=key;
+  document.getElementById('scnTag').textContent='当前:'+s.name+'场景';   /* 纯标签,立刻跟手 */
+  document.getElementById('topTag').textContent=s.name+'场景';
+  if(!_pRendered){ render(key); _pRendered=true; }
+  function fallback(){ if(g===_pGen) render(key); }
+  try{
+    VPP.api('/api/capacity/potential?scenario='+encodeURIComponent(key)).then(function(d){
+      if(g!==_pGen) return;
+      if(!d||d.error||!(d.by_city&&d.by_city.length)){ fallback(); return; }   /* 无效响应→回落内置 */
+      renderReal(d,key);
+    }).catch(fallback);
+  }catch(e){ fallback(); }
+}
+go('heat');
+</script>
+</body>
+</html>

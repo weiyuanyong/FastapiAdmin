@@ -3,11 +3,9 @@
     v-model="visible"
     :size="size"
     :direction="direction"
-    :with-header="showHeader"
     :show-close="false"
     :class="drawerClassMerged"
     destroy-on-close
-    :before-close="beforeClose"
     v-bind="drawerAttrs"
     @close="emit('close')"
     @opened="emit('opened')"
@@ -20,7 +18,7 @@
             <FaIconButton
               class="core-overlay-icon-btn"
               icon="ri:close-line"
-              @click="handleHeaderClose"
+              @click="visible = false"
             />
           </ElTooltip>
         </div>
@@ -70,8 +68,6 @@ interface Props {
   title?: string;
   size?: string | number;
   direction?: "rtl" | "ltr" | "ttb" | "btt";
-  /** 是否显示统一标题栏；系统设置等无标题抽屉设为 false */
-  showHeader?: boolean;
   /** 透传到 el-drawer 的 class */
   drawerClass?: string;
   /** 表单模式：detail 仅显示关闭；create/update 显示取消+确定 */
@@ -84,13 +80,10 @@ interface Props {
   cancelText?: string;
   /** 是否显示"提交并继续添加"按钮（仅 create 模式有效） */
   showSubmitAndContinue?: boolean;
-  /** 关闭前拦截（标题关闭、遮罩点击、Esc 都会走这里） */
-  beforeClose?: (done: () => void) => void;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   direction: "rtl",
-  showHeader: true,
   confirmText: "确定",
   cancelText: "取消",
   showSubmitAndContinue: false,
@@ -129,16 +122,6 @@ function onKeydown(e: KeyboardEvent) {
 
 onMounted(() => window.addEventListener("keydown", onKeydown));
 onUnmounted(() => window.removeEventListener("keydown", onKeydown));
-
-function handleHeaderClose() {
-  if (props.beforeClose) {
-    props.beforeClose(() => {
-      visible.value = false;
-    });
-    return;
-  }
-  visible.value = false;
-}
 
 const drawerClassMerged = computed(() => {
   const a = attrs.class;

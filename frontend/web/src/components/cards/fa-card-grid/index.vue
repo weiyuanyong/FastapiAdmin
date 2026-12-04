@@ -10,24 +10,18 @@
       <div v-if="loading && isEmpty" class="fa-card-grid__skeleton">
         <ElSkeleton animated>
           <template #template>
-            <ElRow :gutter="gutter">
-              <ElCol
-                v-for="i in skeletonItems"
-                :key="i"
-                :xs="xs"
-                :sm="sm"
-                :md="md"
-                :lg="lg"
-                :xl="xl"
-                class="mb-4"
-              >
+            <div
+              :style="{ gridTemplateColumns: `repeat(auto-fill, minmax(${cardMinWidth}, 1fr))` }"
+              class="grid gap-4"
+            >
+              <div v-for="i in skeletonCount" :key="i" :style="{ height: skeletonHeight }">
                 <ElSkeletonItem
                   variant="rect"
-                  class="w-full"
-                  :style="{ height: skeletonHeight, borderRadius: 'var(--custom-radius)' }"
+                  class="w-full h-full"
+                  style="border-radius: var(--custom-radius)"
                 />
-              </ElCol>
-            </ElRow>
+              </div>
+            </div>
           </template>
         </ElSkeleton>
       </div>
@@ -71,7 +65,7 @@
       <!-- 空状态：有数据时不能渲染，否则会盖在卡片上显示“暂无数据” -->
       <template v-if="isEmpty">
         <slot v-if="$slots.empty" name="empty" />
-        <FaEmptyState v-else icon="ri:inbox-line" :title="emptyText || t('common.noData')" />
+        <FaEmptyState v-else icon="ri:inbox-line" :title="emptyText" />
       </template>
     </ElScrollbar>
 
@@ -91,13 +85,10 @@
 
 <script setup lang="ts" generic="T extends Record<string, any>">
 import { computed } from "vue";
-import { useI18n } from "vue-i18n";
 import { ElCard, ElRow, ElCol, ElSkeleton, ElSkeletonItem, ElScrollbar } from "element-plus";
 import FaPagination from "@/components/tables/fa-pagination/index.vue";
 
 defineOptions({ name: "FaCardGrid" });
-
-const { t } = useI18n();
 
 /** 分页状态 */
 interface FaPaginationConfig {
@@ -140,7 +131,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
-  emptyText: "",
+  emptyText: "暂无数据",
   emptyImageSize: 60,
   pagination: undefined,
   paginationOptions: () => ({}),
@@ -156,7 +147,7 @@ const props = withDefaults(defineProps<Props>(), {
   bodyClass: "",
   footerClass: "",
   skeletonMinWidth: 320,
-  skeletonCount: undefined,
+  skeletonCount: 6,
   skeletonHeight: "340px",
 });
 
@@ -180,7 +171,7 @@ const mergedPaginationOptions = computed(() => ({
 
 const isEmpty = computed(() => !props.items?.length);
 const showPagination = computed(() => !!props.pagination);
-const skeletonItems = computed(() => props.skeletonCount ?? props.pagination?.size ?? 6);
+const cardMinWidth = computed(() => `${props.skeletonMinWidth}px`);
 
 function handlePaginationEvent(payload: { page: number; limit: number }) {
   const p = props.pagination;
@@ -221,25 +212,16 @@ function handlePaginationEvent(payload: { page: number; limit: number }) {
   border-top: 1px solid var(--el-border-color-lighter);
 }
 
-/* 统一卡片壳层：所有 FaCardGrid 页面共用 */
-.fa-card {
-  display: flex;
-  flex-direction: column;
-}
-
+/* 卡片紧凑布局 */
 .fa-card :deep(.el-card__header) {
-  min-height: 52px;
-  padding: 12px 16px;
+  padding: 8px 16px;
 }
 
 .fa-card :deep(.el-card__body) {
-  flex: 1;
-  padding: 14px 16px;
+  padding: 8px 16px;
 }
 
 .fa-card :deep(.el-card__footer) {
-  min-height: 48px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--el-border-color-lighter);
+  padding: 8px 16px;
 }
 </style>

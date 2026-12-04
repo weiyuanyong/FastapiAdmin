@@ -8,203 +8,77 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.enums import RedisInitKeyConfig
 from app.core.logger import logger
 from app.core.redis_crud import RedisCURD
+from app.core.security import decode_access_token
 from app.modules.system.log.model import LoginLogModel
 from app.modules.system.user.model import UserModel
 
-from .schema import (
-    DashboardStatsSchema,
-    LoginRecordItem,
-    LoginTrendItem,
-    OnlineOverviewSchema,
-    OnlineQueryParam,
-    RecentLoginItem,
-)
+from .schema import DashboardStatsSchema, LoginTrendItem, OnlineQueryParam, RecentLoginItem
 
 
 class OnlineService:
     """在线用户管理模块服务层"""
 
-    _ONLINE_INDEX = f"{RedisInitKeyConfig.ONLINE_SESSIONS.key}"
-    _ONLINE_READY = f"{RedisInitKeyConfig.ONLINE_SESSIONS.key}:ready"
-
     @staticmethod
-    async def _members(redis: Redis) -> list[str] | None:
-        try:
-            values = await redis.smembers(OnlineService._ONLINE_INDEX)
-        except (AttributeError, TypeError):
-            return None
-        except Exception:
-            logger.exception("读取在线索引失败，回退 SCAN")
-            return None
-        return [v.decode() if isinstance(v, bytes) else str(v) for v in (values or [])]
+    async def get_online_list(redis: Redis, search: OnlineQueryParam | None = None) -> list[dict]:
+        keys = await RedisCURD(redis).scan_keys(f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:*")
+        tokens = await RedisCURD(redis).mget(keys)
 
-    @staticmethod
-    async def _sadd(redis: Redis, *session_ids: str) -> None:
-        if not session_ids:
-            return
-        try:
-            await redis.sadd(OnlineService._ONLINE_INDEX, *session_ids)
-        except (AttributeError, TypeError):
-            pass
-        except Exception:
-            logger.exception("写入在线索引失败（不影响登录）")
-
-    @staticmethod
-    async def _srem(redis: Redis, *session_ids: str) -> None:
-        if not session_ids:
-            return
-        try:
-            await redis.srem(OnlineService._ONLINE_INDEX, *session_ids)
-        except (AttributeError, TypeError):
-            pass
-        except Exception:
-            logger.exception("移除在线索引失败（不影响会话操作）")
-
-    @staticmethod
-    async def _scan_session_ids(redis: Redis) -> list[str]:
-        keys = await RedisCURD(redis).scan_keys(f"{RedisInitKeyConfig.USER_SESSION.key}:*")
-        return [k.decode() if isinstance(k, bytes) else str(k) for k in keys]
-
-    @staticmethod
-    async def _rebuild_index(redis: Redis, keys: list[str]) -> None:
-        ids = [key.split(":")[-1] for key in keys]
-        await OnlineService._sadd(redis, *ids)
-        await RedisCURD(redis).set(OnlineService._ONLINE_READY, "1")
-
-    @staticmethod
-    async def get_online_list(
-        redis: Redis,
-        search: OnlineQueryParam | None = None,
-        db: AsyncSession | None = None,
-    ) -> list[dict]:
-        members = await OnlineService._members(redis)
-        ready = await RedisCURD(redis).get(OnlineService._ONLINE_READY)
-        if members is None:
-            # 测试替身/极旧客户端：退回 SCAN
-            keys = await OnlineService._scan_session_ids(redis)
-        elif not ready or not members:
-            # 上线后首次访问/索引被清空：回填已有 USER_SESSION，之后只读索引
-            scanned = await OnlineService._scan_session_ids(redis)
-            if scanned:
-                await OnlineService._rebuild_index(redis, scanned)
-            else:
-                await RedisCURD(redis).set(OnlineService._ONLINE_READY, "1")
-            keys = list(dict.fromkeys(scanned + [f"{RedisInitKeyConfig.USER_SESSION.key}:{sid}" for sid in members]))
-        else:
-            keys = [f"{RedisInitKeyConfig.USER_SESSION.key}:{sid}" for sid in members]
-        sessions = await RedisCURD(redis).mget(keys)
-
-        online_users: list[dict] = []
-        for key, raw in zip(keys, sessions, strict=True):
-            if not raw:
-                sid = (key.decode() if isinstance(key, bytes) else str(key)).split(":")[-1]
-                await OnlineService._srem(redis, sid)
+        online_users = []
+        for key, token in zip(keys, tokens, strict=True):
+            if not token:
                 continue
-            key_str = key.decode() if isinstance(key, bytes) else key
-            session_id = key_str.split(":")[-1]
             try:
-                data = json.loads(raw)
-                if not data.get("session_id"):
-                    data["session_id"] = session_id
-                online_users.append(data)
+                payload = decode_access_token(token=token)
+                session_id = payload.sub
+
+                # 从 Redis 读取完整会话信息
+                raw = await RedisCURD(redis).get(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}")
+                if not raw:
+                    continue
+                session_info = json.loads(raw)
+
+                # 内联搜索匹配逻辑
+                if search:
+                    # 查询参数在 FastAPI 层是 str；兼容旧调用方传入 ("op", value) 的形式
+                    def _kw(value: object) -> str:
+                        if isinstance(value, tuple) and len(value) > 1:
+                            return str(value[1]).strip("%")
+                        return str(value).strip("%")
+
+                    if search.name:
+                        kw = _kw(search.name)
+                        if kw.lower() not in session_info.get("name", "").lower():
+                            continue
+                    if search.ipaddr:
+                        kw = _kw(search.ipaddr)
+                        if kw not in session_info.get("ipaddr", ""):
+                            continue
+                    if search.login_location:
+                        kw = _kw(search.login_location)
+                        if kw.lower() not in session_info.get("login_location", "").lower():
+                            continue
+
+                online_users.append(session_info)
             except Exception:
-                # 会话 JSON 损坏：清理同一会话的关联键
-                await OnlineService._srem(redis, session_id)
+                # token 已过期或无效，清理 Redis 中的脏数据
+                key_str = key.decode() if isinstance(key, bytes) else key
+                session_id = key_str.split(":")[-1]
                 await RedisCURD(redis).delete(key_str)
                 await RedisCURD(redis).delete(f"{RedisInitKeyConfig.REFRESH_TOKEN.key}:{session_id}")
-                await RedisCURD(redis).delete(f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}")
+                await RedisCURD(redis).delete(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}")
                 continue
 
-        # 在线列表展示实时用户资料，避免昵称/手机号等仍显示登录时的快照
-        if db is not None and online_users:
-            user_ids = {item.get("user_id") for item in online_users if item.get("user_id")}
-            users = (
-                await db.execute(
-                    select(UserModel).where(
-                        UserModel.id.in_(user_ids), UserModel.is_deleted.is_(False)
-                    )
-                )
-            ).scalars().all()
-            user_map = {user.id: user for user in users}
-            cleaned: list[dict] = []
-            for item in online_users:
-                live = user_map.get(item.get("user_id"))
-                if live is None:
-                    session_id = item.get("session_id")
-                    if session_id:
-                        await RedisCURD(redis).delete(f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}")
-                        await RedisCURD(redis).delete(f"{RedisInitKeyConfig.REFRESH_TOKEN.key}:{session_id}")
-                        await RedisCURD(redis).delete(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}")
-                    continue
-                item.update(
-                    {
-                        "name": live.name,
-                        "user_name": live.username,
-                        "mobile": live.mobile,
-                        "email": live.email,
-                        "avatar": live.avatar,
-                        "user_status": live.status,
-                        "dept_id": live.dept_id,
-                        "is_superuser": live.is_superuser,
-                    }
-                )
-                cleaned.append(item)
-            online_users = cleaned
-
-        if search:
-            def _kw(value: object) -> str:
-                if isinstance(value, tuple) and len(value) > 1:
-                    return str(value[1]).strip("%")
-                return str(value).strip("%")
-
-            if search.name:
-                kw = _kw(search.name).lower()
-                online_users = [item for item in online_users if kw in item.get("name", "").lower()]
-            if search.ipaddr:
-                kw = _kw(search.ipaddr)
-                online_users = [item for item in online_users if kw in item.get("ipaddr", "")]
-            if search.login_location:
-                kw = _kw(search.login_location).lower()
-                online_users = [
-                    item for item in online_users
-                    if kw in item.get("login_location", "").lower()
-                ]
-
-        # 会话刚创建或旧会话可能没有 login_time，不能拿 None 参与字符串比较
-        online_users.sort(key=lambda x: x.get("login_time") or "", reverse=True)
-
-        # 在线列表是公开运维视图：裁剪内部会话字段，避免 pwd_fingerprint/权限快照等外泄。
-        public_fields = (
-            "session_id", "user_id", "is_superuser", "user_status", "name", "user_name",
-            "dept_id", "mobile", "email", "gender", "avatar", "ipaddr", "login_location",
-            "os", "browser", "login_time", "login_type",
-        )
-        return [{key: item.get(key) for key in public_fields} for item in online_users]
+        online_users.sort(key=lambda x: x.get("login_time", ""), reverse=True)
+        return online_users
 
     @staticmethod
-    async def get_current_user_sessions(
-        redis: Redis, user_id: int, db: AsyncSession | None = None
-    ) -> list[dict]:
+    async def get_current_user_sessions(redis: Redis, user_id: int) -> list[dict]:
         """获取当前用户的在线会话列表"""
-        all_online = await OnlineService.get_online_list(redis, db=db)
+        all_online = await OnlineService.get_online_list(redis)
         return [s for s in all_online if s.get("user_id") == user_id]
 
     @staticmethod
     async def delete_online(redis: Redis, session_id: str) -> None:
-        session_key = f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}"
-        raw_session = await RedisCURD(redis).get(session_key)
-        user_id = None
-        if raw_session:
-            try:
-                user_id = json.loads(raw_session).get("user_id")
-            except Exception:
-                user_id = None
-        if user_id:
-            try:
-                await redis.srem(f"{RedisInitKeyConfig.USER_SESSIONS.key}:{user_id}", session_id)
-            except (AttributeError, TypeError):
-                pass
-        await OnlineService._srem(redis, session_id)
         await RedisCURD(redis).delete(f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}")
         await RedisCURD(redis).delete(f"{RedisInitKeyConfig.REFRESH_TOKEN.key}:{session_id}")
         await RedisCURD(redis).delete(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}")
@@ -212,97 +86,10 @@ class OnlineService:
 
     @staticmethod
     async def clear_online(redis: Redis) -> None:
-        await OnlineService._srem(redis, *await OnlineService._members(redis) or [])
-        await RedisCURD(redis).delete(OnlineService._ONLINE_INDEX)
-        await RedisCURD(redis).delete(OnlineService._ONLINE_READY)
         await RedisCURD(redis).clear(f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:*")
         await RedisCURD(redis).clear(f"{RedisInitKeyConfig.REFRESH_TOKEN.key}:*")
         await RedisCURD(redis).clear(f"{RedisInitKeyConfig.USER_SESSION.key}:*")
-        await RedisCURD(redis).clear(f"{RedisInitKeyConfig.USER_SESSIONS.key}:*")
         logger.info("清除所有在线用户会话成功")
-
-    @staticmethod
-    async def get_overview(db: AsyncSession, redis: Redis) -> OnlineOverviewSchema:
-        """在线页概览：活跃会话来自 Redis，登录统计来自登录日志。"""
-        sessions = await OnlineService.get_online_list(redis, db=db)
-        online_users = len({item.get("user_id") for item in sessions if item.get("user_id")})
-
-        today_start = datetime.combine(date.today(), datetime.min.time())
-        week_start = today_start - timedelta(days=6)
-
-        def _count(*conditions) -> object:
-            return select(func.count()).select_from(LoginLogModel).where(*conditions)
-
-        today_login = (await db.execute(_count(LoginLogModel.created_time >= today_start))).scalar() or 0
-        today_unique = (
-            await db.execute(
-                select(func.count(func.distinct(LoginLogModel.username))).select_from(LoginLogModel).where(
-                    LoginLogModel.created_time >= today_start,
-                    LoginLogModel.status == 1,
-                )
-            )
-        ).scalar() or 0
-        today_failed = (
-            await db.execute(_count(LoginLogModel.created_time >= today_start, LoginLogModel.status == 2))
-        ).scalar() or 0
-        week_new = (
-            await db.execute(
-                select(func.count()).select_from(UserModel).where(
-                    UserModel.is_deleted.is_(False),
-                    UserModel.created_time >= week_start,
-                )
-            )
-        ).scalar() or 0
-
-        return OnlineOverviewSchema(
-            online_sessions=len(sessions),
-            online_users=online_users,
-            today_login_count=today_login,
-            today_unique_users=today_unique,
-            today_failed_count=today_failed,
-            week_new_users=week_new,
-        )
-
-    @staticmethod
-    async def get_login_records(
-        db: AsyncSession,
-        *,
-        page_no: int,
-        page_size: int,
-        username: str | None = None,
-    ) -> tuple[list[LoginRecordItem], int]:
-        """分页查询登录日志，只读展示。"""
-        conditions = [LoginLogModel.is_deleted.is_(False)]
-        if username:
-            conditions.append(LoginLogModel.username.like(f"%{username.strip()}%"))
-
-        total = (
-            await db.execute(select(func.count()).select_from(LoginLogModel).where(*conditions))
-        ).scalar() or 0
-        rows = (
-            await db.execute(
-                select(LoginLogModel)
-                .where(*conditions)
-                .order_by(LoginLogModel.created_time.desc(), LoginLogModel.id.desc())
-                .offset((page_no - 1) * page_size)
-                .limit(page_size)
-            )
-        ).scalars().all()
-        items = [
-            LoginRecordItem(
-                id=row.id,
-                username=row.username,
-                status=row.status,
-                login_ip=row.login_ip,
-                login_location=row.login_location,
-                request_os=row.request_os,
-                request_browser=row.request_browser,
-                msg=row.msg,
-                created_time=row.created_time,
-            )
-            for row in rows
-        ]
-        return items, total
 
     @staticmethod
     async def get_dashboard_stats(db: AsyncSession, redis: Redis) -> DashboardStatsSchema:
@@ -311,7 +98,7 @@ class OnlineService:
         # trend 要求「含今天共 7 天」，所以起点是 6 天前，不是 7 天前
         week_start = today_start - timedelta(days=6)
 
-        online_count = len(await OnlineService.get_online_list(redis, db=db))
+        online_count = len(await OnlineService.get_online_list(redis))
 
         users_sql = select(func.count()).select_from(UserModel).where(UserModel.is_deleted.is_(False))
         user_count = (await db.execute(users_sql)).scalar() or 0

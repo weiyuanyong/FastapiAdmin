@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>用户详情 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.userhd{padding:18px 22px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.userhd .uav{width:54px;height:54px;border-radius:14px;display:grid;place-items:center;font-size:24px;color:#04101c;background:linear-gradient(135deg,var(--cyan),var(--teal));flex:0 0 auto}
+.userhd .un{font-size:21px;font-weight:600;color:var(--ink)}
+.userhd .uno{font-family:var(--mono);font-size:12.5px;color:var(--ink-3);margin-top:3px}
+.infogrid{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:16px}
+.infocard{padding:13px 15px;display:flex;flex-direction:column;gap:6px}
+.infocard .l{font-size:11px;color:var(--ink-3);letter-spacing:.04em}
+.infocard .v{font-family:var(--mono);font-size:18px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.infocard .v.txt{font-family:"Inter",sans-serif;font-size:15px}
+.scenebadges{display:flex;gap:10px;flex-wrap:wrap}
+.sbadge{display:inline-flex;align-items:center;gap:7px;padding:7px 14px;border-radius:10px;font-size:13px;font-weight:500;border:1px solid var(--bd);color:var(--ink-3);background:var(--sunken)}
+.sbadge.on{color:var(--ink)}
+.sbadge.on.mp{background:rgba(56,189,248,.14);border-color:rgba(56,189,248,.45)}
+.sbadge.on.dr{background:rgba(246,184,60,.14);border-color:rgba(246,184,60,.45)}
+.sbadge.on.mt{background:rgba(155,140,250,.14);border-color:rgba(155,140,250,.45)}
+.sbadge .dt{width:9px;height:9px;border-radius:50%;background:currentColor}
+.pager{display:flex;align-items:center;gap:8px;padding:12px 16px;justify-content:flex-end;flex-wrap:wrap}
+.pager .info{font-size:12px;color:var(--ink-3);margin-right:auto}
+.pg{min-width:30px;height:30px;padding:0 8px;border-radius:8px;border:1px solid var(--bd);background:var(--sunken);color:var(--ink-2);font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-family:var(--mono)}
+.pg:hover:not(:disabled){border-color:var(--cyan);color:var(--ink)}
+.pg.on{background:linear-gradient(135deg,rgba(56,189,248,.9),rgba(45,212,191,.8));color:#04101c;font-weight:600;border:0}
+.pg:disabled{opacity:.35;cursor:not-allowed}
+.tag-pill{display:inline-block;padding:1px 9px;border-radius:999px;font-size:11px;font-weight:500}
+
+/* ===== 用户切换器:自绘下拉(替代原生 datalist),支持模糊搜索/键盘选择/就地切换 ===== */
+.upbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px;position:relative;z-index:60}
+.upcur{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2);max-width:100%;
+  background:var(--sunken);border:1px solid var(--bd);border-radius:999px;padding:5px 13px}
+.upcur .dot{width:6px;height:6px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal);flex:0 0 auto}
+.upcur b{color:var(--ink);font-weight:600;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.upcur code{font-family:var(--mono);font-size:11.5px;color:var(--cyan)}
+.upbox{position:relative;flex:1;min-width:250px;max-width:440px}
+.upbox .ico{position:absolute;left:11px;top:50%;transform:translateY(-50%);font-size:12.5px;color:var(--ink-3);pointer-events:none}
+.upbox input{width:100%;padding:9px 30px 9px 31px;border-radius:10px;border:1px solid var(--bd);
+  background:var(--glass-2);color:var(--ink);font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s}
+.upbox input:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(56,189,248,.14)}
+.upbox input::placeholder{color:var(--ink-3)}
+.upclr{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:18px;height:18px;border-radius:50%;
+  display:none;align-items:center;justify-content:center;font-size:12px;line-height:1;color:var(--ink-3);
+  cursor:pointer;background:var(--sunken-2)}
+.upclr:hover{color:var(--ink);background:var(--sunken)}
+.upbox.filled .upclr{display:flex}
+.uppanel{position:absolute;left:0;right:0;top:calc(100% + 7px);z-index:80;overflow:hidden;
+  /* 不透明底 + 不用 backdrop-filter:面板下面压着三张 echarts 画布,毛玻璃要每帧重采样,输入时明显掉帧 */
+  background:var(--bg-2);border:1px solid var(--bd);border-radius:12px;
+  box-shadow:0 22px 54px -18px rgba(0,0,0,.62);
+  opacity:0;transform:translateY(-6px);pointer-events:none;transition:opacity .13s,transform .13s}
+.uppanel.show{opacity:1;transform:translateY(0);pointer-events:auto}
+.uphd{display:flex;align-items:center;gap:6px;padding:8px 12px;font-size:10.5px;letter-spacing:.06em;
+  color:var(--ink-3);border-bottom:1px solid var(--bd-2)}
+.uphd .n{margin-left:auto;font-family:var(--mono)}
+.uplist{max-height:308px;overflow-y:auto;overscroll-behavior:contain;contain:content}
+.uprow{display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--bd-2)}
+.uprow:last-child{border-bottom:none}
+.uprow:hover{background:rgba(56,189,248,.09)}
+.uprow.on{background:rgba(56,189,248,.15)}
+.uprow.cur .un::after{content:'当前';font-size:10px;color:var(--teal);margin-left:7px;
+  border:1px solid rgba(45,212,191,.4);border-radius:999px;padding:1px 6px}
+.uprow .un{font-size:13px;color:var(--ink);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uprow .un em{font-style:normal;color:var(--cyan);font-weight:600}
+.uprow .ut{font-size:10.5px;color:var(--ink-2);background:var(--sunken);border:1px solid var(--bd-2);
+  border-radius:999px;padding:2px 8px;white-space:nowrap;flex:0 1 auto;
+  /* 行业名可以很长(如"电力、热力、燃气及水的生产和供应业"),给它封顶,户名优先占位 */
+  max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.uprow .un{flex:1 1 auto}
+.uprow .uno{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);flex:0 0 auto}
+.upmsg{padding:17px 14px;text-align:center;font-size:12px;color:var(--ink-3);line-height:1.75}
+.upmsg b{display:block;color:var(--ink-2);font-weight:600;margin-bottom:3px}
+.upsk{padding:6px 12px 10px}
+.upsk i{display:block;height:11px;border-radius:5px;margin:8px 0;
+  background:linear-gradient(90deg,var(--sunken) 25%,var(--sunken-2) 37%,var(--sunken) 63%);
+  background-size:400% 100%;animation:upsh 1.3s ease infinite}
+@keyframes upsh{0%{background-position:100% 0}100%{background-position:-100% 0}}
+.uptoast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(10px);z-index:1600;
+  /* 原来是 --glass-2(深 .66 / 浅 .86)+ backdrop-filter,底下内容仍会透上来。浮层必须不透明:
+     改用 --bg-2(深 #0A1424 / 浅 #F4F7FC,两套主题都不透明);走变量不写死色值,免得被 recolorStyles 翻色。 */
+  background:var(--bg-2);border:1px solid rgba(45,212,191,.42);border-radius:11px;padding:10px 18px;
+  font-size:12.5px;color:var(--ink);box-shadow:0 18px 40px -16px rgba(0,0,0,.6);
+  opacity:0;pointer-events:none;transition:opacity .22s,transform .22s}
+.uptoast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.uptoast b{color:var(--teal)}
+.upbusy{opacity:.45;transition:opacity .18s}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>用户详情</h1><span class="desc">单用户可调能力画像 · 24h 走廊 · 响应效果 · 历史记录</span>
+      <span class="sp"></span>
+      <a class="btn sm" href="capacity__capacity-users.html">‹ 返回用户明细</a>
+    </div>
+
+    <!-- 用户头卡 -->
+    <div class="glass userhd" style="margin-bottom:16px">
+      <div class="uav" id="uav">龙</div>
+      <div>
+        <div class="un"><span id="uname">浙江龙盛集团股份有限公司</span> <span class="badge ok" style="vertical-align:middle;margin-left:8px">✓ 合规用户</span></div>
+        <!-- 接入点只在确有取值时才显示(见 setAccess):真实用户走 /api/capacity/user-detail,
+             该接口没有接入点字段,以前会退到一个占位字面量「110kV 接入变」,读起来不知所云。
+             原来这行末尾还写死了「容量等级 大工业」—— 无任何数据来源、对所有用户恒定,
+             且「大工业」是用电类别不是容量等级,一并去掉。 -->
+        <div class="uno">用户编号 <b id="uno">ZJ-HZ-0312</b><span id="uaccWrap"> · 接入点 <span id="uaccess">110kV 龙盛变</span></span></div>
+      </div>
+      <span class="sp" style="flex:1"></span>
+      <div class="scenebadges">
+        <span class="sbadge on mp" id="bMp"><span class="dt"></span>移峰填谷</span>
+        <span class="sbadge on dr" id="bDr"><span class="dt"></span>需求响应</span>
+        <span class="sbadge mt" id="bMt"><span class="dt"></span>集中检修</span>
+      </div>
+    </div>
+
+    <!-- 信息卡组 -->
+    <div class="infogrid">
+      <div class="glass infocard"><div class="l">所属地市</div><div class="v txt" id="iCity">杭州市</div></div>
+      <div class="glass infocard"><div class="l">所属行业</div><div class="v txt" id="iInd">化工</div></div>
+      <div class="glass infocard"><div class="l">可调电力上限</div><div class="v" id="iUp">38.6 <span style="font-size:11px;color:var(--ink-2)">万千瓦</span></div></div>
+      <div class="glass infocard"><div class="l">可调电力下限</div><div class="v" id="iLo">6.2 <span style="font-size:11px;color:var(--ink-2)">万千瓦</span></div></div>
+      <div class="glass infocard"><div class="l">历史参与总次数</div><div class="v" id="iCnt">47 <span style="font-size:11px;color:var(--ink-2)">次</span></div></div>
+      <div class="glass infocard"><div class="l">最近参与日期</div><div class="v" style="font-size:15px" id="iLast">2026-06-26</div></div>
+    </div>
+
+    <!-- 24h 走廊 + 响应效果 -->
+    <div class="grid" style="grid-template-columns:1.6fr 1fr;margin-bottom:16px">
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">24 小时可调走廊</span><span class="en">Corridor</span><span class="sp"></span></div>
+        <div class="pb"><div class="chart" id="c_corridor" style="height:300px"></div></div>
+      </div>
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">响应效果统计</span><span class="en">Effect</span></div>
+        <div class="pb"><div class="chart" id="c_effect" style="height:300px"></div></div>
+      </div>
+    </div>
+
+    <!-- 历史参与记录 -->
+    <div class="glass panel">
+      <div class="ph"><span class="bar"></span><span class="t">历史参与记录</span><span class="en">History</span><span class="sp"></span><span class="muted" style="font-size:12px">累计 <b style="color:var(--cyan);font-family:var(--mono)" id="histTotal">47</b> 次</span></div>
+      <div class="pb" style="padding:6px 0 0">
+        <table class="vtable">
+          <thead><tr><th class="num">序号</th><th>事件日期</th><th>参与场景</th><th>响应时段</th><th class="num">实际可调能力(万千瓦)</th><th>结果</th></tr></thead>
+          <tbody id="tbHist"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <span class="info" id="histInfo">显示 1-20 条,共 47 条</span>
+        <span class="pg" id="histPrev">‹</span>
+        <span id="histPages"></span>
+        <span class="pg" id="histNext">›</span>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="proto-badge">真实数据接入</div>
+
+<script>window.VPP_PAGE={page:'cap-detail',crumb:['可调能力','用户明细','浙江**集团']};</script>
+<script src="vpp-shell.js"></script>
+<script>
+var AX='rgba(140,170,225,.10)', AT='#7E90B0', YL='#AEBED6';
+function grad(a,b,v){return new echarts.graphic.LinearGradient(0,0,v?0:1,v?1:0,[{offset:0,color:a},{offset:1,color:b}]);}
+function tip(o){o.backgroundColor='rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px;backdrop-filter:blur(4px)';return o;}
+
+/* ===== 用户档案库(?userNo= 回显) ===== */
+var CCMAP={HZ:'杭州',NB:'宁波',WZ:'温州',SX:'绍兴',JX:'嘉兴',JH:'金华',TZ:'台州',HU:'湖州',QZ:'衢州',LS:'丽水',ZS:'舟山'};
+var PROFILE={
+  'ZJ-HZ-0312':{name:'浙江**股份有限公司',city:'杭州',ind:'化工',scenes:['mp','dr'],up:38.6,lo:6.2,cnt:47,last:'2026-06-26',acc:'110kV 龙盛变'},
+  'ZJ-HZ-0218':{name:'杭州**集团有限公司',city:'杭州',ind:'黑色金属',scenes:['mp','dr','mt'],up:32.4,lo:5.1,cnt:38,last:'2026-06-24',acc:'220kV 半山变'},
+  'ZJ-QZ-0106':{name:'**集团有限公司',city:'衢州',ind:'化工',scenes:['dr','mt'],up:29.7,lo:4.8,cnt:31,last:'2026-06-21',acc:'110kV 巨化变'},
+  'ZJ-NB-0455':{name:'**股份有限公司',city:'宁波',ind:'有色金属',scenes:['mp'],up:24.1,lo:3.6,cnt:27,last:'2026-06-18',acc:'110kV 海亮变'},
+  'ZJ-HZ-0521':{name:'**石化股份有限公司',city:'杭州',ind:'石化',scenes:['mp','dr'],up:22.8,lo:3.4,cnt:35,last:'2026-06-26',acc:'220kV 荣盛变'},
+  'ZJ-JX-0177':{name:'浙江**股份有限公司',city:'嘉兴',ind:'有色金属',scenes:['mp','mt'],up:19.3,lo:2.9,cnt:22,last:'2026-06-15',acc:'110kV 华友变'},
+  'ZJ-NB-0388':{name:'**水泥有限公司',city:'宁波',ind:'建材',scenes:['dr'],up:16.2,lo:2.6,cnt:18,last:'2026-06-12',acc:'110kV 中大变'},
+  'ZJ-NB-0290':{name:'宁波**钢铁有限公司',city:'宁波',ind:'黑色金属',scenes:['mp','mt'],up:15.4,lo:2.3,cnt:29,last:'2026-06-24',acc:'220kV 甬钢变'},
+  'ZJ-SX-0142':{name:'绍兴**石化有限公司',city:'绍兴',ind:'石化',scenes:['mp','dr'],up:14.8,lo:2.2,cnt:24,last:'2026-06-21',acc:'110kV 远东变'},
+  'ZJ-WZ-0233':{name:'温州**电器股份有限公司',city:'温州',ind:'电气机械',scenes:['dr'],up:13.5,lo:2.0,cnt:16,last:'2026-06-18',acc:'110kV 正泰变'},
+  'ZJ-SX-0076':{name:'绍兴**集团',city:'绍兴',ind:'纺织印染',scenes:['mp','dr'],up:11.7,lo:1.7,cnt:33,last:'2026-06-26',acc:'110kV 柯桥变'}
+};
+var SMAP={移峰:'mp',响应:'dr',检修:'mt'};
+function buildProfile(no){
+  if(PROFILE[no])return PROFILE[no];
+  var m=/^ZJ-([A-Z]{2})-/.exec(no||''); var city=(m&&CCMAP[m[1]])||'杭州';
+  return {name:city+'工商业用户 '+(no||''),city:city,ind:'通用工业',scenes:['mp','dr'],up:12.0,lo:1.8,cnt:23,last:'2026-06-20',acc:''};   /* 接入点无数据来源,留空由 setAccess 隐藏该字段 */
+}
+
+var qs=new URLSearchParams(location.search);
+var userNo=qs.get('userNo')||'3304830001828';  /* 默认落到真实用户(可被切换器/?userNo= 覆盖) */
+var P=buildProfile(userNo);
+document.getElementById('uno').textContent=userNo;
+document.getElementById('uname').textContent=P.name;
+document.getElementById('uav').textContent=P.name.charAt(0);
+/* 有值才显示「· 接入点 xxx」,没值整段隐藏,避免出现半句话 */
+function setAccess(v){
+  var w=document.getElementById('uaccWrap'), t=document.getElementById('uaccess');
+  if(!w||!t)return;
+  if(v){t.textContent=v;w.style.display='';}else{t.textContent='';w.style.display='none';}
+}
+setAccess(P.acc);
+document.getElementById('iCity').textContent=P.city+'市';
+document.getElementById('iInd').textContent=P.ind;
+document.getElementById('iUp').innerHTML=P.up.toFixed(1)+' <span style="font-size:11px;color:var(--ink-2)">万千瓦</span>';
+document.getElementById('iLo').innerHTML=P.lo.toFixed(1)+' <span style="font-size:11px;color:var(--ink-2)">万千瓦</span>';
+document.getElementById('iCnt').innerHTML=P.cnt+' <span style="font-size:11px;color:var(--ink-2)">次</span>';
+document.getElementById('iLast').textContent=P.last;
+document.getElementById('histTotal').textContent=P.cnt;
+/* 场景 badge 高亮按数据 */
+[['mp','bMp'],['dr','bDr'],['mt','bMt']].forEach(function(t){
+  document.getElementById(t[1]).classList.toggle('on',P.scenes.indexOf(t[0])>=0);
+});
+
+/* 24h 可调走廊:上限/下限两线 */
+var hrs=[];for(var i=0;i<24;i++){hrs.push((i<10?'0'+i:i)+':00');}
+var up=[],lo=[];
+for(var i=0;i<24;i++){
+  var base=22+16*Math.sin((i-8)/24*Math.PI*2); // 白天高
+  up.push(+(base+ (i>=9&&i<=21?14:6)).toFixed(1));
+  lo.push(+(4+2*Math.sin((i-8)/24*Math.PI*2)).toFixed(1));
+}
+/* ── 本页浅色分类色板 ─────────────────────────────────────────────
+   走廊两条线与环图三个扇形原来只有深色主题那一套值,浅色下由图表色板通道降到 -600 档
+   (#0284C7 4.10 / #0D9488 3.74 / #C86A08 3.80 / #8B5CF6 4.23)。线还好,环图是个 22% 厚的
+   实心圆环,占了右半张卡的全部视觉重量,这一档压上去就偏重。
+   统一降到白底 2.8:1(与行业维度同一口径),保留色相饱和度不变,反解 HSL 的 L。
+   取值输出成 hsl(),不在 TOKENS/CHART 表内,重着色通道不会二次改动 —— 也因此
+   切主题必须自己重画,见文件末尾的 vpp:themechange。 */
+var UTC=2.8;
+function _uLight(){try{return !!(document.body&&document.body.classList.contains('light'))||localStorage.getItem('vpp_theme')==='light';}catch(e){return !!(document.body&&document.body.classList.contains('light'));}}
+function UC(hex){return _uLight()?VPP_TONE(hex,UTC):hex;}
+
+var cc=echarts.init(document.getElementById('c_corridor'));
+cc.setOption({
+  tooltip:tip({trigger:'axis',valueFormatter:function(v){return v+' 万千瓦';}}),
+  legend:{top:0,right:6,itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:['可调上限','可调下限']},
+  grid:{left:6,right:14,top:30,bottom:6,containLabel:true},
+  xAxis:{type:'category',data:hrs,boundaryGap:false,axisLabel:{color:AT,fontSize:10,interval:2},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+  yAxis:{type:'value',name:'万千瓦',nameTextStyle:{color:AT,fontSize:10},splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10}},
+  series:[
+    {name:'可调上限',type:'line',data:up,smooth:true,symbol:'none',lineStyle:{width:2.4,color:UC('#38BDF8')},
+      areaStyle:{color:grad('rgba(56,189,248,.22)','rgba(56,189,248,.01)',1)}},
+    {name:'可调下限',type:'line',data:lo,smooth:true,symbol:'none',lineStyle:{width:2.2,color:UC('#2DD4BF')},
+      areaStyle:{color:grad('rgba(45,212,191,.16)','rgba(45,212,191,.01)',1)}}
+  ]
+});
+
+/* 响应效果 环图 */
+var ce=echarts.init(document.getElementById('c_effect'));
+function effOpt(){return {
+  tooltip:tip({trigger:'item',formatter:'{b}<br/>{c}% 占比'}),
+  legend:{bottom:4,left:'center',icon:'circle',itemWidth:8,itemHeight:8,textStyle:{color:AT,fontSize:11.5}},
+  series:[{type:'pie',radius:['52%','74%'],center:['50%','44%'],itemStyle:{borderColor:'#070D18',borderWidth:3},
+    label:{show:true,position:'center',formatter:'响应效果',color:'#CFE0EE',fontSize:13,lineHeight:18},
+    data:[
+      {name:'移峰填谷',value:59.6,itemStyle:{color:UC('#38BDF8')}},
+      {name:'需求响应',value:29.8,itemStyle:{color:UC('#F6B83C')}},
+      {name:'集中检修',value:10.6,itemStyle:{color:UC('#9B8CFA')}}
+    ]}]
+};}
+ce.setOption(effOpt());
+/* 切主题重画:上面 UC() 生成的 hsl() 值不在 TOKENS/CHART 表内,重着色通道够不着 */
+window.addEventListener('vpp:themechange',function(){setTimeout(function(){
+  try{ce.setOption(effOpt(),true);}catch(e){}
+  try{cc.setOption({series:[{lineStyle:{color:UC('#38BDF8')}},{lineStyle:{color:UC('#2DD4BF')}}]});}catch(e){}
+},0);});
+
+/* 历史记录表:按 cnt 生成全量记录,真分页 */
+var SNM={mp:'移峰填谷',dr:'需求响应',mt:'集中检修'};
+var SCN={'移峰填谷':'<span class="tag-pill" style="background:rgba(56,189,248,.14);color:var(--cyan)">移峰</span>',
+         '需求响应':'<span class="tag-pill" style="background:rgba(246,184,60,.14);color:var(--amber)">响应</span>',
+         '集中检修':'<span class="tag-pill" style="background:rgba(155,140,250,.14);color:var(--violet)">检修</span>'};
+var SLOT={mp:['18:30-20:30','19:00-21:00','10:00-12:00'],dr:['14:00-16:00','20:00-22:00','13:30-15:30'],mt:['09:00-17:00','08:00-16:00','10:00-18:00']};
+var uScenes=P.scenes.slice(); if(!uScenes.length)uScenes=['mp'];
+/* 生成全量历史(共 P.cnt 条) */
+var HALL=[];var base=new Date(2026,5,26);
+for(var i=0;i<P.cnt;i++){
+  var sk=uScenes[i%uScenes.length];
+  var slots=SLOT[sk], slot=slots[i%slots.length];
+  var val=Math.max(P.lo+0.5,(P.up - (i%9)*0.9 + (i%3)*0.6)).toFixed(1);
+  var ok=!(i%6===5);
+  var dd=new Date(base); dd.setDate(base.getDate()-i*5);
+  var ds=dd.getFullYear()+'-'+('0'+(dd.getMonth()+1)).slice(-2)+'-'+('0'+dd.getDate()).slice(-2);
+  HALL.push({idx:i+1,date:ds,scene:SNM[sk],slot:slot,val:val,ok:ok});
+}
+var hState={page:1,size:20};
+function renderHist(){
+  var tot=HALL.length, pages=Math.max(1,Math.ceil(tot/hState.size));
+  if(hState.page>pages)hState.page=pages;
+  var st=(hState.page-1)*hState.size, pg=HALL.slice(st,st+hState.size);
+  document.getElementById('tbHist').innerHTML=pg.map(function(h){
+    var res=h.ok?'<span class="badge ok">达标</span>':'<span class="badge warn">部分达标</span>';
+    return '<tr><td class="num">'+h.idx+'</td><td style="font-family:var(--mono)">'+h.date+'</td><td>'+SCN[h.scene]+'</td><td style="font-family:var(--mono)">'+h.slot+'</td><td class="num">'+h.val+'</td><td>'+res+'</td></tr>';
+  }).join('');
+  document.getElementById('histInfo').textContent='显示 '+(tot?st+1:0)+'-'+Math.min(st+hState.size,tot)+' 条,共 '+tot+' 条';
+  var ph='';for(var i=1;i<=pages;i++){ph+='<span class="pg'+(i===hState.page?' on':'')+'" data-p="'+i+'">'+i+'</span>';}
+  document.getElementById('histPages').innerHTML=ph;
+  document.querySelectorAll('#histPages .pg').forEach(function(b){b.onclick=function(){hState.page=+this.dataset.p;renderHist();};});
+  document.getElementById('histPrev').classList.toggle('disabled',hState.page<=1);
+  document.getElementById('histNext').classList.toggle('disabled',hState.page>=pages);
+}
+document.getElementById('histPrev').onclick=function(){if(hState.page>1){hState.page--;renderHist();}};
+document.getElementById('histNext').onclick=function(){var pages=Math.ceil(HALL.length/hState.size);if(hState.page<pages){hState.page++;renderHist();}};
+renderHist();
+window.addEventListener('resize',function(){cc.resize();});
+</script>
+<script src="assets/vpp-api.js"></script>
+<script>
+/* ===== 真实后端接入(优先取真值,失败回落上方临时画像/历史) =====
+   档案:/api/capacity/user-detail?name=<userNo>(回环按户号过滤到 1 条)→ 头卡/信息卡/场景徽章
+   历史:/api/capacity/user-events?userNo=<userNo>(需登录)→ 历史参与记录表;失败保留临时生成记录。 */
+(function(){
+  if(!(window.VPP && VPP.api && VPP.ready) || !userNo) return;
+  var PLAN2K={'移峰填谷':'mp','需求响应':'dr','集中检修':'mt'};
+  function num(x){var v=Number(x);return isFinite(v)?v:NaN;}
+  function setNum(id,v,unit){var e=document.getElementById(id);if(!e)return;var n=num(v);if(!isNaN(n))e.innerHTML=n.toLocaleString('zh-CN',{maximumFractionDigits:2})+(unit?' <span style="font-size:11px;color:var(--ink-2)">'+unit+'</span>':'');}
+
+  function loadProfile(){
+    var sc=encodeURIComponent('移峰填谷,需求响应,集中检修');
+    return VPP.api('/api/capacity/user-detail?scenarios='+sc+'&name='+encodeURIComponent(userNo)+'&page=1&size=20').then(function(res){
+      var recs=(res&&res.records)||[];
+      var r=recs.filter(function(x){return (x.userNo||'')===userNo;})[0]||recs[0];
+      if(!r) return;
+      var nm=r.maskName||r.userName;
+      if(nm){document.getElementById('uname').textContent=nm;document.getElementById('uav').textContent=nm.charAt(0);}
+      if(r.region){document.getElementById('iCity').textContent=/市$/.test(r.region)?r.region:r.region+'市';}
+      if(r.industry){document.getElementById('iInd').textContent=r.industry;}
+      setNum('iUp',r.capacityKw,'万千瓦');
+      setNum('iLo',r.lowerKw,'万千瓦');
+      setNum('iCnt',r.eventCount,'次');
+      if(r.lastDate)document.getElementById('iLast').textContent=r.lastDate;
+      if(r.eventCount!=null && isFinite(Number(r.eventCount)))document.getElementById('histTotal').textContent=Number(r.eventCount).toLocaleString('zh-CN');
+      var plans=Array.isArray(r.historyPlans)?r.historyPlans:(r.assignedPlan?[r.assignedPlan]:[]);
+      var ks={};plans.forEach(function(p){var k=PLAN2K[p];if(k)ks[k]=1;});
+      if(Object.keys(ks).length){[['mp','bMp'],['dr','bDr'],['mt','bMt']].forEach(function(t){document.getElementById(t[1]).classList.toggle('on',!!ks[t[0]]);});}
+    });
+  }
+  function loadEvents(){
+    return VPP.api('/api/capacity/user-events?userNo='+encodeURIComponent(userNo)+'&size=20').then(function(res){
+      var ev=(res&&res.events)||[];if(!ev.length)return;
+      HALL.length=0;
+      ev.forEach(function(e,i){
+        HALL.push({idx:i+1,date:e.date||'',scene:e.scene||'',slot:e.period||'—',
+          val:(e.capWan!=null?Number(e.capWan).toFixed(2):'—'),ok:true});
+      });
+      document.getElementById('histTotal').textContent=ev.length;
+      hState.page=1; renderHist();
+    });
+  }
+  /* 首屏也走 loadUser:同一条路径,顺带广播 vpp:user-loaded,切换器的"当前用户"才对得上 */
+  VPP.ready.then(function(live){if(!live)return;window.loadUser(userNo);}).catch(function(){});
+
+  /* 供用户切换器就地换户:只重拉该户档案+历史,不整页刷新;返回 Promise 以收敛"加载中"态 */
+  window.loadUser=function(no){
+    if(!no)return Promise.resolve();
+    userNo=String(no); window._userNo=userNo;
+    var e=document.getElementById('uno'); if(e)e.textContent=userNo;
+    /* 换户后接入点必须跟着重算,否则会把上一户的变电站名留在页面上 */
+    try{ if(typeof setAccess==='function') setAccess((buildProfile(userNo)||{}).acc); }catch(_e){}
+    return Promise.all([loadProfile()['catch'](function(){}),loadEvents()['catch'](function(){})])
+      .then(function(){try{document.dispatchEvent(new CustomEvent('vpp:user-loaded',{detail:{userNo:userNo}}));}catch(_e){}});
+  };
+})();
+</script>
+<!-- ===== 用户切换器:服务端搜索(覆盖全部可调用户) + 键盘选择 + 就地切换不刷新整页 ===== -->
+<script>
+(function(){
+  /* 三个要点:
+     ① 搜索走后端 name= 参数(户名/户号都能匹配),覆盖全部 3000+ 户 —— 之前只拉前 500 户在前端过滤,
+        搜第 500 名之后的用户会报"没有匹配",看着像坏了;
+     ② 输入先用本地缓存即时出结果、220ms 后再用服务端结果覆盖,过期响应按序号丢弃,不会前后跳;
+     ③ 悬停高亮交给 CSS :hover,不再用 mousemove 改 DOM —— 原来每次鼠标移动都重扫全部行并
+        scrollIntoView,会和滚动打架,这是卡顿的来源。 */
+  var EP='/api/capacity/user-detail?scenarios='+encodeURIComponent('移峰填谷,需求响应,集中检修'),
+      RECENT_KEY='vpp_cap_user_recent',
+      /* 这个接口 size>30 会 401(单次取数上限),所以每页固定 30;检索本身仍覆盖全部 2000+ 可调用户 */
+      PAGE=30, DEFAULTS=30;
+  var CACHE={}, defaults=[], view=[], act=-1, curNo='', curNm='', seq=0, timer=null, booted=false;
+  var input,box,panel,list,hd,chip,toastEl;
+
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function recents(){try{return JSON.parse(localStorage.getItem(RECENT_KEY)||'[]')||[];}catch(e){return [];}}
+  function remember(u){try{var a=recents().filter(function(x){return x&&x.no!==u.no;});
+    a.unshift({no:u.no,nm:u.nm,tag:u.tag});localStorage.setItem(RECENT_KEY,JSON.stringify(a.slice(0,6)));}catch(e){}}
+
+  function norm(r){
+    var no=String(r.userNo||'').trim(); if(!no)return null;
+    var nm=String(r.maskName||r.userName||'').trim()||('户号 '+no);
+    var region=String(r.region||'').trim(), ind=String(r.industry||r.industry1||'').trim();
+    var u={no:no,nm:nm,tag:[region,ind].filter(Boolean).join(' · '),hay:(nm+' '+region+' '+ind+' '+no).toLowerCase()};
+    CACHE[no]=u; return u;
+  }
+  function api(q,size){
+    return VPP.api(EP+'&page=1&size='+size+(q?('&name='+encodeURIComponent(q)):''))
+      .then(function(d){return {rows:((d&&d.records)||[]).map(norm).filter(Boolean),total:(d&&d.total)||0};});
+  }
+
+  function hl(text,q){
+    var s=esc(text); if(!q)return s;
+    var i=s.toLowerCase().indexOf(esc(q).toLowerCase()); if(i<0)return s;
+    return s.slice(0,i)+'<em>'+s.slice(i,i+q.length)+'</em>'+s.slice(i+q.length);
+  }
+  function skeleton(){return '<div class="upsk"><i style="width:76%"></i><i style="width:90%"></i><i style="width:62%"></i></div>';}
+  function msg(t,s){return '<div class="upmsg"><b>'+t+'</b>'+(s||'')+'</div>';}
+
+  /* 渲染:items 已是最终顺序,q 用于高亮 */
+  function show(items,head,q,foot){
+    view=items||[];
+    hd.innerHTML=head;
+    if(!view.length){list.innerHTML=msg('没有匹配的用户','换个关键词,或直接输入完整户号');act=-1;return;}
+    list.innerHTML=view.map(function(u,i){
+      return '<div class="uprow'+(u.no===curNo?' cur':'')+'" data-i="'+i+'" role="option">'
+        +'<span class="un">'+hl(u.nm,q)+'</span>'
+        +(u.tag?'<span class="ut">'+esc(u.tag)+'</span>':'')
+        +'<span class="uno">'+hl(u.no,q)+'</span></div>';
+    }).join('')+(foot||'');
+    act=0; paint(false);
+  }
+  function paint(scroll){
+    var rows=list.querySelectorAll('.uprow');
+    for(var i=0;i<rows.length;i++)rows[i].classList.toggle('on',i===act);
+    if(scroll&&act>=0&&rows[act])rows[act].scrollIntoView({block:'nearest'});
+  }
+  function move(d){if(!view.length)return;act=(act+d+view.length)%view.length;paint(true);}
+
+  function localMatch(q){
+    var t=q.toLowerCase(),out=[];
+    for(var k in CACHE){if(CACHE[k].hay.indexOf(t)>=0){out.push(CACHE[k]);if(out.length>=PAGE)break;}}
+    out.sort(function(a,b){var x=a.no.indexOf(q)===0?0:1,y=b.no.indexOf(q)===0?0:1;return x-y;});
+    return out;
+  }
+  function renderIdle(){
+    var rno={},rec=[];
+    recents().forEach(function(r){if(r&&r.no){rno[r.no]=1;rec.push(CACHE[r.no]||{no:r.no,nm:r.nm||('户号 '+r.no),tag:r.tag||''});}});
+    var rest=defaults.filter(function(u){return !rno[u.no];});
+    show(rec.concat(rest),'<span>'+(rec.length?'最近访问 · 全部用户':'全部用户')+'</span><span class="n">'+
+      (defaults.length?('前 '+defaults.length+' 户,输入即搜全量'):'加载中…')+'</span>','',
+      defaults.length?'<div class="upmsg" style="padding:9px">输入户名 / 户号 即可检索全部可调用户</div>':'');
+  }
+
+  function runSearch(q){
+    var my=++seq;
+    api(q,PAGE).then(function(r){
+      if(my!==seq||!panel.classList.contains('show'))return;
+      show(r.rows,'<span>匹配结果</span><span class="n">'+(r.total>r.rows.length?(r.rows.length+' / '+r.total):r.rows.length)+'</span>',q,
+        r.total>r.rows.length?'<div class="upmsg" style="padding:9px">仅显示前 '+r.rows.length+' 条 · 继续输入以缩小范围</div>':'');
+    })['catch'](function(){
+      if(my!==seq)return;
+      var loc=localMatch(q);
+      if(loc.length)show(loc,'<span>匹配结果(本地)</span><span class="n">'+loc.length+'</span>',q,'');
+      else list.innerHTML=msg('检索失败','可直接输入完整户号后回车切换');
+    });
+  }
+  function onInput(){
+    var q=(input.value||'').trim();
+    box.classList.toggle('filled',!!q);
+    clearTimeout(timer);
+    if(!q){seq++;renderIdle();return;}
+    var loc=localMatch(q);                       /* 先给即时反馈,不留空窗 */
+    if(loc.length)show(loc,'<span>匹配结果</span><span class="n">检索中…</span>',q,'');
+    else{hd.innerHTML='<span>匹配结果</span><span class="n">检索中…</span>';list.innerHTML=skeleton();view=[];act=-1;}
+    timer=setTimeout(function(){runSearch(q);},220);
+  }
+
+  function open(){
+    if(panel.classList.contains('show'))return;
+    panel.classList.add('show');
+    if(!booted){booted=true;
+      hd.innerHTML='<span>全部用户</span><span class="n">加载中…</span>';list.innerHTML=skeleton();
+      api('',DEFAULTS).then(function(r){defaults=r.rows;if(!input.value)renderIdle();})
+        .catch(function(){list.innerHTML=msg('用户列表没取到','可直接输入完整户号后回车切换');});
+    }
+    if((input.value||'').trim())onInput(); else if(defaults.length)renderIdle();
+  }
+  function close(){panel.classList.remove('show');}
+
+  function toast(html){
+    if(!toastEl){toastEl=document.createElement('div');toastEl.className='uptoast';document.body.appendChild(toastEl);}
+    toastEl.innerHTML=html;toastEl.classList.add('show');
+    clearTimeout(toastEl._t);toastEl._t=setTimeout(function(){toastEl.classList.remove('show');},2200);
+  }
+  function paintChip(){chip.innerHTML='<span class="dot"></span><b>'+esc(curNm||'—')+'</b><code>'+esc(curNo||'—')+'</code>';}
+
+  function apply(u){
+    if(!u||!u.no)return;
+    if(u.no===curNo){close();input.value='';box.classList.remove('filled');toast('已经是当前用户 <b>'+esc(u.nm)+'</b>');return;}
+    var q=new URLSearchParams(location.search);q.set('userNo',u.no);
+    if(!(window.VPP&&VPP.api&&typeof loadUser==='function')){location.search=q.toString();return;}
+    close();input.value='';input.blur();box.classList.remove('filled');
+    curNo=u.no;curNm=u.nm||u.no;paintChip();remember(u);
+    try{history.replaceState(null,'',location.pathname+'?'+q.toString());}catch(e){}
+    var main=document.getElementById('main');if(main)main.classList.add('upbusy');
+    Promise.resolve(loadUser(u.no))['catch'](function(){}).then(function(){
+      if(main)main.classList.remove('upbusy');
+      /* 只在列表没给出户名时才回读卡片:详情接口失败时卡片还留着上一户的名字,回读会把对的覆盖成错的 */
+      if(!curNm){var nm=document.getElementById('uname');
+        if(nm&&nm.textContent){curNm=nm.textContent.trim();paintChip();}}
+      toast('已切换到 <b>'+esc(curNm||u.no)+'</b> · '+esc(u.no));
+    });
+  }
+  function commit(){
+    if(act>=0&&view[act]){apply(view[act]);return;}
+    var v=(input.value||'').trim();if(!v)return;
+    var m=v.match(/\d{6,}/g);
+    if(m){apply({no:m[m.length-1],nm:v.replace(/\s*·?\s*\d{6,}\s*$/,'')||m[m.length-1]});return;}
+    toast('没找到匹配用户,请输入完整户号');
+  }
+
+  function mount(){
+    var main=document.getElementById('main');if(!main||document.getElementById('userPicker'))return;
+    var bar=document.createElement('div');bar.id='userPicker';bar.className='upbar';
+    bar.innerHTML=
+      '<span class="upcur" id="upCur"><span class="dot"></span><b>—</b><code>—</code></span>'+
+      '<span class="upbox" id="upBox">'+
+        '<span class="ico">🔍</span>'+
+        '<input id="upInput" autocomplete="off" role="combobox" aria-autocomplete="list" '+
+          'placeholder="切换用户:搜索户名 / 户号">'+
+        '<span class="upclr" id="upClr" title="清空">×</span>'+
+        '<div class="uppanel" id="upPanel" role="listbox">'+
+          '<div class="uphd" id="upHd"></div><div class="uplist" id="upList"></div>'+
+        '</div>'+
+      '</span>';
+    var ph=main.querySelector('.pagehd');
+    if(ph&&ph.parentNode===main&&ph.nextSibling)main.insertBefore(bar,ph.nextSibling);else main.insertBefore(bar,main.firstChild);
+
+    input=document.getElementById('upInput');box=document.getElementById('upBox');
+    panel=document.getElementById('upPanel');list=document.getElementById('upList');
+    hd=document.getElementById('upHd');chip=document.getElementById('upCur');
+
+    curNo=new URLSearchParams(location.search).get('userNo')||window._userNo||(typeof userNo!=='undefined'?userNo:'')||'';
+    var n0=document.getElementById('uname');
+    curNm=(n0&&n0.textContent||'').trim();
+    paintChip();
+
+    input.addEventListener('focus',open);
+    input.addEventListener('input',onInput);
+    input.addEventListener('keydown',function(e){
+      if(e.key==='ArrowDown'){e.preventDefault();open();move(1);}
+      else if(e.key==='ArrowUp'){e.preventDefault();open();move(-1);}
+      else if(e.key==='Enter'){e.preventDefault();commit();}
+      else if(e.key==='Escape'){close();input.blur();}
+    });
+    list.addEventListener('click',function(e){
+      var r=e.target.closest&&e.target.closest('.uprow');
+      if(r)apply(view[+r.getAttribute('data-i')]);
+    });
+    document.getElementById('upClr').onclick=function(){input.value='';box.classList.remove('filled');input.focus();onInput();};
+    document.addEventListener('mousedown',function(e){if(!bar.contains(e.target))close();});
+    window.addEventListener('resize',close);
+
+    /* 首屏异步选户(URL 不带 userNo 时取列表第一户);事件可能早于本模块挂载,补一段短轮询兜底 */
+    function syncCur(no){
+      no=no||window._userNo||curNo||'';
+      if(!no)return false;
+      var changed=(no!==curNo); curNo=no;
+      /* 户名要每次重取:首屏静态占位名会在档案接口回来后才被替换,只比户号会一直显示占位名 */
+      var hit=CACHE[no], nm=document.getElementById('uname');
+      var t=(hit&&hit.nm)||((nm&&nm.textContent||'').trim())||curNm;
+      if(changed||t!==curNm){curNm=t;paintChip();}
+      return true;
+    }
+    document.addEventListener('vpp:user-loaded',function(e){syncCur(e&&e.detail&&e.detail.userNo);});
+    var tries=0,tm=setInterval(function(){if(syncCur()||++tries>12)clearInterval(tm);},280);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
+})();
+</script>
+</body>
+</html>

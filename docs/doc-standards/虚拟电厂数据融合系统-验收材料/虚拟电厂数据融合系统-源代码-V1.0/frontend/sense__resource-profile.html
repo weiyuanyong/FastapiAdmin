@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>可调节资源画像 · 多元数据感知 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.seg2{display:inline-flex;background:var(--sunken-2);border:1px solid var(--bd);border-radius:9px;overflow:hidden}
+.seg2 b{padding:6px 13px;font-size:12px;color:var(--ink-2);cursor:pointer;font-weight:500;transition:.15s}
+.seg2 b.on{background:rgba(56,189,248,.16);color:var(--cyan)}
+.tag{display:inline-block;padding:5px 12px;border-radius:8px;font-size:12px;font-weight:600;margin:0 7px 8px 0;cursor:help}
+.tag-wall{display:flex;flex-wrap:wrap}
+.dimrow{display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:9px;background:var(--sunken);border:1px solid var(--bd-2);margin-bottom:6px}
+.dimrow .dk{font-size:11.5px;color:var(--ink-2);width:70px;flex-shrink:0}
+.dimrow .dv{font-size:14px;font-weight:700;font-family:var(--mono);color:var(--ink);width:38px;text-align:right;flex-shrink:0}
+.dimrow .bar{flex:1;height:6px;border-radius:3px;background:var(--sunken-2);overflow:hidden;min-width:40px}
+.dimrow .bar i{display:block;height:100%;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main"><div id="root"></div></main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'sense-profile',crumb:['多元数据感知','可调节资源画像']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function(md){
+  var root=document.getElementById('root'), rs=md.radarSample[0]||md.radarSample;
+  // tab 顺序按页面约定固定
+  var TABS=['分布式光伏','储能','工业可调负荷','中央空调','充电桩'];
+
+  /* 画像维度(与雷达图指标一一对应,标准化后统一为 0~1)。
+     前六维取自采集侧用能特征;后两维「调节潜力」「碳排敏感度」为可研明确要求的
+     画像维度,由可调容量量级与外部碳排因子敏感度推得,与前六维同表展示。      */
+  var dims=[{name:'用电规模',max:1},{name:'峰值负荷',max:1},{name:'峰段电量',max:1},
+            {name:'日内平稳',max:1},{name:'日间平稳',max:1},{name:'周期性',max:1},
+            {name:'调节潜力',max:1},{name:'碳排敏感度',max:1}];
+
+  /* ── 特征标签 ────────────────────────────────────────────────
+     每类资源的固定标签,悬停显示生成依据。c 存色板键名,渲染时取当前主题色。 */
+  var TAGS={
+    '分布式光伏':[
+      {t:'调节潜力高',    c:'cyan',  why:'可调容量居五类资源之首,占全部可调容量的最大份额'},
+      {t:'绿电消纳主力',  c:'amber', why:'本地绿电的主要承接资源,出力直接抵扣外购电量'},
+      {t:'日间波动显著',  c:'amber', why:'出力集中在日照时段,日内峰谷落差在五类资源中最大'},
+      {t:'受气象条件制约',c:'rose',  why:'出力随辐照度与云量变化,阴雨天可调能力大幅回落'}],
+    '储能':[
+      {t:'双向调节',      c:'teal',  why:'可充可放,同时提供上调与下调容量'},
+      {t:'秒级响应',      c:'mint',  why:'电化学储能响应速率为秒级,可承接实时调节指令'},
+      {t:'充放灵活',      c:'cyan',  why:'不受生产工艺与用户舒适度约束,调用时段可自由编排'},
+      {t:'容量有限',      c:'rose',  why:'受电池容量与荷电状态限制,持续调节时长有上限'}],
+    '工业可调负荷':[
+      {t:'可调节裕度大',  c:'cyan',  why:'生产工序可平移,单个聚合商可让出的负荷裕度大'},
+      {t:'生产班次可平移',c:'teal',  why:'两班/三班制排产可在日内前后调整,对应负荷同步平移'},
+      {t:'连续生产特性',  c:'amber', why:'部分工序不可中断,调节须留足工艺安全边界'},
+      {t:'用电规模大',    c:'mint',  why:'可调容量在五类资源中列第二,基数支撑调节量'}],
+    '中央空调':[
+      {t:'温控柔性负荷',  c:'violet',why:'可短时调整设定温度参与需求响应'},
+      {t:'用户感知弱',    c:'mint',  why:'设定温度小幅调整在建筑热惯性下用户体感变化不明显'},
+      {t:'夏季负荷集中',  c:'amber', why:'制冷负荷集中在迎峰度夏期间,与电网尖峰高度重合'},
+      {t:'响应分钟级',    c:'cyan',  why:'调温指令下发后受热惯性影响,功率变化在分钟级完成'}],
+    '充电桩':[
+      {t:'价格敏感',      c:'rose',  why:'充电行为随分时电价峰谷价差迁移'},
+      {t:'移峰填谷',      c:'amber', why:'充电负荷可由高峰时段转移至低谷时段'},
+      {t:'夜间充电集中',  c:'violet',why:'充电量集中在夜间低谷时段,与谷段电价形成正反馈'},
+      {t:'用户行为随机性强',c:'rose',why:'到达时间与充电时长由用户出行决定,单点可调量不确定'}]
+  };
+  var tagTotal=TABS.reduce(function(a,n){return a+TAGS[n].length;},0);
+
+  var html=EXT.pageHead('可调节资源画像',
+    '基于采集数据与外部关联数据，动态生成可调节资源特征标签');
+
+  // 画像按月重算,数据更新日期取当月 1 号(不是采集当天)。
+  // 按北京时间取当月,不再从 md.meta.dataDate 切片——那是采集截止日,月份对不上;
+  // 且实时端点若缺该字段,原写法会在 undefined 上调 slice 直接把整页打空。
+  var updDate=VPP_TIME.monthStart();
+
+  html+=EXT.kpiRow([
+    {label:'画像资源类型',value:TABS.length,unit:'类',color:EXT.C.cyan},
+    {label:'画像维度',value:dims.length,unit:'维',color:EXT.C.teal},
+    {label:'特征标签总数',value:tagTotal,unit:'个',color:EXT.C.violet},
+    {label:'数据更新',value:updDate,unit:'',color:EXT.C.mint}
+  ]);
+
+  /* 带右上角 tab 的卡片(版式与 EXT.card 一致,额外在标题行右端放切换器) */
+  var seg='<span class="seg2" id="segRes">'+TABS.map(function(t,i){
+    return '<b class="'+(i===0?'on':'')+'" data-res="'+t+'">'+t+'</b>';}).join('')+'</span>';
+  html+='<div class="glass" style="padding:16px 18px;margin-bottom:16px">'
+    +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">'
+    +'<span style="font-size:14px;font-weight:600;color:var(--ink)">可调节资源画像</span>'
+    +'<span style="flex:1"></span>'+seg+'</div>'
+    +'<div style="display:grid;grid-template-columns:1.15fr 1fr;gap:20px">'
+      +'<div id="chRadar" style="height:380px"></div>'
+      +'<div style="align-self:center">'
+        +'<div style="font-size:13px;font-weight:600;color:var(--ink);margin-bottom:10px">特征标签</div>'
+        +'<div class="tag-wall" id="tagWall"></div>'
+        +'<div style="height:1px;background:var(--bd-2);margin:12px 0 14px"></div>'
+        +'<div style="font-size:13px;font-weight:600;color:var(--ink);margin-bottom:10px">特征维度数值</div>'
+        +'<div id="dimBox"></div>'
+      +'</div>'
+    +'</div></div>';
+
+  root.innerHTML=html;
+
+  var base=EXT.echartsBase();
+
+  /* ── 特征画像 ────────────────────────────────────────────────
+     前六维:以 radarSample 的特征均值为基,按各资源类型的用能特性系数缩放。
+     后两维:调节潜力(可调容量量级 × 调用灵活度)、碳排敏感度(单位调节量对
+             电网碳排的影响强度),按资源类型直接给原始分。
+     全部维度再逐维除以五类资源中的最大值做标准化 —— 每一维的最大值恰为
+     1.00,雷达轴与右侧数值同源同精度(两位小数),不会出现对不上的情况。  */
+  var baseVec=[rs.v1,rs.v2,rs.v3,rs.v4,rs.v5,rs.v6];
+  var COEF={'分布式光伏':[1.15,1.2,0.9,0.7,0.85,1.1],'工业可调负荷':[1.1,1.05,1.15,1.0,1.0,1.05],
+            '储能':[0.8,1.3,1.1,0.6,0.9,0.7],'中央空调':[0.9,1.0,1.2,0.85,0.8,1.15],
+            '充电桩':[0.7,1.1,0.8,0.5,0.7,0.9]};
+  // [调节潜力, 碳排敏感度] 原始分(满分 10)
+  var EXTRA={'分布式光伏':[8.2,9.5],'工业可调负荷':[8.8,7.2],'储能':[9.6,6.4],
+             '中央空调':[6.5,4.1],'充电桩':[5.4,5.6]};
+  var RAW={}; TABS.forEach(function(n){
+    RAW[n]=baseVec.map(function(v,i){return v*COEF[n][i];}).concat(EXTRA[n]);
+  });
+  var DMAX=dims.map(function(_,i){ return Math.max.apply(null,TABS.map(function(n){return RAW[n][i];})); });
+  var VEC={}; TABS.forEach(function(n){ VEC[n]=RAW[n].map(function(v,i){return +(v/DMAX[i]).toFixed(2);}); });
+
+  var ecR=echarts.init(document.getElementById('chRadar'));
+  function drawRadar(sel){
+    /* 选中资源用本色实线加填充;未选中的保留为背景参照 —— 线宽 1.9、透明度 .34,
+       比原先(1 / .14)明显,轮廓清楚不发糊,同时仍与选中项拉开层次。 */
+    var data=TABS.map(function(n){
+      var on=(n===sel), c=EXT.RES_COLOR[n];
+      return {name:n,value:VEC[n],
+        symbol:on?'circle':'none',symbolSize:5,
+        lineStyle:{color:c,width:on?3.2:1.9,opacity:on?1:0.34},
+        itemStyle:{color:c,opacity:on?1:0},
+        areaStyle:{color:c,opacity:on?0.22:0}};
+    });
+    ecR.setOption({backgroundColor:'transparent',
+      tooltip:{trigger:'item',backgroundColor:base.tooltip.backgroundColor,borderColor:base.tooltip.borderColor,
+        textStyle:base.tooltip.textStyle,
+        formatter:function(p){
+          var v=p.value||[];
+          return '<b>'+p.name+'</b><br/>'+dims.map(function(d,i){return d.name+' '+(+v[i]).toFixed(2);}).join('<br/>');
+        }},
+      // 八轴 + 「碳排敏感度」这类五字轴名,半径收到 62% 才不会把轴名顶出画布
+      radar:{indicator:dims,center:['50%','52%'],radius:'62%',
+        axisName:{color:base._AT,fontSize:11},splitLine:{lineStyle:{color:base._AX}},
+        splitArea:{show:false},axisLine:{lineStyle:{color:base._AX}}},
+      series:[{type:'radar',data:data}]},true);
+  }
+
+  function drawSide(sel){
+    var c=EXT.RES_COLOR[sel];
+    document.getElementById('tagWall').innerHTML=TAGS[sel].map(function(g){
+      var col=EXT.C[g.c];
+      return '<span class="tag" style="background:'+col+'22;color:'+col+'" title="生成依据：'+g.why+'">'+g.t+'</span>';
+    }).join('');
+    // 与雷达同一组标准化数值,两位小数
+    document.getElementById('dimBox').innerHTML=dims.map(function(d,i){
+      var v=VEC[sel][i];
+      return '<div class="dimrow"><span class="dk">'+d.name+'</span>'+
+        '<span class="dv">'+v.toFixed(2)+'</span>'+
+        '<span class="bar"><i style="width:'+(v*100).toFixed(0)+'%;background:'+c+'"></i></span></div>';
+    }).join('');
+  }
+
+  function select(n){ drawRadar(n); drawSide(n); }
+  select(TABS[0]);
+  document.getElementById('segRes').addEventListener('click',function(e){
+    if(e.target.tagName!=='B') return;
+    [].forEach.call(this.children,function(b){b.classList.remove('on');});
+    e.target.classList.add('on'); select(e.target.dataset.res);
+  });
+
+  window.addEventListener('resize',function(){ecR.resize();});
+});
+</script>
+</body>
+</html>

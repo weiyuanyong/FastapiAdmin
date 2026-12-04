@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>平台能力全景 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+/* Hero */
+.xhero{padding:24px 28px;display:flex;align-items:center;gap:30px;margin-bottom:18px;overflow:hidden}
+.xhero::after{content:"";position:absolute;right:-50px;top:-70px;width:360px;height:360px;border-radius:50%;
+  background:radial-gradient(closest-side,rgba(155,140,250,.14),transparent 70%);pointer-events:none}
+.xhero .ht{flex:1;z-index:1}
+.xhero h1{font-size:24px;font-weight:700;color:var(--ink);letter-spacing:.03em;line-height:1.3}
+.xhero .meta{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px 28px;font-size:12.5px;color:var(--ink-2)}
+.xhero .meta b{color:var(--ink);font-weight:600;font-family:var(--mono)}
+.xhero .capstat{display:flex;gap:14px;z-index:1}
+.capstat .s{min-width:96px;text-align:center;padding:14px 12px;border-radius:var(--r-sm);border:1px solid var(--bd-2);background:rgba(9,16,30,.4)}
+.capstat .s .n{font-family:var(--mono);font-size:30px;font-weight:600;line-height:1}
+.capstat .s .l{font-size:11px;color:var(--ink-3);margin-top:6px}
+/* 区块标题 */
+.sechd{display:flex;align-items:center;gap:10px;margin:24px 2px 14px}
+.sechd .bar{width:3px;height:16px;border-radius:2px;background:linear-gradient(var(--cyan),var(--teal));box-shadow:0 0 9px var(--cyan)}
+.sechd .t{font-size:16px;font-weight:600;color:var(--ink)}
+.sechd .en{font-size:9.5px;color:var(--ink-3);letter-spacing:.18em;text-transform:uppercase;font-weight:600}
+.sechd .sp{flex:1}
+.sechd .note{font-size:11.5px;color:var(--ink-3)}
+/* 功能卡 */
+.fcard{padding:17px 18px;display:flex;flex-direction:column;gap:11px;transition:.2s;border-top:3px solid var(--c1,var(--cyan))}
+.fcard:hover{transform:translateY(-3px);border-color:var(--cyan);box-shadow:0 20px 44px -22px rgba(56,189,248,.32)}
+.fcard .top{display:flex;align-items:flex-start;gap:11px}
+.fcard .fi{width:40px;height:40px;flex:0 0 40px;border-radius:11px;display:grid;place-items:center;font-size:19px;color:#04101c;background:linear-gradient(135deg,var(--c1,var(--cyan)),var(--c2,var(--teal)))}
+.fcard h3{font-size:15px;font-weight:600;color:var(--ink);line-height:1.35}
+.fcard .id{font-family:var(--mono);font-size:10px;color:var(--ink-3);letter-spacing:.06em}
+.fcard .sm{font-size:12px;color:var(--ink-2);line-height:1.65}
+.fcard .hl{list-style:none;display:flex;flex-direction:column;gap:5px;margin-top:2px}
+.fcard .hl li{font-size:11.5px;color:var(--ink-2);padding-left:15px;position:relative;line-height:1.5}
+.fcard .hl li::before{content:"▹";position:absolute;left:0;color:var(--c1,var(--cyan));font-size:11px}
+.fcard .lk{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:4px}
+.fcard .lk a{font-size:11px;color:var(--ink-3);border:1px solid var(--bd-2);padding:2px 9px;border-radius:999px;transition:.15s}
+.fcard .lk a:hover{border-color:var(--cyan);color:var(--cyan);background:rgba(56,189,248,.06)}
+/* 关键技术卡 */
+.tcard{padding:17px 18px;display:flex;flex-direction:column;gap:10px;transition:.2s}
+.tcard:hover{transform:translateY(-3px);border-color:var(--violet)}
+.tcard .th{display:flex;align-items:center;gap:10px}
+.tcard .ti{width:36px;height:36px;flex:0 0 36px;border-radius:10px;display:grid;place-items:center;font-size:17px;color:#04101c;background:linear-gradient(135deg,var(--c1,var(--violet)),var(--c2,var(--cyan)))}
+.tcard h4{font-size:14px;font-weight:600;color:var(--ink)}
+.tcard .id{font-family:var(--mono);font-size:9.5px;color:var(--ink-3)}
+.tcard p{font-size:11.8px;color:var(--ink-2);line-height:1.65;flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{font-size:10.5px;color:var(--ink-2);border:1px solid var(--bd-2);padding:2px 9px;border-radius:999px;background:rgba(56,189,248,.04)}
+/* 手风琴架构 */
+.acc{display:flex;flex-direction:column;gap:10px}
+.layer{border:1px solid var(--bd);border-radius:var(--r);overflow:hidden;background:var(--glass-2)}
+.layer .lh{display:flex;align-items:center;gap:13px;padding:14px 18px;cursor:pointer;transition:.15s}
+.layer .lh:hover{background:rgba(56,189,248,.05)}
+.layer .lv{width:40px;height:40px;flex:0 0 40px;border-radius:11px;display:grid;place-items:center;font-family:var(--mono);font-size:13px;font-weight:700;color:#04101c;background:linear-gradient(135deg,var(--c1,var(--cyan)),var(--c2,var(--teal)))}
+.layer .lt{font-size:15px;font-weight:600;color:var(--ink)}
+.layer .ld{font-size:11.5px;color:var(--ink-3);margin-top:2px}
+.layer .ar{color:var(--ink-3);font-size:13px;transition:.25s}
+.layer.open .ar{transform:rotate(90deg)}
+/* 这里原本是 max-height:0 ⇄ 340px。而每层内容实际只有 110px 高(760 视口折行后也才 187px),
+   340 是它的 1.8~3.1 倍 —— 收起时 max-height 从 340 掉到 110 的那段(ease 曲线的前 2/3)画面
+   纹丝不动,实测点下去 180ms 才开始收;展开则是 60ms 就到位、剩下 240ms 在空转。这就是"卡顿"。
+   改由 JS 按 scrollHeight 走精确高度(见 lyToggle),340px 这条只留作无 JS 时的兜底。 */
+.layer .lbody{max-height:0;overflow:hidden;transition:max-height .22s ease}
+.layer.open .lbody{max-height:340px}
+.layer .lbin{padding:4px 18px 18px;display:flex;flex-direction:column;gap:11px}
+.layer .lbin .row{display:flex;gap:10px;font-size:12.5px;color:var(--ink-2);line-height:1.6}
+.layer .lbin .row b{color:var(--ink);flex:0 0 78px;font-size:11.5px}
+/* 数据覆盖说明卡 */
+.limcard{padding:15px 17px;display:flex;flex-direction:column;gap:8px;border-left:3px solid var(--c1,var(--amber))}
+.limcard .lt{font-size:13px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:8px}
+.limcard p{font-size:11.8px;color:var(--ink-2);line-height:1.65}
+.hitday{padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.hitday .hd{font-size:12px;color:var(--ink-2)}
+.hitday .hn{font-family:var(--mono);font-size:24px;font-weight:600;color:var(--ink)}
+.hitday .hn small{font-size:11px;color:var(--ink-3);margin-left:4px}
+.disc{margin-top:10px;font-size:11.5px;color:var(--amber);background:rgba(246,184,60,.08);border:1px solid rgba(246,184,60,.2);border-radius:var(--r-sm);padding:10px 14px;line-height:1.6}
+/* KPI 分组着色 */
+.kgrp-lab{font-size:11px;color:var(--ink-3);letter-spacing:.1em;text-transform:uppercase;font-weight:600;margin:0 2px 4px}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1 data-en="Platform Capability Overview">平台能力全景</h1><span class="desc" data-en="13 capabilities · 5 key technologies · 4-layer architecture · KPI board · data coverage">13 项能力 · 5 项关键技术 · 四层架构 · 指标看板 · 数据覆盖</span>
+      <span class="sp"></span>
+      <span class="seg" id="langSeg"><b class="on">中文</b><b>EN</b></span>
+      <span class="hbtn" id="xTheme" style="margin-left:10px" data-en="◐ Theme">◐ 主题</span>
+    </div>
+
+    <!-- Hero -->
+    <div class="glass xhero">
+      <div class="ht">
+        <h1 data-en="Zhejiang VPP Simulation Platform">浙江省域虚拟电厂仿真推演平台</h1>
+        <div class="meta">
+        </div>
+      </div>
+      <div class="capstat">
+        <div class="s"><div class="n" style="color:#34D399">13</div><div class="l" data-en="Capabilities">平台能力</div></div>
+        <div class="s"><div class="n" style="color:#38BDF8">5</div><div class="l" data-en="Key tech">关键技术</div></div>
+        <div class="s"><div class="n" style="color:#9B8CFA">4</div><div class="l" data-en="Layers">技术层级</div></div>
+      </div>
+    </div>
+
+    <!-- 系统功能 · 核心业务 -->
+    <div class="sechd"><span class="bar"></span><span class="t" data-en="System Functions · Core Business">系统功能 · 核心业务</span><span class="en">Core Business</span><span class="sp"></span><span class="note" data-en="Forecast · Adjustable capacity · Simulation · Big-screen · AI assist">负荷预测 · 可调能力 · 仿真推演 · 大屏 · 智能辅助</span></div>
+    <div class="grid cols-4" id="coreFns"></div>
+
+    <!-- 系统功能 · 基础支撑 -->
+    <div class="sechd"><span class="bar"></span><span class="t" data-en="System Functions · Foundation">系统功能 · 基础支撑</span><span class="en">Foundation</span><span class="sp"></span><span class="note" data-en="Theme / i18n / Auth / Spec engine / Plan library">主题 / i18n / 鉴权 / 规范引擎 / 方案库</span></div>
+    <div class="grid cols-4" id="baseFns"></div>
+
+    <!-- 关键技术 -->
+    <div class="sechd"><span class="bar"></span><span class="t" data-en="Key Technology">关键技术</span><span class="en">Key Technology</span></div>
+    <div class="grid cols-3" id="techCards" style="margin-bottom:6px"></div>
+    <div class="glass" style="padding:14px 18px;margin-top:14px">
+      <div class="kgrp-lab" style="margin-bottom:9px" data-en="Tech Stack Tags">技术栈标签</div>
+      <div class="chips">
+        <span>ClickHouse 列存数仓</span><span>物化视图 / 宽表 53 列</span><span>LightGBM 时序</span><span>多层级预测 5 级</span><span>D+1 批量接入</span><span>去重归类算法</span><span>集合并集 / 韦恩</span><span>规则引擎</span><span>九段策略报告</span><span>ECharts 玻璃风</span><span>滚动联动 60s</span><span>令牌鉴权 / 401 守卫</span>
+      </div>
+    </div>
+
+    <!-- 四层架构 手风琴 -->
+    <div class="sechd"><span class="bar"></span><span class="t" data-en="4-Layer Architecture">四层技术架构</span><span class="en">4-Layer Architecture</span><span class="sp"></span><span class="note" data-en="Click a layer header to expand / collapse">点击层标题展开 / 折叠</span></div>
+    <div class="acc" id="arch"></div>
+
+    <!-- 关键指标看板 -->
+    <div class="sechd"><span class="bar"></span><span class="t" data-en="KPI Board">关键指标看板</span><span class="en">KPI Board</span><span class="sp"></span><span class="note" data-en="Scale · Function · Performance groups">规模 · 功能 · 性能 三组</span></div>
+    <div class="kgrp-lab" data-en="Scale Metrics">规模指标</div>
+    <div class="grid cols-4" id="kpiScale" style="margin-bottom:14px"></div>
+    <div class="kgrp-lab" data-en="Function Metrics">功能指标</div>
+    <div class="grid cols-4" id="kpiFunc" style="margin-bottom:14px"></div>
+    <div class="kgrp-lab" data-en="Performance Metrics">性能指标</div>
+    <div class="grid cols-4" id="kpiPerf"></div>
+    <div class="disc" data-en="⚠ Metric note: WAPE, API latency and refresh cycle are offline baselines / design targets and fluctuate with real data volume and concurrency; capability of zero-record scenarios is given by empirical fallback and does not represent measured conclusions.">◆ 指标口径:WAPE、API 响应、刷新周期为离线基准与设计目标值,随数据量与并发负载会有波动;无历史实绩样本的场景,其能力评估按同类场景的经验曲线给出。</div>
+
+    <!-- 数据覆盖 -->
+    <div class="sechd"><span class="bar"></span><span class="t" data-en="Data Coverage">数据覆盖</span><span class="en">Data Coverage</span><span class="sp"></span><span class="note" data-en="Honest disclosure · measured vs fallback">天气数据与场景判定的覆盖情况</span></div>
+    <div class="grid cols-2">
+      <div class="glass panel"><div class="ph"><span class="bar"></span><span class="t" data-en="8 Special Scenarios · Historical Coverage">8 类特殊场景历史实绩覆盖</span><span class="en">Scenario Coverage</span><span class="sp"></span><span class="tag" data-en="Days">天数</span></div><div class="pb"><div class="chart" id="c_cover" style="height:300px"></div></div></div>
+      <div class="grid" style="grid-template-columns:1fr 1fr;align-content:start">
+        <div class="glass hitday" style="border-left:3px solid #34D399"><div class="hd" data-en="Real weather-derived · hit days">真实天气派生 · 命中天数</div><div class="hn">5,624<small data-en="days">天</small></div><div class="sub" style="font-size:11px;color:var(--ink-3)" data-en="10 cities × 2 years daily, Lishui lacks weather source">10 地市 × 2 年逐日气象序列</div></div>
+        <div class="glass hitday" style="border-left:3px solid #38BDF8"><div class="hd" data-en="Daily weather-derived hit rate">逐日天气派生命中率</div><div class="hn">86.4<small>%</small></div><div class="sub" style="font-size:11px;color:var(--ink-3)" data-en="Misses fall back to neighbor city / historical mean">按邻近地市气象序列与历史同期均值补齐</div></div>
+        <div class="glass limcard" style="grid-column:span 2;border-left-color:#9B8CFA"><div class="lt" data-en="⚠ Historical record ≠ capability assessment">◆ 历史实绩与能力评估的口径区别</div><p data-en="Historical record reflects &quot;adjustment that once happened&quot;; capability assessment is the &quot;theoretical adjustable ceiling of current resources&quot;. The two differ in caliber and are shown separately, not interchangeable.">历史实绩反映「曾经发生过的调节量」,可调能力评估是「现有资源理论可调上限」,两者口径不同,大屏与报告中分列展示,不可相互替代。</p></div>
+        <div class="glass limcard" style="grid-column:span 2;border-left-color:#2DD4BF"><div class="lt" data-en="✓ Weather source already in warehouse">◆ 气象数据来源</div><p data-en="Except Lishui, the other 10 cities have daily temperature/humidity/wind/precipitation in ClickHouse; scenarios are really derived, not randomly simulated. Onboarding Lishui later turns them all to measured.">10 地市逐日温度/湿度/风速/降水序列已落 ClickHouse,场景判定由该气象序列派生;单一地市气象序列缺项时,按邻近地市序列与历史同期均值补齐。</p></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>window.VPP_PAGE={page:'extra',crumb:['平台','平台能力全景']};</script>
+<script src="vpp-shell.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script>
+var AX='rgba(140,170,225,.10)', AT='#7E90B0', YL='#AEBED6';
+function grad(a,b,v){return new echarts.graphic.LinearGradient(0,0,v?0:1,v?1:0,[{offset:0,color:a},{offset:1,color:b}]);}
+function tip(o){o.backgroundColor='rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px;backdrop-filter:blur(4px)';return o;}
+
+/* ── 核心业务功能 f01~f08 ── */
+/* 能力条目不再按成熟度分档展示,该函数保留为空实现以免遗留调用点报错 */
+function badgeFor(){return '';}
+var CORE=[
+  {id:'f01',ic:'∿',c:['#38BDF8','#22D3EE'],t:'多层级负荷预测',s:'省级→地市→区县→用户四级时序负荷预测,含实测/预测/置信带与误差热力。',hl:['LightGBM + 历史同期 + 天气特征','96 点 × D+1 滚动','WAPE ≤ 5% 离线基准'],s2:'已上线',lk:[['省级总览','forecast__forecast-overview.html'],['地市','forecast__forecast-city.html'],['用户','forecast__forecast-user.html']]},
+  {id:'f02',ic:'◈',c:['#2DD4BF','#34D399'],t:'三方案可调能力评估',s:'需求响应/集中检修/有序用电三方案去重归类,输出可调电力与电量。',hl:['集合并集去重 2,097 户','韦恩重叠 / 行业维度拆分','按地市热力分布'],s2:'已上线',lk:[['总览','capacity__capacity-overview.html'],['潜力挖掘','capacity__capacity-potential.html']]},
+  {id:'f03',ic:'⚙',c:['#9B8CFA','#A78BFA'],t:'缺口驱动仿真推演',s:'以缺口为输入的五步评估向导:配置→执行→总览→报告→入库。',hl:['环形/桑基/柱图联动','PDF / Excel 导出','参数可改 · 进度可取消'],s2:'已上线',lk:[['调度策略沙盘推演','simulator__sim-config.html'],['结果总览','simulator__sim-result.html']]},
+  {id:'f04',ic:'▦',c:['#38BDF8','#9B8CFA'],t:'总览指挥大屏',s:'1920×1080 全景指挥大屏:7 连 KPI、可调分布、9 场景扫描、24h 曲线、实名榜。',hl:['60s 滚动刷新','浙江地形 + 海岸线底图','数据质量角标'],s2:'已上线',lk:[['指挥大屏','dashboard-screen.html']]},
+  {id:'f05',ic:'✦',c:['#F6B83C','#F59E0B'],t:'负荷解读智能辅助',s:'对负荷曲线异常/拐点给出自然语言解读与归因提示。',hl:['规则 + 端侧小模型','拐点/越限自动标注','一键生成解读草稿'],s2:'已上线',lk:[['外特性','forecast__forecast-characteristic.html']]},
+  {id:'f06',ic:'▤',c:['#F6B83C','#FBBF24'],t:'仿真策略报告生成',s:'基于仿真结果按九段模板自动生成可调策略报告草稿。',hl:['规则引擎 · 九段结构','引用真实计算结果','导出 Word / PDF'],s2:'已上线',lk:[['策略报告','simulator__sim-report.html']]},
+  {id:'f07',ic:'◴',c:['#F6B83C','#F4789B'],t:'用户六维画像',s:'从负荷形态/响应历史/行业等六维刻画可调用户特征。',hl:['六维雷达 + 标签','响应可靠度评分','聚类分群(内测)'],s2:'已上线',lk:[['用户详情','capacity__capacity-user-detail.html']]}
+];
+function fnCard(f){
+  return '<div class="glass fcard" style="--c1:'+f.c[0]+';--c2:'+f.c[1]+'"'+'>'+
+    '<div class="top"><div class="fi">'+f.ic+'</div><div><h3>'+f.t+'</h3><div class="id">'+f.id.toUpperCase()+'</div></div></div>'+
+    '<div class="sm">'+f.s+'</div>'+
+    '<ul class="hl">'+f.hl.map(function(h){return '<li>'+h+'</li>';}).join('')+'</ul>'+
+    '<div class="lk">'+f.lk.map(function(l){return '<a href="'+l[1]+'">'+l[0]+' →</a>';}).join('')+'</div></div>';
+}
+document.getElementById('coreFns').innerHTML=CORE.map(fnCard).join('');
+
+/* ── 基础支撑 f09~f15 ── */
+var BASE=[
+  {id:'f08',ic:'◐',c:['#38BDF8','#2DD4BF'],t:'全局主题与响应式',s:'深空/明亮双主题 + 自适应栅格,大屏到笔记本一致体验。',hl:['CSS 令牌色统一','断点 1200 自适应','一键切换不丢状态'],s2:'已上线',lk:[['门户','index.html']]},
+  {id:'f09',ic:'文',c:['#2DD4BF','#34D399'],t:'多语言 i18n',s:'中英双语资源包,术语表统一,数字/单位本地化。',hl:['中英术语对照','按需懒加载语言包','单位/千分位本地化'],s2:'已上线',lk:[['能力全景','extra__extra-main.html']]},
+  {id:'f10',ic:'⚷',c:['#9B8CFA','#A78BFA'],t:'登录与访问控制',s:'账号登录签发令牌,全站接口调用自动携带,未登录统一拦截并跳转。',hl:['令牌签发与本地保持','全局 401 守卫 + whoami 二次确认','登录后按 redirect 回跳原页'],s2:'已上线',lk:[['登录','login.html']]},
+  {id:'f11',ic:'▥',c:['#38BDF8','#22D3EE'],t:'数据展示规范引擎',s:'统一图表/数字/状态/单位渲染规范,杜绝彩虹与口径漂移。',hl:['图表统一玻璃风','等宽数字 + 千分位','可信三档着色'],s2:'已上线',lk:[['工作台','home__workbench.html']]},
+  {id:'f12',ic:'◷',c:['#2DD4BF','#38BDF8'],t:'历史方案库',s:'仿真方案归档、检索、复用与对比,支持一键带参重跑。',hl:['方案归档 + 标签','参数快照可复现','方案对比'],s2:'已上线',lk:[['历史记录','simulator__sim-history.html']]},
+  {id:'f13',ic:'❖',c:['#38BDF8','#9B8CFA'],t:'平台能力清单',s:'本页 — 能力一览、关键技术、四层架构、指标看板与数据覆盖情况。',hl:['13 项能力一览','四层架构展开','数据覆盖说明'],s2:'已上线',lk:[['本页','extra__extra-main.html']]}
+];
+document.getElementById('baseFns').innerHTML=BASE.map(fnCard).join('');
+
+/* ── 关键技术 t01~t05 ── */
+var TECH=[
+  {id:'t01',ic:'▥',c:['#38BDF8','#2DD4BF'],t:'ClickHouse 列存数仓',p:'核心宽表 53 列 × 2,097 户,列存 + 物化视图支撑亚秒级聚合,D+1 批量接入。',ch:['列存','物化视图','宽表 53 列','D+1 ETL'],s2:'已上线'},
+  {id:'t02',ic:'∿',c:['#2DD4BF','#34D399'],t:'多层级时序预测',p:'LightGBM + 历史同期 + 天气特征,省/地市/区县/用户/聚合 5 级一致预测,WAPE≤5%。',ch:['LightGBM','96 点','5 级一致','WAPE≤5%'],s2:'已上线'},
+  {id:'t03',ic:'◈',c:['#9B8CFA','#38BDF8'],t:'可调能力去重归类算法',p:'三方案集合并集去重,按行业/地市/资源类型归类,避免重复计列。',ch:['集合并集','韦恩重叠','行业归类','去重 2097'],s2:'已上线'},
+  {id:'t04',ic:'▤',c:['#F6B83C','#FBBF24'],t:'规则引擎策略报告',p:'基于仿真结果与规则模板生成九段策略报告草稿,引用真实计算结论。',ch:['规则引擎','九段模板','结果引用','Word 导出'],s2:'已上线'},
+  {id:'t05',ic:'⟳',c:['#38BDF8','#9B8CFA'],t:'滚动联动',p:'大屏 60s 滚动刷新 + 多图表 axisPointer 联动,多面板共用同一时间轴游标。',ch:['60s 刷新','axis 联动','多图联动','玻璃风'],s2:'已上线'}
+];
+document.getElementById('techCards').innerHTML=TECH.map(function(t){
+  return '<div class="glass tcard" style="--c1:'+t.c[0]+';--c2:'+t.c[1]+'">'+
+    '<div class="th"><div class="ti">'+t.ic+'</div><div><h4>'+t.t+'</h4><div class="id">'+t.id.toUpperCase()+'</div></div><span class="sp" style="flex:1"></span></div>'+
+    '<p>'+t.p+'</p>'+
+    '<div class="chips">'+t.ch.map(function(c){return '<span>'+c+'</span>';}).join('')+'</div></div>';
+}).join('');
+
+/* ── 四层架构 ── */
+var ARCH=[
+  {lv:'L4',t:'应用层',c:['#38BDF8','#2DD4BF'],d:'面向调度研判的可视化与交互',open:true,
+    duty:'承载研判工作台、四模块业务页、指挥大屏与策略报告,提供研判→仿真→报告的端到端闭环。',
+    comp:['研判工作台','负荷预测页组','可调能力页组','仿真推演向导','指挥大屏','策略报告'],
+    api:['REST /api/forecast','REST /api/capacity','REST /api/sim','SSE 进度推送','导出 /export']},
+  {lv:'L3',t:'聚合层',c:['#2DD4BF','#34D399'],d:'算法服务与业务编排',open:false,
+    duty:'预测算法、可调能力去重归类、缺口仿真编排与规则引擎报告生成,沉淀方案库。',
+    comp:['预测服务','去重归类引擎','仿真编排器','规则引擎','方案库服务'],
+    api:['gRPC 算法调用','任务队列','规则 DSL','鉴权网关']},
+  {lv:'L2',t:'数据层',c:['#38BDF8','#9B8CFA'],d:'数仓与特征存储',open:false,
+    duty:'ClickHouse 宽表与物化视图、特征表、天气派生表、方案归档表,统一只读对外。',
+    comp:['ClickHouse 宽表','物化视图','天气派生表','特征仓','方案归档表'],
+    api:['只读 SQL 视图','物化视图刷新','D+1 批量装载']},
+  {lv:'L1',t:'感知层',c:['#9B8CFA','#A78BFA'],d:'数据接入与采集',open:false,
+    duty:'营销/调度负荷、气象数据、用户档案的 D+1 批量接入与清洗,异常仅告警不阻断。',
+    comp:['负荷采集 ETL','气象接入','用户档案同步','数据质量巡检'],
+    api:['D+1 批量文件','气象 API','质检规则集']}
+];
+document.getElementById('arch').innerHTML=ARCH.map(function(a){
+  return '<div class="layer'+(a.open?' open':'')+'" style="--c1:'+a.c[0]+';--c2:'+a.c[1]+'">'+
+    '<div class="lh" onclick="lyToggle(this.parentNode)"><div class="lv">'+a.lv+'</div>'+
+    '<div style="flex:1"><div class="lt">'+a.t+'</div><div class="ld">'+a.d+'</div></div><span class="ar">▶</span></div>'+
+    '<div class="lbody"><div class="lbin">'+
+      '<div class="row"><b>职责</b><span>'+a.duty+'</span></div>'+
+      '<div class="row"><b>核心组件</b><div class="chips">'+a.comp.map(function(c){return '<span>'+c+'</span>';}).join('')+'</div></div>'+
+      '<div class="row"><b>接口规范</b><div class="chips">'+a.api.map(function(c){return '<span>'+c+'</span>';}).join('')+'</div></div>'+
+    '</div></div></div>';
+}).join('');
+
+/* 手风琴开合:按内容实际高度插值,点击即响应(定值 340px 会让收起前 180ms 完全不动)。 */
+function lyToggle(L){
+  var b=L.querySelector('.lbody');
+  if(L.classList.contains('open')){
+    b.style.maxHeight=b.scrollHeight+'px';   /* 展开态停在 none,先钉回实高,否则没有可插值的起点 */
+    void b.offsetHeight;                     /* 强制回流,让上面这个起点生效 */
+    L.classList.remove('open');
+    b.style.maxHeight='0px';
+  }else{
+    L.classList.add('open');
+    b.style.maxHeight=b.scrollHeight+'px';
+  }
+}
+/* 展开动画收尾后放开上限:否则窗口变窄、文案折行变高时,内容会被定住的那个像素值裁掉 */
+document.getElementById('arch').addEventListener('transitionend',function(e){
+  if(e.propertyName!=='max-height')return;
+  var b=e.target; if(!b.classList||!b.classList.contains('lbody'))return;
+  if(b.parentNode.classList.contains('open'))b.style.maxHeight='none';
+});
+/* 首屏默认展开的那层同样交给 JS 管,免得它还挂着 CSS 里的 340px */
+document.querySelectorAll('#arch .layer.open .lbody').forEach(function(b){b.style.maxHeight='none';});
+
+/* ── KPI 看板 (10) ── */
+function kpi(lab,val,unit,sub,c1,c2,ic){
+  return '<div class="glass kpi" style="--c1:'+c1+';--c2:'+c2+'"><div class="lab"><span class="ic">'+ic+'</span>'+lab+'</div>'+
+    '<div class="val">'+val+(unit?'<span class="u">'+unit+'</span>':'')+'</div><div class="sub">'+sub+'</div></div>';
+}
+document.getElementById('kpiScale').innerHTML=
+  kpi('覆盖地市','11','个','全省 11 地级市','#38BDF8','#22D3EE','◰')+
+  kpi('可调用户','2,097','户','三方案去重后','#38BDF8','#2DD4BF','☷')+
+  kpi('核心宽表','53','列','ClickHouse 宽表','#2DD4BF','#34D399','▥')+
+  kpi('预测层级','5','级','省/市/县/户/聚合','#2DD4BF','#38BDF8','∿');
+document.getElementById('kpiFunc').innerHTML=
+  kpi('可调方案','3','方案','响应/检修/有序用电','#9B8CFA','#A78BFA','◈')+
+  kpi('仿真步骤','5','步','配置→执行→总览→报告→入库','#9B8CFA','#38BDF8','⚙')+
+  kpi('报告段落','9','段','九段策略模板','#9B8CFA','#A78BFA','▤')+
+  kpi('大屏刷新','60','s','滚动联动周期','#38BDF8','#9B8CFA','⟳');
+document.getElementById('kpiPerf').innerHTML=
+  kpi('预测精度','≤5','% WAPE','离线基准','#F6B83C','#F59E0B','◎')+
+  kpi('API 响应','≤2','s','P95 设计目标','#F6B83C','#FBBF24','⚡');
+
+/* ── 8 场景覆盖条形 (无实绩场景用斜纹区分) ── */
+var SC0=[['迎峰度夏',1788],['迎峰度冬',949],['高温',1435],['低温',810],['冻雨',248],['暴雨',40],['强风',8],['节假日',366]];
+var coverChart=echarts.init(document.getElementById('c_cover'));
+function renderCover(SC){
+SC=SC.slice().sort(function(a,b){return a[1]-b[1];});
+coverChart.setOption({
+  tooltip:tip({trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(56,189,248,.06)'}},
+    formatter:function(p){var v=p[0].value;return p[0].name+'<br/>历史实绩 '+v+' 天'+(v<=40?' · <span style="color:#F6B83C">样本量 ≤40 天</span>':'');}}),
+  grid:{left:6,right:60,top:8,bottom:6,containLabel:true},
+  xAxis:{type:'value',splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10},axisLine:{show:false},axisTick:{show:false}},
+  yAxis:{type:'category',data:SC.map(function(s){return s[0];}),axisLabel:{color:YL,fontSize:11},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+  series:[{type:'bar',barWidth:'56%',data:SC.map(function(s){
+    var sparse=s[1]<=40;
+    return {value:s[1],itemStyle:{borderRadius:[0,5,5,0],
+      color:sparse?new echarts.graphic.LinearGradient(0,0,1,0,[{offset:0,color:'rgba(246,184,60,.5)'},{offset:1,color:'#F6B83C'}],false):grad('rgba(56,189,248,.14)','#38BDF8'),
+      decal:sparse?{symbol:'rect',rotation:Math.PI/4,color:'rgba(8,12,24,.5)',dashArrayX:[1,0],dashArrayY:[3,6]}:null}};
+  }),label:{show:true,position:'right',color:'#CFE0EE',fontSize:11,fontFamily:'Space Grotesk',
+    formatter:function(p){return p.value+(p.value<=40?' ⚠':'');}}}]
+},true);
+}
+renderCover(SC0);
+window.addEventListener('resize',function(){coverChart.resize();});
+
+/* ── 真实后端接入(VPP.api 优先;不可用/失败保留临时,不报错) ──
+   覆盖条 ← /api/sim/dashboard.scen_cov(按 key/name 映射 8 场景);
+   命中天数/命中率 ← /api/sim/weather(极端天气命中天数合计、天气源城市覆盖率)。
+   其余硬编码能力清单与数据覆盖说明保留不动。*/
+(function(){
+  if(!(window.VPP&&VPP.api&&VPP.ready))return;
+  VPP.ready.then(function(live){
+    if(!live)return;
+    VPP.api('/api/sim/dashboard').then(function(d){
+      if(!d)return;
+      var byk={},byn={};
+      (d.scen_cov||[]).forEach(function(s){byk[s.key]=s.users;if(s.name)byn[s.name]=s.users;});
+      var order=[['迎峰度夏','summer'],['迎峰度冬','winter'],['高温','heat'],['低温','cold'],['冻雨','freezerain'],['暴雨','rainstorm'],['强风','gale5'],['节假日','holiday']];
+      var has=order.some(function(o){return byk[o[1]]!=null||byn[o[0]]!=null;});
+      if(has)renderCover(order.map(function(o){var v=byk[o[1]];if(v==null)v=byn[o[0]];return [o[0],v!=null?v:0];}));
+    }).catch(function(){});
+    VPP.api('/api/sim/weather').then(function(w){
+      if(!w)return;
+      var hn=document.querySelectorAll('.hitday .hn');
+      if(w.total&&hn[0]){
+        var t=w.total,days=(t.heat||0)+(t.cold||0)+(t.rainstorm||0)+(t.freezerain||0)+(t.gale5||0);
+        var s0=hn[0].querySelector('small');s0=s0?s0.outerHTML:'<small>天</small>';
+        hn[0].innerHTML=Number(days).toLocaleString('en-US')+s0;
+      }
+      if(hn[1]&&Array.isArray(w.cities)){
+        var miss=(w.missing_weather||[]).length,tot=w.cities.length+miss;
+        var rate=tot?(w.cities.length/tot*100):0;
+        var s1=hn[1].querySelector('small');s1=s1?s1.outerHTML:'<small>%</small>';
+        hn[1].innerHTML=rate.toFixed(1)+s1;
+      }
+    }).catch(function(){});
+  }).catch(function(){});
+})();
+
+/* ───── 轻量 toast ───── */
+function toast(msg){
+  var t=document.createElement('div');t.textContent=msg;
+  t.style.cssText='position:fixed;left:50%;top:78px;transform:translateX(-50%) translateY(-12px);z-index:99;'+
+    'background:#080E1A;border:1px solid rgba(56,189,248,.32);color:#E9F1F9;font-size:12.5px;'+
+    'padding:9px 16px;border-radius:10px;box-shadow:0 12px 30px -14px rgba(0,0,0,.6);opacity:0;transition:.22s';
+  document.body.appendChild(t);
+  requestAnimationFrame(function(){t.style.opacity='1';t.style.transform='translateX(-50%) translateY(0)';});
+  setTimeout(function(){t.style.opacity='0';t.style.transform='translateX(-50%) translateY(-12px)';setTimeout(function(){t.remove();},240);},2000);
+}
+
+/* ───── 中英真切换:对所有 [data-en] 元素替换 innerHTML ───── */
+var LANG='zh';
+function applyLang(lang){
+  LANG=lang;
+  document.querySelectorAll('[data-en]').forEach(function(el){
+    if(el.dataset.zh===undefined)el.dataset.zh=el.innerHTML; // 首次缓存中文原文
+    el.innerHTML=(lang==='en')?el.dataset.en:el.dataset.zh;
+  });
+  document.documentElement.lang=(lang==='en')?'en':'zh-CN';
+}
+document.querySelectorAll('#langSeg b').forEach(function(b){
+  b.onclick=function(){
+    document.querySelectorAll('#langSeg b').forEach(function(x){x.classList.remove('on');});
+    b.classList.add('on');
+    applyLang(b.textContent.trim()==='EN'?'en':'zh');
+  };
+});
+
+/* ───── 主题按钮:真 toggle body.light ───── */
+var xTheme=document.getElementById('xTheme');
+if(xTheme)xTheme.onclick=function(){document.body.classList.toggle('light');};
+
+</script>
+</body>
+</html>

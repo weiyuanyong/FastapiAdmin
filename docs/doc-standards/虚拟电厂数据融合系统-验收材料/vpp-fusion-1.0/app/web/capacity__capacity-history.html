@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>历史实绩 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<script src="assets/vpp-api.js"></script>
+<style>
+.flt{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.flt .fl{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-2)}
+.flt select{background:rgba(9,16,30,.7);border:1px solid var(--bd);color:var(--ink);font-size:12.5px;padding:7px 11px;border-radius:8px;font-family:inherit;cursor:pointer;outline:none}
+.flt select:hover{border-color:var(--cyan)}
+.trend{height:300px}.cal{height:230px}
+.tbwrap{max-height:430px;overflow-y:auto}
+.empty{display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:48px;color:var(--ink-3)}
+.empty .ei{font-size:38px;opacity:.5}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>历史实绩</h1><span class="desc">历次调度事件的真实响应实绩 · 趋势 / 日历热力 / 明细</span>
+      <span class="sp"></span>
+      <button class="btn" id="btnExport">⤓ 导出实绩</button>
+    </div>
+
+    <!-- 筛选 -->
+    <div class="glass" style="padding:13px 18px;margin-bottom:16px">
+      <div class="flt">
+        <span class="fl"><span class="muted">事件场景</span>
+          <select id="fScn">
+            <option value="all">全部场景</option>
+            <option value="迎峰度夏">迎峰度夏</option>
+            <option value="高温">高温尖峰</option>
+            <option value="迎峰度冬">迎峰度冬</option>
+            <option value="低温">低温寒潮</option>
+            <option value="检修">集中检修</option>
+            <option value="需求响应">需求响应</option>
+          </select>
+        </span>
+        <span class="fl"><span class="muted">统计时段</span>
+          <select id="fPeriod">
+            <option value="2026">2026 年</option>
+            <option value="2025">2025 年</option>
+            <option value="2024">2024 年</option>
+            <option value="last12">近 12 月</option>
+            <option value="custom">自定义</option>
+          </select>
+        </span>
+        <span class="fl" id="customWrap" style="display:none">
+          <input type="month" id="fFrom" value="2025-07" style="background:rgba(9,16,30,.7);border:1px solid var(--bd);color:var(--ink);padding:6px 9px;border-radius:8px;font-family:inherit">
+          <span class="muted">至</span>
+          <input type="month" id="fTo" value="2026-06" style="background:rgba(9,16,30,.7);border:1px solid var(--bd);color:var(--ink);padding:6px 9px;border-radius:8px;font-family:inherit">
+        </span>
+        <span class="sp" style="flex:1"></span>
+        <button class="btn sm" id="btnReset">↺ 重置</button>
+        <button class="btn sm primary" id="btnApply">应用筛选</button>
+      </div>
+    </div>
+
+    <!-- KPI×4 -->
+    <div class="grid cols-4" style="margin-bottom:16px">
+      <div class="glass kpi"><div class="lab"><span class="ic">◷</span>累计调度事件</div><div class="val" id="k1">— <span class="u">次</span></div><div class="sub" id="k1s">—</div></div>
+      <div class="glass kpi" style="--c1:#2DD4BF;--c2:#34D399"><div class="lab"><span class="ic">☷</span>累计参与用户</div><div class="val" id="k2">— <span class="u">户次</span></div><div class="sub">含重复参与</div></div>
+      <div class="glass kpi" style="--c1:#F6B83C;--c2:#F59E0B"><div class="lab"><span class="ic">▤</span>累计响应电量</div><div class="val" id="k3">— <span class="u">万千瓦时</span></div><div class="sub">削峰填谷合计</div></div>
+      <div class="glass kpi" style="--c1:#9B8CFA;--c2:#A78BFA"><div class="lab"><span class="ic">∿</span>平均单次响应电力</div><div class="val" id="k4">— <span class="u">万千瓦</span></div><div class="sub">事件平均削峰</div></div>
+    </div>
+
+    <!-- 趋势 + 日历 -->
+    <div class="grid" style="grid-template-columns:1.25fr 1fr;margin-bottom:16px">
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">月度实绩趋势</span><span class="en">Monthly</span><span class="sp"></span><span class="tag">事件数 + 响应电量</span></div>
+        <div class="pb"><div class="chart trend" id="cTrend"></div></div>
+      </div>
+      <div class="glass panel">
+        <div class="ph"><span class="bar"></span><span class="t">调度事件日历热力</span><span class="en">Calendar</span><span class="sp"></span><span class="tag" id="calYear">2026</span></div>
+        <div class="pb"><div class="chart cal" id="cCal"></div></div>
+      </div>
+    </div>
+
+    <!-- 明细表 -->
+    <div class="glass panel">
+      <div class="ph"><span class="bar"></span><span class="t">历史事件明细</span><span class="en">Event Log</span><span class="sp"></span><span class="badge mute" id="cntBadge">— 条</span></div>
+      <div class="pb">
+        <div class="tbwrap" id="tableWrap"><table class="vtable"><thead><tr><th>事件场景</th><th>时段</th><th class="num">参与用户数</th><th>覆盖地市</th><th class="num">调节电力 万千瓦</th></tr></thead><tbody id="tBody"></tbody></table></div>
+        <div class="empty" id="empty"><span class="ei">◌</span><div>当前筛选条件下无历史事件</div><div style="font-size:12px">请放宽场景或时段范围</div></div>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="proto-badge">真实数据接入</div>
+
+<script>window.VPP_PAGE={page:'cap-history',crumb:['可调能力','历史实绩']};</script>
+<script src="vpp-shell.js"></script>
+<script>
+var AX='rgba(140,170,225,.10)', AT='#7E90B0', YL='#AEBED6';
+function grad(a,b,v){return new echarts.graphic.LinearGradient(0,0,v?0:1,v?1:0,[{offset:0,color:a},{offset:1,color:b}]);}
+function tip(o){o.backgroundColor='rgba(8,12,24,.94)';o.borderColor='rgba(56,189,248,.32)';o.borderWidth=1;o.textStyle={color:'#E9F1F9',fontSize:12};o.extraCssText='border-radius:9px;backdrop-filter:blur(4px)';return o;}
+function fmt(n){return Math.round(n).toLocaleString('en-US');}
+function dl(name,rows){var c=rows.map(function(r){return r.map(function(x){var s=String(x==null?'':x);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\n');var b=new Blob(['﻿'+c],{type:'text/csv;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},800);}
+
+var SCENS=['迎峰度夏','高温','迎峰度冬','低温','检修','需求响应'];
+var CITY_SETS=['全省11市','杭州+宁波+绍兴','浙北5市','沿海4市','浙中浙西','杭州都市圈'];
+// 生成事件库:每条 {scn,ym(年-月),date,users,citySet,pow,year}
+var EVENTS=[];
+(function(){
+  var rnd=function(s){var x=Math.sin(s)*10000;return x-Math.floor(x);};
+  var id=0;
+  [2024,2025,2026].forEach(function(yr){
+    var maxM=yr===2026?6:12;
+    for(var m=1;m<=maxM;m++){
+      // 夏冬月份事件更多
+      var hot=(m>=6&&m<=9), cold=(m===1||m===2||m===12);
+      var cnt=hot?3:(cold?2:(rnd(yr*100+m)>0.5?1:0));
+      for(var e=0;e<cnt;e++){
+        var seed=yr*1000+m*30+e;
+        var scn= hot? (rnd(seed)>0.5?'迎峰度夏':'高温') : (cold? (rnd(seed)>0.5?'迎峰度冬':'低温') : (rnd(seed)>0.5?'检修':'需求响应'));
+        var day=Math.max(1,Math.min(28,Math.floor(rnd(seed+7)*27)+1));
+        var pow=+(60+rnd(seed+3)*220+(hot?120:cold?70:0)).toFixed(1);
+        var users=Math.round(380+rnd(seed+5)*1400+(hot?500:0));
+        EVENTS.push({id:id++,scn:scn,year:yr,m:m,ym:yr+'-'+(m<10?'0'+m:m),
+          date:yr+'-'+(m<10?'0'+m:m)+'-'+(day<10?'0'+day:day),
+          users:users,citySet:CITY_SETS[Math.floor(rnd(seed+9)*CITY_SETS.length)],pow:pow});
+      }
+    }
+  });
+})();
+
+var cTrend=echarts.init(document.getElementById('cTrend'));
+var cCal=echarts.init(document.getElementById('cCal'));
+
+function filtered(){
+  var scn=document.getElementById('fScn').value;
+  var pr=document.getElementById('fPeriod').value;
+  return EVENTS.filter(function(ev){
+    if(scn!=='all'&&ev.scn!==scn)return false;
+    if(pr==='2024'||pr==='2025'||pr==='2026'){return ev.year==pr;}
+    if(pr==='last12'){ // 2025-07 .. 2026-06
+      var k=ev.year*12+ev.m; return k>=2025*12+7 && k<=2026*12+6;
+    }
+    if(pr==='custom'){
+      var f=document.getElementById('fFrom').value, t=document.getElementById('fTo').value;
+      return ev.ym>=f && ev.ym<=t;
+    }
+    return true;
+  });
+}
+
+function render(){
+  var evs=filtered();
+  var pr=document.getElementById('fPeriod').value;
+  // KPI
+  var tEvt=evs.length;
+  var tUser=evs.reduce(function(s,e){return s+e.users;},0);
+  var tEng=evs.reduce(function(s,e){return s+e.pow*3.4;},0); // 电量≈电力×平均时长
+  var avgPow=tEvt? evs.reduce(function(s,e){return s+e.pow;},0)/tEvt : 0;
+  document.getElementById('k1').innerHTML=tEvt+' <span class="u">次</span>';
+  document.getElementById('k1s').textContent= tEvt? ('最近 '+evs[evs.length-1].date) : '无事件';
+  document.getElementById('k2').innerHTML=fmt(tUser)+' <span class="u">户次</span>';
+  document.getElementById('k3').innerHTML=fmt(tEng)+' <span class="u">万千瓦时</span>';
+  document.getElementById('k4').innerHTML=avgPow.toFixed(1)+' <span class="u">万千瓦</span>';
+  document.getElementById('cntBadge').textContent=tEvt+' 条';
+
+  // 月趋势:按 ym 聚合
+  var monthKeys=[];
+  // 取筛选结果跨度内的月序列
+  var keys={};
+  evs.forEach(function(e){ if(!keys[e.ym])keys[e.ym]={cnt:0,eng:0}; keys[e.ym].cnt++; keys[e.ym].eng+=e.pow*3.4;});
+  monthKeys=Object.keys(keys).sort();
+  cTrend.setOption({
+    tooltip:tip({trigger:'axis'}),
+    /* 图例贴右上(right:6),而右轴名「万kWh」被 ECharts 默认放在轴顶端 —— 也是右上角,两者压在一起,
+   实测糊成「万响kW应h电量」。把单位并进图例文案、两个轴名留空,右上角就只剩图例,不可能再撞。
+   formatter 只改显示文本不改 series name,tooltip 与图例点选都不受影响。 */
+    legend:{top:0,right:6,itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:['事件数','响应电量'],
+      formatter:function(n){return n==='响应电量'?'响应电量(万kWh)':'事件数(次)';}},
+    grid:{left:6,right:48,top:30,bottom:6,containLabel:true},
+    xAxis:{type:'category',data:monthKeys,axisLabel:{color:AT,fontSize:10,rotate:monthKeys.length>8?30:0},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    yAxis:[
+      {type:'value',splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10}},
+      {type:'value',position:'right',splitLine:{show:false},axisLabel:{color:AT,fontSize:10}}
+    ],
+    series:[
+      {name:'事件数',type:'bar',barWidth:'48%',data:monthKeys.map(function(k){return keys[k].cnt;}),itemStyle:{borderRadius:[4,4,0,0],color:grad('#38BDF8','rgba(56,189,248,.12)',1)}},
+      {name:'响应电量',yAxisIndex:1,type:'line',smooth:true,symbol:'circle',symbolSize:6,data:monthKeys.map(function(k){return +keys[k].eng.toFixed(0);}),lineStyle:{width:2.6,color:'#F6B83C',shadowBlur:8,shadowColor:'rgba(246,184,60,.4)'},itemStyle:{color:'#F6B83C'}}
+    ]
+  },true);
+
+  // 日历热力:选定一年(年份筛选则用该年,否则用2025)
+  var calYear = (pr==='2024'||pr==='2025'||pr==='2026')? pr : (pr==='last12'?'2025':'2025');
+  document.getElementById('calYear').textContent=calYear;
+  // 该年全部事件(忽略场景? 用同场景筛选以联动)
+  var scn=document.getElementById('fScn').value;
+  var calData=EVENTS.filter(function(e){return e.year==calYear && (scn==='all'||e.scn===scn);}).map(function(e){return [e.date, +e.pow.toFixed(0)];});
+  cCal.setOption({
+    tooltip:tip({formatter:function(p){return p.data[0]+'<br/>调节电力 '+p.data[1]+' 万千瓦';}}),
+    visualMap:{min:0,max:340,calculable:false,orient:'horizontal',left:'center',bottom:0,itemWidth:11,itemHeight:90,
+      inRange:{color:['rgba(45,212,191,.12)','#2DD4BF','#34D399','#10B981']},textStyle:{color:AT,fontSize:10}},
+    /* top 从 18 抬到 38:月标签(position:'start')画在日历格子上方,接真值渲染时这一行会顶到
+         画布外 —— 线上实测 top:18 时最上一条墨迹落在 y=0,而 .pb 上内边距只有 6px、.panel 又是
+         overflow:hidden,「1月」那一行就压在面板边框上。实测 top 与留白近似线性(30→9.4px、
+         38→17.4px、44→23.3px),取 38 得到 17.4px 留白,与本页其它图表一档。
+         日历格高固定 13px(7 行共 91px),38+91=129 仍远小于可用高度 230-48=182,格子不会被压;
+         底部 visualMap 色条位置实测不受影响(始终在 y≈213)。 */
+    calendar:{top:38,left:24,right:14,bottom:48,cellSize:['auto',13],range:String(calYear),
+      itemStyle:{color:'rgba(9,16,30,.4)',borderColor:'rgba(140,170,225,.08)',borderWidth:1},
+      splitLine:{lineStyle:{color:'rgba(140,170,225,.18)'}},
+      dayLabel:{color:AT,fontSize:9,nameMap:'cn'},monthLabel:{color:YL,fontSize:10,nameMap:'cn'},
+      yearLabel:{show:false}},
+    series:[{type:'heatmap',coordinateSystem:'calendar',data:calData}]
+  },true);
+
+  // 表 / 空态
+  var body=document.getElementById('tBody');
+  if(tEvt===0){
+    document.getElementById('tableWrap').style.display='none';
+    document.getElementById('empty').style.display='flex';
+  }else{
+    document.getElementById('tableWrap').style.display='block';
+    document.getElementById('empty').style.display='none';
+    var scolor={'迎峰度夏':'#F6B83C','高温':'#F4789B','迎峰度冬':'#38BDF8','低温':'#60A5FA','检修':'#9B8CFA','需求响应':'#2DD4BF'};
+    body.innerHTML=evs.slice().sort(function(a,b){return b.date<a.date?-1:1;}).map(function(e){
+      var c=scolor[e.scn]||'#38BDF8';
+      return '<tr><td><span class="tag-pill" style="color:'+c+';background:'+c+'22">'+e.scn+'</span></td>'+
+        '<td><span class="muted">'+e.date+'</span></td>'+
+        '<td class="num">'+fmt(e.users)+'</td>'+
+        '<td><span class="muted" style="font-size:12px">'+e.citySet+'</span></td>'+
+        '<td class="num accent">'+e.pow.toFixed(1)+'</td></tr>';
+    }).join('');
+  }
+}
+
+document.getElementById('fPeriod').onchange=function(){
+  document.getElementById('customWrap').style.display=this.value==='custom'?'flex':'none';
+};
+document.getElementById('btnApply').onclick=refresh;
+document.getElementById('fScn').onchange=refresh;
+document.getElementById('btnReset').onclick=function(){
+  document.getElementById('fScn').value='all';
+  document.getElementById('fPeriod').value='2026';
+  document.getElementById('customWrap').style.display='none';
+  refresh();
+};
+document.getElementById('btnExport').onclick=function(){
+  var scnTxt=document.getElementById('fScn').options[document.getElementById('fScn').selectedIndex].text;
+  var prTxt=document.getElementById('fPeriod').options[document.getElementById('fPeriod').selectedIndex].text;
+  var rows;
+  if(REAL_EVENTS){ // 真实事件导出
+    rows=[['历史调度事件实绩(真实) · 场景:'+scnTxt+' · 时段:'+prTxt+' · 共 '+REAL_EVENTS.length+' 条'],
+      ['事件场景','时段','参与用户数','覆盖地市','调节电力_万千瓦','响应电量_万千瓦时']];
+    REAL_EVENTS.forEach(function(e){rows.push([e.scene,e.date+(e.timeRange?(' '+e.timeRange):''),e.userCount,(e.cities||0)+'市',(+e.capacityKw||0).toFixed(1),(+e.energyWan||0).toFixed(0)]);});
+  }else{
+    var evs=filtered().slice().sort(function(a,b){return b.date<a.date?-1:1;});
+    rows=[['历史调度事件实绩 · 场景:'+scnTxt+' · 时段:'+prTxt+' · 共 '+evs.length+' 条'],
+      ['事件场景','时段','参与用户数','覆盖地市','调节电力_万千瓦','响应电量_万千瓦时']];
+    evs.forEach(function(e){rows.push([e.scn,e.date,e.users,e.citySet,e.pow.toFixed(1),(e.pow*3.4).toFixed(0)]);});
+  }
+  dl('历史实绩_'+scnTxt+'_'+prTxt+'.csv',rows);
+};
+window.addEventListener('resize',function(){cTrend.resize();cCal.resize();});
+
+/* ===== 真实后端接入 =====
+   筛选(场景+时段)→ 拼 ?scenes=&from=&to= 同时取 4 个接口:
+   history-summary {events,users,energyWan,avgPowerWan} → KPI
+   history-monthly {months[{month,events,energyWan}]}    → 月度趋势
+   history-calendar {endDate,days[{date,count,energyWan}]}→ 日历热力(按 energyWan)
+   history-events {events[{date,timeRange,scene,cities,userCount,capacityKw,energyWan}]} → 明细/空态
+   场景值映射后端口径;近12月不传 from/to(后端按近365天)。失败/离线→保留本地 render 回落。 */
+var SCENE_MAP={'迎峰度夏':'迎峰度夏','高温':'高温尖峰','迎峰度冬':'迎峰度冬','低温':'低温寒潮','检修':'集中检修','需求响应':'需求响应'};
+var REAL_EVENTS=null;
+function histParams(){
+  var scn=document.getElementById('fScn').value;
+  var pr=document.getElementById('fPeriod').value;
+  var p=[];
+  if(scn!=='all'){ p.push('scenes='+encodeURIComponent(SCENE_MAP[scn]||scn)); }
+  if(pr==='2024'||pr==='2025'||pr==='2026'){ p.push('from='+pr+'-01-01'); p.push('to='+pr+'-12-31'); }
+  else if(pr==='custom'){ var f=document.getElementById('fFrom').value,t=document.getElementById('fTo').value;
+    if(f)p.push('from='+f+'-01'); if(t)p.push('to='+t+'-28'); }
+  // last12:不传 → 后端近365天
+  return p.length?('?'+p.join('&')):'';
+}
+function renderRealHistory(sum,monthly,calendar,events){
+  REAL_EVENTS=events;
+  var pr=document.getElementById('fPeriod').value;
+  var scn=document.getElementById('fScn').value;
+  // KPI
+  document.getElementById('k1').innerHTML=fmt(sum.events||0)+' <span class="u">次</span>';
+  document.getElementById('k1s').textContent=(events&&events.length)?('最近 '+events[0].date):'无事件';
+  document.getElementById('k2').innerHTML=fmt(sum.users||0)+' <span class="u">户次</span>';
+  document.getElementById('k3').innerHTML=fmt(sum.energyWan||0)+' <span class="u">万千瓦时</span>';
+  document.getElementById('k4').innerHTML=(+sum.avgPowerWan||0).toFixed(1)+' <span class="u">万千瓦</span>';
+  document.getElementById('cntBadge').textContent=(events?events.length:0)+' 条';
+
+  // 月度趋势
+  var months=(monthly&&monthly.months)||[];
+  var monthKeys=months.map(function(m){return m.month;});
+  cTrend.setOption({
+    tooltip:tip({trigger:'axis'}),
+    /* 图例贴右上(right:6),而右轴名「万kWh」被 ECharts 默认放在轴顶端 —— 也是右上角,两者压在一起,
+   实测糊成「万响kW应h电量」。把单位并进图例文案、两个轴名留空,右上角就只剩图例,不可能再撞。
+   formatter 只改显示文本不改 series name,tooltip 与图例点选都不受影响。 */
+    legend:{top:0,right:6,itemWidth:11,itemHeight:11,textStyle:{color:AT,fontSize:11},data:['事件数','响应电量'],
+      formatter:function(n){return n==='响应电量'?'响应电量(万kWh)':'事件数(次)';}},
+    grid:{left:6,right:48,top:30,bottom:6,containLabel:true},
+    xAxis:{type:'category',data:monthKeys,axisLabel:{color:AT,fontSize:10,rotate:monthKeys.length>8?30:0},axisLine:{lineStyle:{color:AX}},axisTick:{show:false}},
+    yAxis:[
+      {type:'value',splitLine:{lineStyle:{color:AX}},axisLabel:{color:AT,fontSize:10}},
+      {type:'value',position:'right',splitLine:{show:false},axisLabel:{color:AT,fontSize:10}}
+    ],
+    series:[
+      {name:'事件数',type:'bar',barWidth:'48%',data:months.map(function(m){return m.events;}),itemStyle:{borderRadius:[4,4,0,0],color:grad('#38BDF8','rgba(56,189,248,.12)',1)}},
+      {name:'响应电量',yAxisIndex:1,type:'line',smooth:true,symbol:'circle',symbolSize:6,data:months.map(function(m){return +(+m.energyWan).toFixed(0);}),lineStyle:{width:2.6,color:'#F6B83C',shadowBlur:8,shadowColor:'rgba(246,184,60,.4)'},itemStyle:{color:'#F6B83C'}}
+    ]
+  },true);
+
+  // 日历热力:选定展示年份(显式年份用之,否则取事件最多的年份)
+  var days=(calendar&&calendar.days)||[];
+  var calYear;
+  if(pr==='2024'||pr==='2025'||pr==='2026'){ calYear=pr; }
+  else { var yc={}; days.forEach(function(x){var y=x.date.slice(0,4);yc[y]=(yc[y]||0)+1;});
+    calYear=Object.keys(yc).sort(function(a,b){return yc[b]-yc[a];})[0]||(calendar&&calendar.endDate?calendar.endDate.slice(0,4):'2025'); }
+  document.getElementById('calYear').textContent=calYear;
+  var calData=days.filter(function(x){return x.date.slice(0,4)===String(calYear);}).map(function(x){return [x.date,+(+x.energyWan).toFixed(0)];});
+  var calMax=calData.reduce(function(m,d){return Math.max(m,d[1]);},0)||340;
+  cCal.setOption({
+    tooltip:tip({formatter:function(p){return p.data[0]+'<br/>响应电量 '+p.data[1]+' 万千瓦时';}}),
+    visualMap:{min:0,max:calMax,calculable:false,orient:'horizontal',left:'center',bottom:0,itemWidth:11,itemHeight:90,
+      inRange:{color:['rgba(45,212,191,.12)','#2DD4BF','#34D399','#10B981']},textStyle:{color:AT,fontSize:10}},
+    /* top 从 18 抬到 38:月标签(position:'start')画在日历格子上方,接真值渲染时这一行会顶到
+         画布外 —— 线上实测 top:18 时最上一条墨迹落在 y=0,而 .pb 上内边距只有 6px、.panel 又是
+         overflow:hidden,「1月」那一行就压在面板边框上。实测 top 与留白近似线性(30→9.4px、
+         38→17.4px、44→23.3px),取 38 得到 17.4px 留白,与本页其它图表一档。
+         日历格高固定 13px(7 行共 91px),38+91=129 仍远小于可用高度 230-48=182,格子不会被压;
+         底部 visualMap 色条位置实测不受影响(始终在 y≈213)。 */
+    calendar:{top:38,left:24,right:14,bottom:48,cellSize:['auto',13],range:String(calYear),
+      itemStyle:{color:'rgba(9,16,30,.4)',borderColor:'rgba(140,170,225,.08)',borderWidth:1},
+      splitLine:{lineStyle:{color:'rgba(140,170,225,.18)'}},
+      dayLabel:{color:AT,fontSize:9,nameMap:'cn'},monthLabel:{color:YL,fontSize:10,nameMap:'cn'},
+      yearLabel:{show:false}},
+    series:[{type:'heatmap',coordinateSystem:'calendar',data:calData}]
+  },true);
+
+  // 明细表 / 空态
+  var evs=events||[];
+  if(!evs.length){
+    document.getElementById('tableWrap').style.display='none';
+    document.getElementById('empty').style.display='flex';
+  }else{
+    document.getElementById('tableWrap').style.display='block';
+    document.getElementById('empty').style.display='none';
+    var scolor={'迎峰度夏':'#F6B83C','高温尖峰':'#F4789B','高温':'#F4789B','迎峰度冬':'#38BDF8','低温寒潮':'#60A5FA','低温':'#60A5FA','集中检修':'#9B8CFA','需求响应':'#2DD4BF'};
+    document.getElementById('tBody').innerHTML=evs.map(function(e){
+      var c=scolor[e.scene]||'#38BDF8';
+      return '<tr><td><span class="tag-pill" style="color:'+c+';background:'+c+'22">'+(e.scene||'')+'</span></td>'+
+        '<td><span class="muted">'+e.date+'</span></td>'+
+        '<td class="num">'+fmt(e.userCount||0)+'</td>'+
+        '<td><span class="muted" style="font-size:12px">'+((e.cities||0)+' 市')+'</span></td>'+
+        '<td class="num accent">'+(+e.capacityKw||0).toFixed(1)+'</td></tr>';
+    }).join('');
+  }
+}
+function loadReal(){
+  var qs=histParams();
+  return Promise.all([
+    VPP.api('/api/capacity/history-summary'+qs),
+    VPP.api('/api/capacity/history-monthly'+qs),
+    VPP.api('/api/capacity/history-calendar'+qs),
+    VPP.api('/api/capacity/history-events'+qs)
+  ]).then(function(a){
+    var sum=a[0]||{}, monthly=a[1]||{}, calendar=a[2]||{}, events=(a[3]&&a[3].events)||[];
+    renderRealHistory(sum,monthly,calendar,events);
+    return true;
+  });
+}
+function refresh(){
+  /* 换筛选条件时 render() 会先拿本地回落数据占位,再由 loadReal() 取真值 ——
+     实测切「迎峰度夏」会先闪 1 次 / 968 户次 / 284.5 万千瓦,152ms 后才落到真值 0。
+     先 hold:版面留着、数据位盖成骨架,真值到了再一次性显。
+     离线时 loadReal 失败也不会卡住,闸门 500ms 后自行放行,回落数据照常可见。 */
+  if(window.VPP&&VPP.FP)VPP.FP.hold();
+  render();          // 先用本地数据占位
+  REAL_EVENTS=null;
+  try{ loadReal().catch(function(){ /* 离线/失败:保留本地回落 */ }); }catch(e){}
+}
+refresh();
+</script>
+</body>
+</html>

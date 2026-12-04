@@ -8,7 +8,6 @@
     "new": "New",
     "confirm": "Confirm",
     "loadFailed": "Failed to load",
-    "retry": "Retry",
     "operationFailed": "Operation failed",
     "deleteSuccess": "Deleted",
     "deleteFailed": "Delete failed",
@@ -45,11 +44,7 @@
       "confirmNewRequired": "Please confirm the new password",
       "mismatch": "The two passwords do not match",
       "nicknamePlaceholder": "Please enter a nickname",
-      "nicknameRequired": "Please enter a nickname",
-      "username": "Username",
-      "nickname": "Nickname",
-      "password": "Password",
-      "confirmPassword": "Confirm password"
+      "nicknameRequired": "Please enter a nickname"
     },
     "shareDefaultTitle": "FastapiAdmin - Efficient enterprise management mobile platform",
     "subscribeTitle": "Enable Message Notifications",
@@ -88,14 +83,11 @@
       "bug": "Bug",
       "optimize": "Optimization",
       "other": "Other"
-    },
-    "edit": "Edit",
-    "close": "Close",
-    "more": "More"
+    }
   },
   "login": {
     "navTitle": "Login",
-    "cardTitle": "Welcome back",
+    "cardTitle": "Account Login",
     "remember": "Remember me",
     "forgot": "Forgot password?",
     "submit": "Sign In",
@@ -127,10 +119,7 @@
     "wxOnly": "This feature is only available in the WeChat Mini Program",
     "wxAuthFailed": "WeChat login authorization failed",
     "phoneCodeFailed": "Failed to get phone number authorization code",
-    "puzzleText": "Drag the slider to fit the piece into the gap",
-    "securityVerify": "Security check",
-    "securityVerifyTip": "Drag the slider to verify, then sign in automatically",
-    "cardSubtitle": "Sign in to continue to your workspace"
+    "puzzleText": "Drag the slider to fit the piece into the gap"
   },
   "register": {
     "navTitle": "Register",
@@ -175,8 +164,7 @@
     "navTitle": "About",
     "currentVersion": "Version v{version}",
     "moreInfo": "More Info",
-    "copied": "Link copied to clipboard",
-    "changelog": "Changelog"
+    "copied": "Link copied to clipboard"
   },
   "mine": {
     "navTitle": "Me",
@@ -207,7 +195,6 @@
     "selectGender": "Select Gender",
     "notSet": "Not set",
     "notBound": "Not bound",
-    "loadFailed": "Failed to load profile",
     "uploadFailed": "Avatar upload failed",
     "nicknameRequired": "Please enter a nickname"
   },
@@ -316,7 +303,6 @@
     "title": "Ticket Detail",
     "shareTitle": "Ticket: {title}",
     "loadFailed": "Failed to load ticket detail",
-    "commentsLoadFailed": "Failed to load comments, please retry",
     "commentRequired": "Please enter a comment",
     "commentSuccess": "Commented",
     "commentFailed": "Comment failed",
@@ -354,7 +340,6 @@
     "data": "Data",
     "dataTitle": "Overview",
     "dataSubtitle": "System status & trend analysis",
-    "loadFailed": "Failed to load data",
     "dataDesc": "Users {total} · Online {online} · Logins today {today}",
     "viewDetail": "View Details",
     "loginCount": "Logins",
@@ -375,9 +360,7 @@
     "independentUser": "{count} unique users",
     "sysMonitor": "System Monitor",
     "loginTrend": "Login Trend (7 days)",
-    "latestNotice": "Latest Notices",
-    "pauseBanner": "Pause carousel",
-    "playBanner": "Play carousel"
+    "latestNotice": "Latest Notices"
   },
   "work": {
     "navTitle": "Workbench",
@@ -387,15 +370,7 @@
     "nameFallback": "FastapiAdmin",
     "roleFallback": "Super Admin",
     "searchPlaceholder": "Search modules",
-    "emptyTip": "No matching module, try another keyword",
-    "ticketOverview": "Ticket Overview",
-    "viewAll": "View all",
-    "itemDesc": {
-      "notices": "Read system notices",
-      "tickets": "Submit and follow up issues",
-      "aiChat": "Ask questions and generate content",
-      "aiModels": "Browse models and settings"
-    }
+    "emptyTip": "No matching module, try another keyword"
   },
   "theme": {
     "colors": {
@@ -406,13 +381,5 @@
       "purple": "Violet",
       "red": "Vermilion Red"
     }
-  },
-  "privacy": {
-    "title": "Privacy Protection Notice",
-    "desc": "Thank you for using this app. Please read and agree to",
-    "subDesc": " before using our services. By tapping Agree, you confirm that you understand and accept these terms, which are legally binding. If you decline, you will not be able to use the related services.",
-    "protocol": "the Privacy Protection Guidelines",
-    "agree": "Agree",
-    "disagree": "Decline"
   }
 }

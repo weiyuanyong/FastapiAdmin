@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>多约束条件整合 · 可调能力 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.g4flow{display:flex;align-items:stretch;gap:10px}
+.g4col{flex:1;padding:12px 14px;border-radius:11px;background:var(--sunken);border:1px solid var(--bd-2);min-width:0}
+.g4h{font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:5px}
+.g4note{font-size:11px;color:var(--ink-3);line-height:1.6}
+.g4ar{display:flex;align-items:center;color:var(--ink-3);font-size:13px;flex-shrink:0}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'cap-constraint',crumb:['可调能力','多约束条件整合']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function(md){
+  var root = document.getElementById('root');
+  var base = EXT.echartsBase();
+  var BASECAP = md.meta.adjustableWan; // 745.44 基数
+
+  // 四类约束:碳排限额 / 绿电消纳 / 电网安全 / 调节成本(阈值可调)
+  var CONS = [
+    {key:'carbon', name:'碳排限额', cut:0.08, color:EXT.C.mint, label:'越碳限', on:true, desc:'≤ '+md.meta.gridCarbonFactor+' kgCO₂/kWh'},
+    {key:'green',  name:'绿电消纳要求',            cut:0.05, color:EXT.C.teal, label:'绿电消纳受限', on:true, desc:'分布式光伏优先消纳'},
+    {key:'grid',   name:'电网安全规则',            cut:0.06, color:EXT.C.rose, label:'安全受限', on:true, desc:'断面/线路限额'},
+    {key:'cost',   name:'调节成本约束',            cut:0.04, color:EXT.C.amber,label:'成本受限', on:false, desc:'边际成本 vs CEA '+md.meta.ceaCarbonPrice+' 元/吨'}
+  ];
+
+  var html = EXT.pageHead('多约束条件整合',
+    '碳排限额、绿电消纳、电网安全、调节成本可设置，输出带约束标签的可调能力数据集',
+    '<span class="badge" style="padding:4px 10px;border-radius:8px;background:rgba(56,189,248,.12);color:var(--cyan);font-size:11.5px">基数 '+BASECAP+' 万kW</span>');
+
+  html += '<div id="kpiSlot"></div>';
+
+  // 约束阈值设置面板(开关 + 可拖动阈值)
+  var setHtml = '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px" id="consSet">';
+  CONS.forEach(function(c){
+    setHtml += '<div class="glass" data-k="'+c.key+'" style="padding:14px;border-top:2px solid '+c.color+'">'
+      +'<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span style="font-size:12.5px;font-weight:600;color:var(--ink)">'+c.name+'</span>'
+      +'<span class="sw" onclick="window.__toggle(\''+c.key+'\')" style="cursor:pointer;width:34px;height:18px;border-radius:10px;background:'+(c.on?c.color:'rgba(140,170,225,.2)')+';position:relative;transition:.16s"><i style="position:absolute;top:2px;'+(c.on?'right:2px':'left:2px')+';width:14px;height:14px;border-radius:50%;background:#fff"></i></span></div>'
+      +'<div style="font-size:11px;color:var(--ink-2);line-height:1.5;margin-bottom:8px">'+c.desc+'</div>'
+      +'<div style="display:flex;align-items:center;gap:8px">'
+        +'<input type="range" class="cutRange" data-k="'+c.key+'" min="0" max="20" step="0.5" value="'+(c.cut*100)+'" style="flex:1;accent-color:'+c.color+'">'
+        +'<span class="cutVal" data-k="'+c.key+'" style="font-family:var(--mono);font-size:12px;color:'+c.color+';width:40px;text-align:right">'+(c.cut*100).toFixed(1)+'%</span>'
+      +'</div>'
+      +'<div class="cutAbs" data-k="'+c.key+'" style="font-size:10.5px;color:var(--ink-3);margin-top:5px">折减阈值 · 约 '+(BASECAP*c.cut).toFixed(1)+' 万kW</div></div>';
+  });
+  setHtml += '</div>';
+  html += EXT.card('约束阈值设置', setHtml);
+
+  /* 逐层削减:横向瀑布 + 收窄的数值轴。
+     原来是竖向瀑布且数值轴从 0 起 —— 基数 745 万kW 撑满量程,单条约束
+     削减 30~60 万kW 只占几个像素,"每个柱子只露一个头"。改动两点:
+       ① 转横向,类目名不再挤在一起旋转;
+       ② 数值轴下限压到最终剩余值以下一截,削减段才有可读的长度。      */
+  html += EXT.card('可调容量逐层削减分解',
+    '<div id="chWater" style="height:340px"></div>'
+    +'<div style="font-size:11.5px;color:var(--ink-3);padding-top:8px;line-height:1.6">自上而下逐级削减：首行为原始可调基数，中间每行为一项约束的削减量（条形长度即削减幅度，右侧标注削减后剩余容量），末行为满足全部启用约束的合规可调能力。数值轴起点已下移，仅展示削减区间。切换上方约束开关或拖动折减阈值实时重算。</div>');
+
+  // 带约束标签的数据集大表
+  html += EXT.card('带约束标签的可调能力数据集',
+    '<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap" id="lblFilter"></div>'
+    +'<div id="dsTable"></div>', {export:{id:'dlConstraint',label:'导出CSV'}});
+
+  /* ── 绿电消纳要求(可研 G4 总纲)────────────────────────────────
+     四类约束中"绿电消纳"不只是一个折减系数,单独把口径与传导链路讲清楚。 */
+  html += EXT.card('绿电消纳要求',
+    '<div class="g4flow">'
+    +'<div class="g4col"><div class="g4h">① 消纳目标</div><div class="g4note">按省级可再生能源电力消纳责任权重下达绿电消纳比例目标，分布式光伏出力优先全额消纳。</div></div>'
+    +'<div class="g4ar">▶</div>'
+    +'<div class="g4col"><div class="g4h">② 约束折算</div><div class="g4note">绿电出力时段内，可调资源的下调空间须为光伏出力让路，该部分容量不计入可调能力，对应折减系数 <b id="greenCut" style="color:var(--teal)">—</b>。</div></div>'
+    +'<div class="g4ar">▶</div>'
+    +'<div class="g4col"><div class="g4h">③ 标签下发</div><div class="g4note">受该约束影响的地市在数据集中标注「绿电消纳受限」，供后续调度环节区分处理。</div></div>'
+    +'<div class="g4ar">▶</div>'
+    +'<div class="g4col"><div class="g4h">④ 消纳校核</div><div class="g4note">合规可调能力须同时满足碳排限额与绿电消纳要求，未达消纳目标时收紧下调容量并重算。</div></div>'
+    +'</div>');
+
+  root.innerHTML = html;
+
+  // 计算与渲染
+  function activeCut(){ var t=0; CONS.forEach(function(c){if(c.on)t+=c.cut;}); return t; }
+
+  function drawKpi(){
+    var cut=activeCut(), remain=+(BASECAP*(1-cut)).toFixed(2);
+    document.getElementById('kpiSlot').innerHTML = EXT.kpiRow([
+      {label:'原始可调基数',value:BASECAP,unit:'万kW',color:EXT.C.ink2,sub:md.meta.dedupUsers+' 户'},
+      {label:'合规可调能力',value:remain,unit:'万kW',color:EXT.C.mint,sub:'满足全部启用约束'},
+      {label:'约束削减合计',value:(BASECAP-remain).toFixed(2),unit:'万kW',color:EXT.C.rose,sub:'占基数 '+(cut*100).toFixed(0)+'%'},
+      {label:'启用约束',value:CONS.filter(function(c){return c.on;}).length,unit:'/ 4 项',color:EXT.C.cyan,sub:'当前生效约束项'}
+    ]);
+  }
+
+  var ecW = echarts.init(document.getElementById('chWater'));
+  function drawWater(){
+    var b = EXT.echartsBase();
+    var cats=['原始可调基数'], ph=[0], barv=[BASECAP], kind=['start'], rest=[BASECAP];
+    var running=BASECAP;
+    CONS.forEach(function(c){ if(!c.on) return;
+      var d=+(BASECAP*c.cut).toFixed(2);
+      running=+(running-d).toFixed(2);
+      cats.push(c.name); ph.push(running); barv.push(d); kind.push('cut'); rest.push(running);
+    });
+    cats.push('合规可调能力'); ph.push(0); barv.push(running); kind.push('end'); rest.push(running);
+
+    /* 数值轴下限:削减总量的 1.6 倍向下取整到 10 的倍数,保证每段削减
+       至少占轴长的 1/(1.6×段数)。全部约束关闭时无削减,退回从 0 起画。 */
+    var drop=+(BASECAP-running).toFixed(2);
+    var lo = drop<BASECAP*0.02 ? 0 : Math.max(0, Math.floor((running-drop*0.6)/10)*10);
+    var hi = Math.ceil(BASECAP/10)*10;
+
+    var COL={start:EXT.C.cyan, cut:EXT.C.rose, end:EXT.C.mint};
+    ecW.setOption({backgroundColor:'transparent',
+      grid:{left:8,right:96,top:12,bottom:30,containLabel:true},
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow'},backgroundColor:b.tooltip.backgroundColor,
+        borderColor:b.tooltip.borderColor,textStyle:b.tooltip.textStyle,
+        formatter:function(p){
+          var i=p[0].dataIndex;
+          return cats[i]+'<br/>'+(kind[i]==='cut'
+            ? '削减 '+barv[i].toFixed(2)+' 万kW<br/>削减后剩余 '+rest[i].toFixed(2)+' 万kW'
+            : barv[i].toFixed(2)+' 万kW');
+        }},
+      xAxis:{type:'value',min:lo,max:hi,name:'万kW',nameTextStyle:{color:b._AT,fontSize:9},
+        axisLabel:{color:b._AT,fontSize:9},splitLine:{lineStyle:{color:b._AX,type:'dashed'}}},
+      // inverse:自上而下依次削减,读起来就是一段下行的阶梯
+      yAxis:{type:'category',data:cats,inverse:true,axisLabel:{color:b._AT,fontSize:11,interval:0},
+        axisLine:{lineStyle:{color:b._AX}},axisTick:{show:false}},
+      series:[
+        {type:'bar',stack:'w',itemStyle:{color:'transparent'},data:ph,tooltip:{show:false},silent:true},
+        {type:'bar',stack:'w',barWidth:'52%',
+         data:barv.map(function(v,i){return {value:v,itemStyle:{color:COL[kind[i]],borderRadius:3}};}),
+         label:{show:true,position:'right',color:b._AT,fontSize:10.5,
+           formatter:function(p){
+             var i=p.dataIndex;
+             return kind[i]==='cut' ? '−'+barv[i].toFixed(2)+'  →  '+rest[i].toFixed(2)
+                                    : barv[i].toFixed(2);
+           }}}
+      ]},true);
+    return running;
+  }
+
+  // 数据集大表(地市 + 约束标签)
+  var LABELS=['合规','越碳限','绿电消纳受限','安全受限','成本受限'];
+  var LBLCOLOR={'合规':EXT.C.mint,'越碳限':EXT.C.rose,'绿电消纳受限':EXT.C.teal,'安全受限':EXT.C.amber,'成本受限':EXT.C.violet};
+  // 约束打标:按地市可调量排名确定性分配标签(高容量→更可能触碰约束)
+  var ds = md.cityCapacity.map(function(c,i){
+    var lbl = i<2 ? '越碳限' : i<4 ? '安全受限' : i<6 ? '绿电消纳受限' : i<7 ? '成本受限' : '合规';
+    return {city:c.name, users:c.users, cap:c.cap_wan, label:lbl};
+  });
+  var curFilter='全部';
+  function drawTable(){
+    var fh='<span class="btn sm" data-l="全部" style="padding:4px 12px;border-radius:7px;cursor:pointer;font-size:11.5px;border:1px solid var(--bd);'+(curFilter=='全部'?'background:rgba(56,189,248,.15);color:var(--cyan);border-color:var(--cyan)':'color:var(--ink-2)')+'">全部 '+ds.length+'</span>';
+    LABELS.forEach(function(l){var n=ds.filter(function(d){return d.label==l;}).length; fh+='<span class="btn sm" data-l="'+l+'" style="padding:4px 12px;border-radius:7px;cursor:pointer;font-size:11.5px;border:1px solid var(--bd);'+(curFilter==l?'background:'+LBLCOLOR[l]+';color:#04101c;border-color:'+LBLCOLOR[l]:'color:var(--ink-2)')+'">'+l+' '+n+'</span>';});
+    document.getElementById('lblFilter').innerHTML=fh;
+    var rows=ds.filter(function(d){return curFilter=='全部'||d.label==curFilter;});
+    var tb='<table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr style="color:var(--ink-3);font-size:11.5px;text-align:left">'
+      +'<th style="padding:8px 10px">地市</th><th style="padding:8px 10px">接入户数</th><th style="padding:8px 10px">可调容量(万kW)</th><th style="padding:8px 10px">约束标签</th></tr></thead><tbody>';
+    rows.forEach(function(d){
+      tb+='<tr style="border-top:1px solid var(--bd-2)"><td style="padding:9px 10px;color:var(--ink)">'+d.city+'</td>'
+        +'<td style="padding:9px 10px;font-family:var(--mono);color:var(--ink-2)">'+d.users+'</td>'
+        +'<td style="padding:9px 10px;font-family:var(--mono);color:var(--ink)">'+d.cap+'</td>'
+        +'<td style="padding:9px 10px"><span style="font-size:10.5px;padding:2px 9px;border-radius:5px;background:'+LBLCOLOR[d.label]+'22;color:'+LBLCOLOR[d.label]+'">'+d.label+'</span></td></tr>';
+    });
+    tb+='</tbody></table>';
+    document.getElementById('dsTable').innerHTML=tb;
+    document.getElementById('lblFilter').querySelectorAll('[data-l]').forEach(function(b){b.onclick=function(){curFilter=b.getAttribute('data-l');drawTable();};});
+  }
+
+  window.__toggle=function(k){ var c=CONS.find(function(x){return x.key==k;}); c.on=!c.on;
+    var el=document.querySelector('[data-k="'+k+'"] .sw'); el.style.background=c.on?c.color:'rgba(140,170,225,.2)';
+    el.querySelector('i').style.cssText='position:absolute;top:2px;'+(c.on?'right:2px':'left:2px')+';width:14px;height:14px;border-radius:50%;background:#fff';
+    drawKpi(); drawWater(); syncGreen(); };
+
+  // 拖动折减阈值,联动重算
+  document.getElementById('consSet').addEventListener('input',function(e){
+    var r=e.target.closest('.cutRange'); if(!r)return;
+    var k=r.getAttribute('data-k'), c=CONS.find(function(x){return x.key==k;});
+    c.cut=+r.value/100;
+    document.querySelector('.cutVal[data-k="'+k+'"]').textContent=(c.cut*100).toFixed(1)+'%';
+    document.querySelector('.cutAbs[data-k="'+k+'"]').textContent='折减阈值 · 约 '+(BASECAP*c.cut).toFixed(1)+' 万kW';
+    drawKpi(); drawWater(); syncGreen();
+  });
+
+  // 绿电消纳说明卡里的折减系数与上方阈值联动
+  function syncGreen(){
+    var g=CONS.find(function(x){return x.key==='green';}), el=document.getElementById('greenCut');
+    if(el) el.textContent = g.on ? (g.cut*100).toFixed(1)+'%（约 '+(BASECAP*g.cut).toFixed(1)+' 万kW）' : '未启用';
+  }
+  drawKpi(); drawWater(); drawTable(); syncGreen();
+  document.getElementById('dlConstraint').onclick=function(){EXT.exportTableCSV('dsTable','带约束标签数据集.csv');};
+  window.addEventListener('resize',function(){ecW.resize();});
+});
+</script>
+</body>
+</html>

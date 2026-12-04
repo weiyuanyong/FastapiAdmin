@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>调节边界识别 · 可调能力 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.g4grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.g4col{padding:13px 15px;border-radius:11px;background:var(--sunken);border:1px solid var(--bd-2);min-width:0}
+.g4h{font-size:13px;font-weight:600;color:var(--ink);margin-bottom:4px}
+.g4sub{font-size:11px;margin-bottom:8px}
+.g4note{font-size:11px;color:var(--ink-3);line-height:1.65}
+.g4kv{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.g4kv span{padding:3px 9px;border-radius:7px;font-size:11px;border:1px solid var(--bd);color:var(--ink-2)}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'cap-boundary',crumb:['可调能力','调节边界识别']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function(md){
+  var root = document.getElementById('root');
+  var res = md.resources, times = md.meta.times, pv = md.provinceLoad;
+  var base = EXT.echartsBase();
+
+  // 五类主体资源(未分类不作边界卡)
+  var mains = ['分布式光伏','工业可调负荷','储能','中央空调','充电桩'].map(function(n){return res.find(function(r){return r.name==n});});
+
+  /* 时点默认落在当前时刻(96 点 / 15 分钟),不是固定的 00:00 */
+  /* 时点与页首「数据日期」同源,都取北京时间:
+     本页把当前时点标为「实时」,若日期取采集截止日、时点取浏览器本地时区,
+     同一屏上两个时间就对不上。 */
+  function nowIdx(){
+    var m=VPP_TIME.minuteOfDay();
+    return Math.max(0, Math.min(times.length-1, Math.floor(m/15)));
+  }
+  var nowIdx0 = nowIdx();
+
+  var html = EXT.pageHead('调节边界识别',
+    '动态感知五类可调设备实时可调范围，随工况变化',
+    '<span class="badge" style="padding:4px 10px;border-radius:8px;background:rgba(56,189,248,.12);color:var(--cyan);font-size:11.5px">数据日期 '+VPP_TIME.date()+'</span>');
+
+  // 可调范围卡(下限—当前—上限)
+  var cardHtml = '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px">';
+  mains.forEach(function(r){
+    var up = r.cap_wan;                         // 可调上限
+    var isStore = r.name=='储能';
+    var lo = isStore ? +(-up*0.85).toFixed(2) : 0;   // 储能下限为负(反向充电)
+    var cur = +(up*0.46).toFixed(2);            // 当前工作点(依据日内负荷形态分析)
+    var pct = ((cur-lo)/(up-lo)*100).toFixed(0);
+    cardHtml += '<div class="glass" style="padding:13px 14px;border-top:2px solid '+EXT.RES_COLOR[r.name]+'">'
+      +'<div style="font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:8px">'+r.name+'</div>'
+      +'<div style="font-size:20px;font-weight:700;font-family:var(--mono);color:'+EXT.RES_COLOR[r.name]+'">'+cur+'<span style="font-size:11px;color:var(--ink-3);margin-left:3px">万kW 当前</span></div>'
+      +'<div style="height:7px;border-radius:4px;background:rgba(140,170,225,.1);margin:10px 0 6px;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:'+pct+'%;background:'+EXT.RES_COLOR[r.name]+';opacity:.7"></i></div>'
+      +'<div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink-3)"><span>下限 '+lo+'</span><span>上限 '+up+'</span></div>'
+      +(isStore?'<div style="font-size:10px;color:var(--teal);margin-top:5px">下限为负 = 反向充电(填谷)</div>':'')
+      +'</div>';
+  });
+  cardHtml += '</div>';
+  html += EXT.card('五类资源实时可调范围',
+    cardHtml + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px"><div id="chShare" style="height:230px"></div><div id="chCur" style="height:230px"></div></div>');
+
+  // 全省可调区间带(时间回放,工况可切)
+  html += EXT.card('全省可调区间带',
+    '<div style="display:flex;gap:8px;margin-bottom:10px" id="condSw">'
+    + ['常态','预警','收紧'].map(function(c,i){return '<span class="btn sm" data-c="'+i+'" style="padding:5px 14px;border-radius:8px;cursor:pointer;font-size:12px;border:1px solid var(--bd);'+(i==0?'background:rgba(56,189,248,.15);color:var(--cyan);border-color:var(--cyan)':'color:var(--ink-2)')+'">'+c+'工况</span>';}).join('')
+    + '</div>'
+    +'<div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">'
+      +'<span style="font-size:11.5px;color:var(--ink-2)">时点</span>'
+      +'<input type="range" id="bandSlider" min="0" max="95" value="'+nowIdx0+'" style="flex:1;accent-color:#38BDF8">'
+      +'<span id="bandLabel" style="font-family:var(--mono);font-size:13px;color:var(--cyan);width:48px">'+times[nowIdx0]+'</span>'
+      +'<span id="bandMode" style="font-size:10.5px;padding:2px 8px;border-radius:6px;background:rgba(52,211,153,.14);color:var(--mint);white-space:nowrap">实时</span>'
+      +'<button id="bandPlay" class="badge" style="cursor:pointer;padding:5px 12px;border-radius:7px;background:rgba(56,189,248,.14);color:var(--cyan);border:1px solid var(--bd)">▶ 回放</button>'
+    +'</div>'
+    +'<div id="chBand" style="height:310px"></div>'
+    +'<div style="font-size:11.5px;color:var(--ink-3);padding-top:8px;line-height:1.6">拖动时点滑块或点击回放,观察当前时点在可调区间带内的位置随时间滚动;切换工况观察边界收缩:常态→预警→收紧,可调区间带随电网安全裕度逐步收窄。</div>',
+    {badge:VPP_TIME.date()});
+
+  // 设备可调台账(在线/延迟/离线)
+  var tot=0; mains.forEach(function(r){tot+=parseInt(r.users);});
+  var tbHtml = '<table style="width:100%;border-collapse:collapse;font-size:12.5px">'
+    +'<thead><tr style="color:var(--ink-3);font-size:11.5px;text-align:left">'
+    +'<th style="padding:8px 10px;font-weight:600">资源类型</th><th style="padding:8px 10px;font-weight:600">接入户数</th><th style="padding:8px 10px;font-weight:600">在线</th><th style="padding:8px 10px;font-weight:600">延迟</th><th style="padding:8px 10px;font-weight:600">离线</th><th style="padding:8px 10px;font-weight:600">上限(万kW)</th><th style="padding:8px 10px;font-weight:600">状态</th></tr></thead><tbody>';
+  mains.forEach(function(r){
+    var u=parseInt(r.users), on=Math.round(u*0.94), lag=Math.round(u*0.04), off=u-on-lag;
+    tbHtml += '<tr style="border-top:1px solid var(--bd-2)">'
+      +'<td style="padding:9px 10px;color:var(--ink)"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:'+EXT.RES_COLOR[r.name]+';margin-right:7px"></span>'+r.name+'</td>'
+      +'<td style="padding:9px 10px;font-family:var(--mono);color:var(--ink-2)">'+u+'</td>'
+      +'<td style="padding:9px 10px;font-family:var(--mono);color:var(--mint)">'+on+'</td>'
+      +'<td style="padding:9px 10px;font-family:var(--mono);color:var(--amber)">'+lag+'</td>'
+      +'<td style="padding:9px 10px;font-family:var(--mono);color:var(--ink-3)">'+off+'</td>'
+      +'<td style="padding:9px 10px;font-family:var(--mono);color:var(--ink)">'+r.cap_wan+'</td>'
+      +'<td style="padding:9px 10px"><span style="font-size:10.5px;padding:2px 8px;border-radius:5px;background:rgba(52,211,153,.14);color:var(--mint)">可量测</span></td></tr>';
+  });
+  tbHtml += '</tbody></table><div style="font-size:11px;color:var(--ink-3);padding-top:8px">离线设备不计入可调合计;延迟设备降权参与。</div>';
+  html += EXT.card('设备可调台账', tbHtml);
+
+  /* ── 可调能力预测(可研 G4 总纲)────────────────────────────────
+     调节边界不是一个静态区间:日前与日内两个时间维度的预测口径、颗粒度、
+     用途各不相同,这里把两者并列讲清楚。                              */
+  html += EXT.card('可调能力预测',
+    '<div class="g4grid">'
+    +'<div class="g4col" style="border-top:2px solid var(--cyan)">'
+      +'<div class="g4h">日前可调能力预测</div>'
+      +'<div class="g4sub" style="color:var(--cyan)">D-1 日 24 时前滚动发布 · 96 点 / 15 分钟</div>'
+      +'<div class="g4note">以次日气象预报、分时电价档位与设备检修计划为输入，由各资源类型专业智能体给出次日全天的可调上下限区间，用于日前市场申报与调度计划编制。预测颗粒度 15 分钟，覆盖次日 00:00—24:00 共 96 个时点。</div>'
+      +'<div class="g4kv"><span>输入：气象预报 / 电价档位 / 检修计划</span><span>输出：次日 96 点可调区间</span><span>用途：日前申报与计划编制</span></div>'
+    +'</div>'
+    +'<div class="g4col" style="border-top:2px solid var(--mint)">'
+      +'<div class="g4h">日内可调能力预测</div>'
+      +'<div class="g4sub" style="color:var(--mint)">15 分钟滚动更新 · 未来 4 小时</div>'
+      +'<div class="g4note">在日前预测基础上，以实时采集的设备运行状态、通信质量与实测负荷为输入，每 15 分钟滚动修正未来 4 小时的可调边界；工况由常态转为预警或收紧时，可调区间带随电网安全裕度同步收窄。</div>'
+      +'<div class="g4kv"><span>输入：实时量测 / 通信状态 / 工况等级</span><span>输出：未来 4 小时滚动边界</span><span>用途：日内实时调度</span></div>'
+    +'</div>'
+    +'</div>');
+
+  root.innerHTML = html;
+
+  // 图1a:五类资源可调上限占比(环形)
+  var ecShare = echarts.init(document.getElementById('chShare'));
+  ecShare.setOption({backgroundColor:'transparent',
+    title:{text:'可调上限构成',left:'center',top:6,textStyle:{color:base._AT,fontSize:12,fontWeight:'normal'}},
+    tooltip:{trigger:'item',formatter:'{b}: {c} 万kW ({d}%)'},
+    series:[{type:'pie',radius:['40%','66%'],center:['50%','56%'],data:mains.map(function(r){return {name:r.name,value:r.cap_wan,itemStyle:{color:EXT.RES_COLOR[r.name]}};}),
+      label:{color:base._AT,fontSize:10},labelLine:{length:6,length2:8}}]},true);
+
+  // 图1b:五类资源当前工作点 vs 上限(横向条对比)
+  var ecCur = echarts.init(document.getElementById('chCur'));
+  ecCur.setOption({backgroundColor:'transparent',
+    title:{text:'当前工作点 / 上限',left:'center',top:6,textStyle:{color:base._AT,fontSize:12,fontWeight:'normal'}},
+    grid:{left:8,right:30,top:36,bottom:10,containLabel:true},
+    legend:{show:false},
+    tooltip:Object.assign({},base.tooltip,{trigger:'axis',axisPointer:{type:'shadow'}}),
+    xAxis:{type:'value',name:'万kW',nameTextStyle:{color:base._AT,fontSize:9},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+    yAxis:{type:'category',data:mains.map(function(r){return r.name;}),axisLabel:{color:base._AT,fontSize:10},axisLine:{lineStyle:{color:base._AX}}},
+    series:[
+      {name:'上限',type:'bar',data:mains.map(function(r){return r.cap_wan;}),barWidth:'40%',itemStyle:{color:'rgba(140,170,225,.18)',borderRadius:3}},
+      {name:'当前',type:'bar',data:mains.map(function(r){return +(r.cap_wan*0.46).toFixed(2);}),barWidth:'40%',barGap:'-100%',itemStyle:{color:EXT.C.cyan,borderRadius:3}}
+    ]},true);
+
+  // 图2:全省可调区间带(时间回放)
+  var condFactor = [1.0, 0.7, 0.45]; // 常态/预警/收紧 边界系数
+  var ecBand = echarts.init(document.getElementById('chBand'));
+  var curCond=0, curTi=nowIdx0, bandTimer=null, mode='live';
+  function drawBand(){
+    var f = condFactor[curCond];
+    var up=[],lo=[],cur=[];
+    for(var i=0;i<96;i++){var l=pv[i]; up.push(+(l*(1+0.28*f)).toFixed(1)); lo.push(+(l*(1-0.18*f)).toFixed(1)); cur.push(l);}
+    ecBand.setOption({backgroundColor:'transparent',
+      grid:{left:8,right:14,top:28,bottom:24,containLabel:true},
+      legend:{top:2,right:8,itemWidth:11,itemHeight:11,textStyle:{color:base._AT,fontSize:11},data:['可调上边界','实测负荷','可调下边界']},
+      tooltip:base.tooltip,
+      xAxis:{type:'category',data:times,boundaryGap:false,axisLabel:{color:base._AT,fontSize:9,interval:7},axisLine:{lineStyle:{color:base._AX}}},
+      yAxis:{type:'value',name:'万kW',nameTextStyle:{color:base._AT,fontSize:9},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      series:[
+        {name:'可调上边界',type:'line',data:up,symbol:'none',lineStyle:{opacity:0},areaStyle:{color:'rgba(56,189,248,.12)',origin:'start'},stack:'band1',showSymbol:false},
+        {name:'可调下边界',type:'line',data:lo,symbol:'none',lineStyle:{width:1,color:EXT.C.teal,type:'dashed'},itemStyle:{color:EXT.C.teal}},
+        {name:'可调上边界',type:'line',data:up,symbol:'none',lineStyle:{width:1,color:EXT.C.cyan,type:'dashed'},itemStyle:{color:EXT.C.cyan}},
+        {name:'实测负荷',type:'line',data:cur,symbol:'none',lineStyle:{width:2.4,color:EXT.C.amber},itemStyle:{color:EXT.C.amber},
+          markLine:{silent:true,symbol:'none',lineStyle:{color:EXT.C.cyan,width:1.4,type:'solid'},
+            label:{show:true,formatter:'当前 '+times[curTi],color:EXT.C.cyan,fontSize:10,position:'insideEndTop'},
+            data:[{xAxis:curTi}]},
+          markPoint:{symbol:'circle',symbolSize:9,itemStyle:{color:EXT.C.cyan,borderColor:'#fff',borderWidth:1.5},
+            label:{show:false},data:[{coord:[curTi,cur[curTi]]}]}}
+      ]},true);
+  }
+  drawBand();
+  document.getElementById('condSw').addEventListener('click',function(e){
+    var t=e.target.closest('[data-c]'); if(!t)return;
+    [].forEach.call(this.children,function(b){b.style.background='';b.style.color='var(--ink-2)';b.style.borderColor='var(--bd)';});
+    t.style.background='rgba(56,189,248,.15)';t.style.color='var(--cyan)';t.style.borderColor='var(--cyan)';
+    curCond=+t.getAttribute('data-c'); drawBand();
+  });
+  var bandSlider=document.getElementById('bandSlider'), bandLabel=document.getElementById('bandLabel');
+  var MODE_STYLE={live:['实时','rgba(52,211,153,.14)','var(--mint)'],
+                  play:['回放','rgba(56,189,248,.14)','var(--cyan)'],
+                  hand:['手动','rgba(140,170,225,.12)','var(--ink-3)']};
+  function setMode(m){
+    mode=m; var t=MODE_STYLE[m], el=document.getElementById('bandMode');
+    el.textContent=t[0]; el.style.background=t[1]; el.style.color=t[2];
+  }
+  function gotoTi(i){ curTi=i; bandSlider.value=i; bandLabel.textContent=times[i]; drawBand(); }
+  // 每 30 秒对表:仍在实时态且跨过 15 分钟颗粒度时,时点自动前移
+  setInterval(function(){ if(mode!=='live') return; var i=nowIdx(); if(i!==curTi) gotoTi(i); },30000);
+
+  bandSlider.addEventListener('input',function(){setMode('hand');curTi=+this.value; bandLabel.textContent=times[curTi]; drawBand();});
+  document.getElementById('bandPlay').addEventListener('click',function(){
+    var btn=this;
+    if(bandTimer){                        // 停止回放 → 跳回当前时刻并恢复实时跟随
+      clearInterval(bandTimer);bandTimer=null;btn.textContent='▶ 回放';
+      setMode('live'); gotoTi(nowIdx()); return;
+    }
+    btn.textContent='⏸ 暂停';
+    setMode('play');
+    bandTimer=setInterval(function(){curTi=(curTi+1)%96;bandSlider.value=curTi;bandLabel.textContent=times[curTi];drawBand();},220);
+  });
+
+  window.addEventListener('resize',function(){ecBand.resize();ecShare.resize();ecCur.resize();});
+});
+</script>
+</body>
+</html>

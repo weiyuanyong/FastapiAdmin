@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>多因子动态修正 · 负荷预测 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.agflow{display:flex;align-items:stretch;gap:10px}
+.agcol{flex:1;padding:12px 14px;border-radius:11px;background:var(--sunken);border:1px solid var(--bd-2);min-width:0}
+.agh{font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:5px}
+.agnote{font-size:11px;color:var(--ink-3);line-height:1.6;margin-bottom:9px}
+.agchips{display:flex;flex-wrap:wrap;gap:6px}
+.agchip{display:inline-block;padding:3px 9px;border-radius:7px;font-size:11px;border:1px solid var(--bd);color:var(--ink-2)}
+.agchip.agmain{background:rgba(155,140,250,.14);border-color:rgba(155,140,250,.5);color:var(--violet);font-weight:600}
+.agar{display:flex;align-items:center;color:var(--ink-3);font-size:13px;flex-shrink:0}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'fc-factor',crumb:['负荷预测','多因子动态修正']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+/* 数据现存于 zhejiang_vpp_data_extend(编造数据独立库),经 /api/ext/factor-scene 读取;
+   取不到时回落到本文件内的常量,页面照常渲染。 */
+function _extFetch(path, tries, wait){
+  tries=(tries==null)?2:tries; wait=(wait==null)?400:wait;
+  var base=(window.VPP_API_BASE!=null)?window.VPP_API_BASE
+    :(location.pathname.match(/^\/(vpp[\w-]*)\//)?('/'+location.pathname.split('/')[1]):'');
+  return fetch(base+path).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    ['catch'](function(e){
+      if(tries<=0) return null;
+      return new Promise(function(res){setTimeout(res,wait);}).then(function(){return _extFetch(path,tries-1,wait*2);});
+    });
+}
+Promise.all([MDReady, _extFetch('/api/ext/factor-scene')]).then(function(_a){
+  var md=_a[0], _D=_a[1];
+  var root = document.getElementById('root'), times = md.meta.times, base = EXT.echartsBase();
+  var pv = md.provinceLoad;
+
+  /* 四类场景对负荷的偏移系数(可解释:高温→温控负荷↑,低温→采暖↑,高电价→价格响应↓)。
+     常态日不是"零偏移":日常也有温度起伏、峰谷价差与碳价波动,只是量级很小。
+     给一组小系数,三个因子在常态日同样有可读的分解量,不会出现空图或 0%。   */
+  var scenes = (_D && _D.scenes && _D.scenes.length) ? _D.scenes : [
+    {key:'normal',   name:'常态日',desc:'基准场景，日常小幅波动',
+     factors:{weather:0.012,price:-0.008,carbon:0.005}},
+    {key:'heat',     name:'高温',  desc:'午后温控负荷抬升',
+     factors:{weather:0.14,price:-0.03,carbon:0.02}},
+    {key:'cold',     name:'低温',  desc:'采暖负荷抬升',
+     factors:{weather:0.09,price:-0.02,carbon:0.03}},
+    {key:'pricehigh',name:'高电价',desc:'尖峰段价格响应',
+     factors:{weather:0.01,price:-0.08,carbon:-0.01}}
+  ];
+
+  // 因子开关:勾选后该因子参与偏移量分解与修正曲线,取消则该分量置零
+  var enabled = {weather:true, price:true, carbon:true};
+
+  // 各因子对负荷的时段偏移形态(确定性):气象在午后放大,电价在尖峰段削减,碳价平缓
+  function offsetCurve(f){
+    var w=[],pr=[],cb=[],total=[];
+    for(var i=0;i<96;i++){
+      var afternoon = Math.max(0, Math.sin((i-40)/28*Math.PI)); // 午后峰
+      var peak = (i>=68&&i<84)?1:0; // 尖峰段
+      var wOff = enabled.weather ? pv[i]*f.weather*(0.4+0.6*afternoon) : 0;
+      var pOff = enabled.price   ? pv[i]*f.price*peak : 0;
+      var cOff = enabled.carbon  ? pv[i]*f.carbon*0.5 : 0;
+      w.push(+wOff.toFixed(1)); pr.push(+pOff.toFixed(1)); cb.push(+cOff.toFixed(1));
+      total.push(+(pv[i]+wOff+pOff+cOff).toFixed(1));
+    }
+    return {w:w,pr:pr,cb:cb,total:total};
+  }
+
+  var html = EXT.pageHead('多因子动态修正',
+    '在基线负荷上叠加气象、电价、碳价三类外部因子影响，逐点计算偏移量并滚动修正预测结果',
+    '<span class="seg" id="segScene" style="display:inline-flex;gap:2px;flex-wrap:wrap">'
+    + scenes.map(function(s,i){return '<b class="'+(i===0?'on':'')+'" data-k="'+s.key+'" style="cursor:pointer;padding:5px 11px;border-radius:7px;font-size:12px;'+(i===0?'background:rgba(56,189,248,.15);color:var(--cyan)':'color:var(--ink-2)')+'">'+s.name+'</b>'}).join('')
+    + '</span>');
+
+  html += '<div id="kpiZone"></div>';
+
+  html += EXT.card('滚动更新短期预测曲线','<div id="chMain" style="height:340px"></div>'
+    +'<div style="font-size:11.5px;color:var(--ink-3);padding-top:6px;line-height:1.7">紫色虚线为主智能体聚合得到的全省基线负荷，青色实线为叠加外部因子后的修正结果；橙色面积为两者差值，即本次修正的偏移量，以右侧纵轴计量。取消勾选某一因子后，该因子对应的偏移分量将从修正结果中扣除。</div>',);
+
+  html += '<div style="display:grid;grid-template-columns:6fr 5fr;gap:16px;margin-bottom:16px">'
+    + EXT.card('总偏移量分解','<div id="chDecomp" style="height:300px"></div>'
+      +'<div style="font-size:11.5px;color:var(--ink-3);padding-top:6px;line-height:1.7">每根柱为该小时 4 个采样点的平均偏移量，三类因子分量堆叠显示；青色折线为三者之和的合计偏移。柱体位于零线以上表示该因子抬升负荷，位于零线以下表示抑制负荷。</div>',)
+    + EXT.card('因子开关与敏感度贡献','<div id="factorSw" style="display:flex;gap:8px;flex-wrap:wrap;padding-bottom:12px;margin-bottom:6px;border-bottom:1px solid var(--bd-2)"></div><div id="factorCtl"></div>',)
+    + '</div>';
+
+  /* ── 主智能体聚合(可研 G3 总纲)────────────────────────────────
+     分布式多智能体架构下,各专业智能体只出局部预测,全省曲线由主智能体聚合。
+     放在页面最下面,作为前面几张图的架构收束。                          */
+  html += EXT.card('主智能体聚合',
+    '<div class="agflow">'
+    +'<div class="agcol"><div class="agh">① 局部预测</div>'
+      +'<div class="agnote">五类资源各配置一个专业智能体，分别输出本类资源全日 96 点的局部预测结果</div>'
+      +'<div class="agchips">'+['分布式光伏','工业可调负荷','储能','中央空调','充电桩'].map(function(t){
+          return '<span class="agchip" style="color:'+EXT.RES_COLOR[t]+';border-color:'+EXT.RES_COLOR[t]+'55">'+t+'</span>';
+        }).join('')+'</div></div>'
+    +'<div class="agar">▶</div>'
+    +'<div class="agcol"><div class="agh">② 主智能体聚合</div>'
+      +'<div class="agnote">主智能体按容量权重将 5 路局部预测聚合为全省曲线，并统一时标与数据颗粒度</div>'
+      +'<div class="agchips"><span class="agchip agmain">主智能体</span>'
+      +'<span class="agchip">'+md.cities.length+' 地市</span><span class="agchip">96 点 / 15 分钟</span></div></div>'
+    +'<div class="agar">▶</div>'
+    +'<div class="agcol"><div class="agh">③ 多因子修正</div>'
+      +'<div class="agnote">在聚合基线上叠加气象、电价、碳价三类外部因子产生的偏移量</div>'
+      +'<div class="agchips"><span class="agchip" style="color:'+EXT.C.mint+';border-color:'+EXT.C.mint+'55">气象</span>'
+      +'<span class="agchip" style="color:'+EXT.C.amber+';border-color:'+EXT.C.amber+'55">电价</span>'
+      +'<span class="agchip" style="color:'+EXT.C.rose+';border-color:'+EXT.C.rose+'55">碳价</span></div></div>'
+    +'</div>');
+
+  root.innerHTML = html;
+
+  var ecMain = echarts.init(document.getElementById('chMain'));
+  var ecDec = echarts.init(document.getElementById('chDecomp'));
+
+  var curScene = 'normal';
+  function render(sceneKey){
+    curScene = sceneKey;
+    var s = scenes.filter(function(x){return x.key===sceneKey})[0];
+    var oc = offsetCurve(s.factors);
+    var corrected = oc.total;
+    var maxDev=0,sumDev=0;
+    for(var i=0;i<96;i++){var dv=Math.abs(corrected[i]-pv[i]);maxDev=Math.max(maxDev,dv);sumDev+=dv;}
+    var avgDev=+(sumDev/96).toFixed(1);
+    var peakShift=+(Math.max.apply(null,corrected)-Math.max.apply(null,pv)).toFixed(1);
+
+    document.getElementById('kpiZone').innerHTML = EXT.kpiRow([
+      {label:'场景',value:s.name,unit:'',color:EXT.C.cyan,sub:s.desc},
+      {label:'峰值偏移',value:(peakShift>=0?'+':'')+peakShift,unit:'万kW',color:peakShift>=0?EXT.C.rose:EXT.C.teal,sub:'修正后峰值相对基线的增量'},
+      {label:'平均偏移量',value:avgDev,unit:'万kW',color:EXT.C.amber,sub:'全日 96 点绝对偏差均值'},
+      {label:'最大偏移',value:+maxDev.toFixed(1),unit:'万kW',color:EXT.C.violet,sub:'全日单点偏差最大值'}
+    ]);
+
+    /* 主曲线:原来「基线」与「真实对照」画的是同一条 pv,常态日三条线完全重合,
+       等于什么都看不见。去掉重复系列,改为把偏移量本身挂到右轴画成面积 ——
+       无论场景大小,修正相对基线做了什么一眼可见。                        */
+    var devSeries=corrected.map(function(v,i){return +(v-pv[i]).toFixed(1);});
+    ecMain.setOption({backgroundColor:'transparent',
+      // 右轴名「偏移 万kW」原来贴着图例和曲线,右边距与顶边距一起放开
+      grid:{left:8,right:52,top:48,bottom:24,containLabel:true},tooltip:base.tooltip,
+      legend:{top:0,right:8,itemWidth:11,itemHeight:11,textStyle:{color:base._AT,fontSize:10},data:['基线','修正后预测','偏移量']},
+      xAxis:{type:'category',data:times,boundaryGap:false,axisLabel:{color:base._AT,fontSize:9,interval:11},axisLine:{lineStyle:{color:base._AX}}},
+      yAxis:[
+        {type:'value',scale:true,name:'负荷 万kW',nameTextStyle:{color:base._AT,fontSize:9},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+        {type:'value',name:'偏移 万kW',nameGap:14,nameTextStyle:{color:base._AT,fontSize:9},axisLabel:{color:base._AT,fontSize:9},splitLine:{show:false}}
+      ],
+      series:[
+        {name:'基线',type:'line',yAxisIndex:0,data:pv,symbol:'none',lineStyle:{width:1.6,color:EXT.C.violet,type:'dashed'},itemStyle:{color:EXT.C.violet}},
+        {name:'修正后预测',type:'line',yAxisIndex:0,data:corrected,symbol:'none',lineStyle:{width:2.8,color:EXT.C.cyan},itemStyle:{color:EXT.C.cyan}},
+        {name:'偏移量',type:'line',yAxisIndex:1,data:devSeries,symbol:'none',lineStyle:{width:1,color:EXT.C.amber},itemStyle:{color:EXT.C.amber},areaStyle:{opacity:.22,color:EXT.C.amber}}
+      ]},true);
+
+    /* 偏移量分解:96 根堆叠柱在 300px 宽里每根不到 3px,基本糊成一片。
+       按小时汇总成 24 根(每根为该小时 4 点均值),再叠一条合计折线。      */
+    function hourly(a){
+      var o=[]; for(var h=0;h<24;h++){ var s2=0; for(var k=0;k<4;k++) s2+=a[h*4+k]; o.push(+(s2/4).toFixed(2)); }
+      return o;
+    }
+    var hw=hourly(oc.w), hp=hourly(oc.pr), hc=hourly(oc.cb);
+    var hsum=hw.map(function(v,i){return +(v+hp[i]+hc[i]).toFixed(2);});
+    var HRS=[]; for(var h2=0;h2<24;h2++) HRS.push((h2<10?'0':'')+h2);
+    ecDec.setOption({backgroundColor:'transparent',
+      grid:{left:8,right:14,top:34,bottom:26,containLabel:true},
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow'},backgroundColor:base.tooltip.backgroundColor,
+        borderColor:base.tooltip.borderColor,textStyle:base.tooltip.textStyle,
+        formatter:function(a){
+          var out='<b>'+a[0].axisValue+':00</b>';
+          a.forEach(function(x){ out+='<br/>'+x.marker+x.seriesName+' '+(x.value>=0?'+':'')+x.value+' 万kW'; });
+          return out;
+        }},
+      legend:{top:0,right:8,itemWidth:11,itemHeight:11,textStyle:{color:base._AT,fontSize:10},data:['气象','电价','碳价','合计']},
+      xAxis:{type:'category',data:HRS,axisLabel:{color:base._AT,fontSize:9,interval:1},axisLine:{lineStyle:{color:base._AX}},
+        name:'时',nameTextStyle:{color:base._AT,fontSize:9},nameGap:6},
+      yAxis:{type:'value',name:'偏移 万kW',nameTextStyle:{color:base._AT,fontSize:9},axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      series:[
+        {name:'气象',type:'bar',stack:'x',barWidth:'62%',data:hw,itemStyle:{color:EXT.C.mint}},
+        {name:'电价',type:'bar',stack:'x',data:hp,itemStyle:{color:EXT.C.amber}},
+        {name:'碳价',type:'bar',stack:'x',data:hc,itemStyle:{color:EXT.C.rose}},
+        {name:'合计',type:'line',data:hsum,symbol:'circle',symbolSize:4,lineStyle:{width:1.8,color:EXT.C.cyan},itemStyle:{color:EXT.C.cyan}}
+      ]},true);
+
+    // 因子敏感度贡献条
+    function sumAbs(a){var s2=0;for(var i=0;i<a.length;i++)s2+=Math.abs(a[i]);return s2;}
+    var wS=sumAbs(oc.w),pS=sumAbs(oc.pr),cS=sumAbs(oc.cb),tot=wS+pS+cS;
+    var ctl='<div style="display:flex;flex-direction:column;gap:14px;padding:6px 0">';
+    [['气象',wS,EXT.C.mint,'气温变化引起午后温控负荷波动','weather'],
+     ['电价',pS,EXT.C.amber,'尖峰时段高电价引导用户避峰用电','price'],
+     ['碳价',cS,EXT.C.rose,'碳成本变化影响用电时序安排','carbon']].forEach(function(f){
+      // 因子被取消勾选时不显示 0%,直接标注「未启用」,避免与"真的没有影响"混淆
+      var off=!enabled[f[4]];
+      var pct=tot>0?(f[1]/tot*100).toFixed(1):'0.0';
+      ctl+='<div><div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:5px"><span style="color:var(--ink)"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:'+f[2]+';margin-right:6px"></span>'+f[0]+'</span>'
+        +'<span style="font-family:var(--mono);color:'+(off?'var(--ink-3)':f[2])+'">'+(off?'未启用':pct+'%')+'</span></div>'
+        +'<div style="height:8px;border-radius:4px;background:rgba(140,170,225,.08);overflow:hidden"><i style="display:block;height:100%;width:'+(off?0:pct)+'%;background:'+f[2]+'"></i></div>'
+        +'<div style="font-size:11px;color:var(--ink-3);margin-top:4px">'+f[3]+'，全日累计偏移 '+f[1].toFixed(1)+' 万kW</div></div>';
+    });
+    ctl+='</div>';
+    document.getElementById('factorCtl').innerHTML=ctl;
+  }
+  // 因子开关 UI(勾选联动偏移量分解显示)
+  var FSW=[['weather','气象',EXT.C.mint],['price','电价',EXT.C.amber],['carbon','碳价',EXT.C.rose]];
+  function renderSwitches(){
+    document.getElementById('factorSw').innerHTML = FSW.map(function(f){
+      var on=enabled[f[0]];
+      return '<label data-f="'+f[0]+'" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:7px;font-size:12px;border:1px solid '+(on?f[2]:'var(--bd)')+';background:'+(on?f[2]+'1a':'transparent')+';color:'+(on?f[2]:'var(--ink-3)')+'">'
+        +'<span style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1.5px solid '+(on?f[2]:'var(--ink-3)')+';background:'+(on?f[2]:'transparent')+';text-align:center;line-height:10px;color:#0A1424;font-size:10px">'+(on?'✓':'')+'</span>'+f[1]+'</label>';
+    }).join('');
+  }
+  renderSwitches();
+  document.getElementById('factorSw').addEventListener('click',function(e){
+    var l=e.target.closest('label'); if(!l)return;
+    var k=l.getAttribute('data-f'); enabled[k]=!enabled[k];
+    renderSwitches(); render(curScene);
+  });
+  render('normal');
+
+  document.getElementById('segScene').addEventListener('click',function(e){
+    var b=e.target.closest('b'); if(!b)return;
+    [].forEach.call(this.querySelectorAll('b'),function(x){x.classList.remove('on');x.style.background='';x.style.color='var(--ink-2)'});
+    b.classList.add('on');b.style.background='rgba(56,189,248,.15)';b.style.color='var(--cyan)';
+    render(b.getAttribute('data-k'));
+  });
+
+  window.addEventListener('resize',function(){ecMain.resize();ecDec.resize();});
+});
+</script>
+</body>
+</html>

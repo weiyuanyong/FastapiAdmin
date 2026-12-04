@@ -212,20 +212,8 @@ class ChatService:
         logger.info("流式生成结束: session_id={} chunk_count={}", session_id, chunk_count)
 
     def _chat_tools(self, enabled: bool) -> list[Any]:
-        """按开关构造只读工具（关闭时返回空列表，零行为变化）。
-
-        只读工具会暴露服务器状态、存储源/文件、定时任务和 Redis 键名，
-        属于运维敏感能力，当前仅允许超级管理员使用；普通用户即使请求
-        携带 use_tools=true 也不会获得任何工具。
-        """
+        """按开关构造只读工具（关闭时返回空列表，零行为变化）。"""
         if not enabled:
-            return []
-        user = getattr(self.auth, "user", None) if self.auth is not None else None
-        if user is None or not bool(getattr(user, "is_superuser", False)):
-            logger.warning(
-                "AI 只读工具仅超管可用，已拒绝: user={}",
-                getattr(user, "username", None),
-            )
             return []
         from app.modules.ai.tools.registry import build_readonly_tools
 
@@ -422,11 +410,6 @@ async def _read_raw_items(redis: Redis, user_id: int) -> list[dict[str, Any]]:
     try:
         data = json.loads(raw)
         if isinstance(data, list):
-            # 读路径续期：活跃用户即使长期不改配置，也不能让配置和加密 key 到期丢失
-            try:
-                await RedisCURD(redis).expire(_ai_model_items_key(user_id), _AI_MODEL_TTL)
-            except Exception as e:
-                logger.warning(f"AI 模型配置续期失败: {e}")
             return data
         return []
     except (json.JSONDecodeError, TypeError):
@@ -450,22 +433,7 @@ async def list_user_model_configs(redis: Redis, user_id: int) -> list[dict[str, 
 
 async def get_active_model_id(redis: Redis, user_id: int) -> str | None:
     """读取当前激活的模型配置 ID；为空表示使用系统默认。"""
-    key = _ai_model_active_key(user_id)
-    value = await RedisCURD(redis).get(key)
-    if value:
-        try:
-            await RedisCURD(redis).expire(key, _AI_MODEL_TTL)
-        except Exception as e:
-            logger.warning(f"AI 活跃模型续期失败: {e}")
-    return value
-
-
-async def purge_user_model_configs(redis: Redis, user_id: int) -> None:
-    """删除用户时清理其 AI 模型配置与相关键。"""
-    crud = RedisCURD(redis)
-    await crud.delete(_ai_model_items_key(user_id))
-    await crud.delete(_ai_model_active_key(user_id))
-    await crud.delete(f"{RedisInitKeyConfig.AI_MODEL_CONFIG.key}:lock:{user_id}")
+    return await RedisCURD(redis).get(_ai_model_active_key(user_id))
 
 
 async def create_user_model_config(

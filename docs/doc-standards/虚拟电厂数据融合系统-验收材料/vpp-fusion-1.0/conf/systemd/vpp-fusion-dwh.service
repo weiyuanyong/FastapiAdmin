@@ -1,0 +1,13 @@
+[Unit]
+Description=虚拟电厂数据融合系统 数仓服务层日更（ODS 有变化才重建）
+After=clickhouse-server.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@PREFIX@/etl
+EnvironmentFile=@CONF@/job.env
+ExecStart=/usr/bin/flock -n @PREFIX@/etl/.refresh.lock /usr/bin/python3 @PREFIX@/etl/build_all.py --if-changed
+StandardOutput=append:@LOG@/dwh.log
+StandardError=append:@LOG@/dwh.log

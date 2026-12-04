@@ -15,10 +15,8 @@ import * as echarts from "echarts/core";
 import {
   BarChart,
   LineChart,
-  LinesChart,
   PieChart,
   ScatterChart,
-  EffectScatterChart,
   RadarChart,
   MapChart,
   CandlestickChart,
@@ -43,10 +41,8 @@ echarts.use([
   // 图表类型
   BarChart,
   LineChart,
-  LinesChart,
   PieChart,
   ScatterChart,
-  EffectScatterChart,
   RadarChart,
   MapChart,
   CandlestickChart,

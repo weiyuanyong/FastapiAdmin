@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>策略报告 · 仿真推演 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<link rel="stylesheet" href="vpp-ui.css">
+<style>
+.stepbar{display:flex;align-items:center;padding:13px 22px;margin-bottom:18px}
+.stepbar .step{display:flex;align-items:center;gap:9px;color:var(--ink-3);font-size:13px}
+.stepbar .step .dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-family:var(--mono);font-size:12px;font-weight:600;border:1px solid var(--bd);background:rgba(9,16,30,.5);color:var(--ink-3)}
+.stepbar .step.done{color:var(--ink-2);cursor:pointer}
+.stepbar .step.done .dot{background:linear-gradient(135deg,rgba(45,212,191,.22),rgba(52,211,153,.12));color:var(--mint);border-color:rgba(45,212,191,.4)}
+.stepbar .step.done:hover{color:var(--ink)}
+.stepbar .step.locked{cursor:not-allowed;opacity:.72}
+.stepbar .step.locked:hover{color:var(--ink-2)}
+.stepbar .step.cur{color:var(--ink);font-weight:600}
+.stepbar .step.cur .dot{background:linear-gradient(135deg,var(--cyan),var(--teal));color:#04101c;border:0;box-shadow:0 0 14px rgba(56,189,248,.5)}
+.stepbar .ln{flex:1;height:2px;margin:0 13px;background:var(--bd)}
+.stepbar .ln.on{background:linear-gradient(90deg,rgba(45,212,191,.55),rgba(56,189,248,.3))}
+.rpthd{padding:18px 22px;margin-bottom:16px;display:flex;align-items:center;gap:16px}
+.rpthd .nm{font-size:18px;font-weight:600;color:var(--ink)}
+.rpthd .mm{font-size:12px;color:var(--ink-3);font-family:var(--mono);margin-top:4px}
+.rptlayout{display:grid;grid-template-columns:1fr 220px;gap:16px;align-items:start}
+.chap{padding:20px 24px;margin-bottom:16px;scroll-margin-top:80px}
+.chap .ch-h{display:flex;align-items:center;gap:11px;margin-bottom:14px}
+.chap .ch-h .no{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-family:var(--mono);font-weight:700;font-size:14px;color:#04101c;background:linear-gradient(135deg,var(--cyan),var(--teal));flex:0 0 auto}
+/* 五个小节序号(评估结论 ①…调配建议 ⑤):浅色下 var() 解析成 #0369A1→#0F766E(白底 5.93:1),
+   30px 的实心块是五坨深藏蓝;而里面的 #04101c 又被 recolorStyles 翻成近白 —— "深底白字"。
+   与流程条序号圆点同一处理:底提到 2.8:1、数字按回近黑(约 7:1)。
+   近黑用 #07131F 而不是 #04101c —— 后者是「亮渐变上的近黑前景」这个 token,会被翻白;
+   这里底提亮后仍是亮色,翻白反而只剩 2.8:1。 */
+body.light .chap .ch-h .no{background:linear-gradient(135deg,hsl(198,93%,47.3%),hsl(172,66%,40.8%));color:#07131F}
+.chap .ch-h h2{font-size:16.5px;font-weight:600;color:var(--ink)}
+.chap p{font-size:13.5px;color:var(--ink-2);line-height:1.85;margin-bottom:11px}
+.chap p:last-child{margin-bottom:0}
+.chap p b{color:var(--ink);font-weight:600}
+.chap .hl{font-family:var(--mono);color:var(--cyan)}
+/* 正文重点着色:数值=青,达成=绿,风险=琥珀,负面判定=玫红,结论/行动=紫(与深度解读同一套语义色) */
+.chap .rv,.riskline .rv{font-family:var(--mono);font-weight:700;color:var(--cyan)}
+.chap .rgood,.riskline .rgood{color:var(--mint);font-weight:600}
+.chap .rwarn,.riskline .rwarn{color:var(--amber);font-weight:600}
+.chap .rbad,.riskline .rbad{color:var(--rose);font-weight:600}
+.chap .ract,.riskline .ract{color:var(--violet);font-weight:600}
+.chap p b .rv,.chap p b{color:var(--ink)}
+.chap p b .rv{color:var(--cyan)}
+.riskline{display:flex;align-items:flex-start;gap:10px;padding:10px 13px;border-radius:9px;margin-bottom:9px;font-size:12.5px;line-height:1.6}
+.riskline.p0{background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.22)}
+.riskline.p1{background:rgba(246,184,60,.07);border:1px solid rgba(246,184,60,.2)}
+.riskline.p2{background:rgba(56,189,248,.06);border:1px solid rgba(56,189,248,.18)}
+.riskline .lv{font-family:var(--mono);font-weight:700;font-size:11px;flex:0 0 auto;padding:1px 7px;border-radius:5px}
+.riskline.p0 .lv{background:rgba(248,113,113,.2);color:#FCA5A5}
+.riskline.p1 .lv{background:rgba(246,184,60,.2);color:#F6C76B}
+.riskline.p2 .lv{background:rgba(56,189,248,.18);color:#7FD4F5}
+/* 目录吸顶要同时满足两件事,原来两件都不成立:
+   ① sticky 会锚到最近的滚动祖先 —— .main 带 overflow-y:auto,但整页其实是文档在滚,
+      .main 自己从不滚动,于是目录被"钉"在 main 内部、跟着整页一起滑走。本页把它放开为 visible。
+   ② sticky 只能在自己的包含块里移动 —— .rptlayout 是 align-items:start,目录格子的高度
+      等于目录自身高度,没有可移动空间。外面套一层 .tocwrap 撑满整行高度,目录才有得走。 */
+#main{overflow:visible}
+.tocwrap{align-self:stretch}
+.toc{padding:14px 0;position:sticky;top:88px}
+.toc .tt{font-size:11px;color:var(--ink-3);letter-spacing:.14em;text-transform:uppercase;padding:0 16px 10px;font-weight:600}
+.toc a{display:flex;align-items:center;gap:9px;padding:9px 16px;font-size:12.5px;color:var(--ink-2);cursor:pointer;border-left:2px solid transparent;transition:.15s}
+.toc a:hover,.toc a.on{color:var(--ink);border-left-color:var(--cyan);background:rgba(56,189,248,.06)}
+.toc a .n{font-family:var(--mono);color:var(--ink-3);font-size:11px}
+.llm{padding:18px 22px;margin-bottom:16px;border:1px dashed rgba(155,140,250,.4);background:rgba(155,140,250,.05)}
+.llm .lh{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.llm .lh .ai{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,var(--violet),#A78BFA);color:#04101c;font-size:15px}
+.llm .lh h3{font-size:15px;font-weight:600;color:var(--ink)}
+.llm .ph-text{font-size:12.5px;color:var(--ink-3);line-height:1.7}
+.llm .sk{height:11px;border-radius:5px;background:linear-gradient(90deg,rgba(155,140,250,.12),rgba(155,140,250,.04));margin-top:9px}
+.fltbar{display:flex;gap:10px;flex-wrap:wrap;padding:13px 18px}
+.fltbar .fsel{display:flex;flex-direction:column;gap:4px}
+.fltbar .fsel label{font-size:10.5px;color:var(--ink-3)}
+.fltbar select{background:rgba(9,16,30,.6);border:1px solid var(--bd);border-radius:8px;color:var(--ink);font-size:12.5px;padding:6px 10px;font-family:inherit;min-width:120px}
+.pager{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;font-size:12.5px;color:var(--ink-3)}
+.pager .pg{display:flex;gap:4px}
+.pager .pg b{padding:4px 10px;border-radius:7px;border:1px solid var(--bd);cursor:pointer;color:var(--ink-2);font-family:var(--mono)}
+.pager .pg b.on{background:linear-gradient(135deg,var(--cyan),var(--teal));color:#04101c;border:0}
+@media(max-width:1100px){.rptlayout{grid-template-columns:1fr}.toc{position:static}.tocwrap{align-self:auto}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <main class="main" id="main">
+    <div class="pagehd">
+      <h1>策略报告</h1><span class="desc">迎峰度夏可调资源调配策略分析报告</span>
+      <span class="sp"></span>
+      <button class="btn" onclick="exportPDF()">⭳ 导出 PDF</button>
+      <button class="btn" onclick="exportXlsx()">⭳ 导出 Excel</button>
+    </div>
+
+    <!-- 五步步骤条 -->
+    <div class="glass stepbar">
+      <a class="step done" href="simulator__sim-config.html"><span class="dot">✓</span><span>参数配置</span></a>
+      <div class="ln on"></div>
+      <a class="step done" id="stepProg" href="simulator__sim-progress.html"><span class="dot">✓</span><span>计算执行</span></a>
+      <div class="ln on"></div>
+      <a class="step done" href="simulator__sim-result.html"><span class="dot">✓</span><span>结果总览</span></a>
+      <div class="ln on"></div>
+      <div class="step cur"><span class="dot">4</span><span>策略报告</span></div>
+      <div class="ln"></div>
+      <a class="step done" href="simulator__sim-history.html"><span class="dot">5</span><span>历史记录</span></a>
+    </div>
+
+    <!-- 报告头 -->
+    <div class="glass rpthd">
+      <div><div class="nm">迎峰度夏可调资源调配策略分析报告</div><div class="mm">报告编号 RPT-SIM-20250622-003 · 生成时间 2025-06-22 14:38:11 · 数据源 zhejiang_vpp_data</div></div>
+      <span style="flex:1"></span>
+      <span class="badge ok">已生成</span>
+    </div>
+
+    <!-- KPI×6 -->
+    <div class="grid cols-3" style="margin-bottom:16px">
+      <div class="glass kpi"><div class="lab"><span class="ic">◰</span>覆盖地区</div><div class="val" style="font-size:24px">浙江全省<span class="u">11 市</span></div></div>
+      <div class="glass kpi" style="--c1:#9B8CFA;--c2:#A78BFA"><div class="lab"><span class="ic">☀</span>仿真场景</div><div class="val" style="font-size:24px">迎峰度夏</div></div>
+      <div class="glass kpi" style="--c1:#F4789B;--c2:#F472B6"><div class="lab"><span class="ic">◔</span>缺口规模</div><div class="val">320<span class="u">万千瓦</span></div></div>
+      <div class="glass kpi" style="--c1:#2DD4BF;--c2:#34D399"><div class="lab"><span class="ic">☷</span>纳入用户</div><div class="val">1,842<span class="u">户</span></div></div>
+      <div class="glass kpi" style="--c1:#38BDF8;--c2:#2DD4BF"><div class="lab"><span class="ic">◈</span>可调能力</div><div class="val">247.36<span class="u">万千瓦</span></div></div>
+      <div class="glass kpi" style="--c1:#F6B83C;--c2:#F59E0B"><div class="lab"><span class="ic">◷</span>执行耗时</div><div class="val">6.4<span class="u">秒</span></div></div>
+    </div>
+
+    <div class="rptlayout">
+      <!-- 正文五章 -->
+      <div>
+        <div class="glass chap" id="ch1">
+          <div class="ch-h"><span class="no">1</span><h2>评估结论</h2></div>
+          <p>本次针对 <b>迎峰度夏</b> 场景、面向 <b>浙江全省</b> 320 万千瓦缺口开展可调资源仿真推演。经资源池拉取、分场景能力测算、分层去重估值与三维调配聚合,系统共纳入 <b>1,842 户</b>(占资源库 2,097 户的 <span class="hl">87.8%</span>),形成总可调能力 <b>247.36 万千瓦</b>,经核对缺口的覆盖率为 <span class="hl">77.30%</span>,<b>未满足</b>本轮缺口目标,尚缺 72.64 万千瓦。</p>
+          <p>资源结构上,移峰填谷、需求响应、集中检修三类方案分别贡献 96.40 / 84.20 / 66.76 万千瓦,呈现"移峰为主、需求为辅、检修兜底"的均衡格局,加权数据质量分 <span class="hl">72.4 / 100</span>,整体可信度良好,建议按本方案组织实施。</p>
+        </div>
+
+        <div class="glass chap" id="ch2">
+          <div class="ch-h"><span class="no">2</span><h2>可调资源构成解析</h2></div>
+          <p>按响应方案拆分:<b>移峰填谷</b> 992 户、96.40 万千瓦,主要来自化工、钢铁、有色等连续生产高耗能行业,可在 19:00–23:00 晚高峰段错避;<b>需求响应</b> 1,544 户、84.20 万千瓦,响应速度快但依赖用户配合;<b>集中检修</b> 561 户、66.76 万千瓦,可信度最高,作为兜底层。</p>
+          <p>按地市拆分,杭州(47.0)、宁波(39.6)、温州(29.7)居前三,合计占比 <span class="hl">46.8%</span>;按行业拆分,化工(41.2)、钢铁(38.6)、有色(29.4)为可调主力。经优先级去重(检修&gt;需求&gt;移峰),共解决 712 户多归属冲突,去重折损 <span class="hl">11.6%</span>。</p>
+        </div>
+
+        <div class="glass chap" id="ch3">
+          <div class="ch-h"><span class="no">3</span><h2>极端实绩优势</h2></div>
+          <p>对照历史高温尖峰实绩,本方案纳入的高质量(实测)用户占比 <b>38%</b>,其在 2024 年 7 月 4 次高温调度中平均实现率达 <span class="hl">93.7%</span>,显著高于经验值用户的 81.2%。检修方案用户由于停机计划明确,实际兑现率最稳定,是迎峰度夏的可靠基本盘。</p>
+          <p>冗余方面,247.36 万千瓦相对 320 万千瓦缺口尚缺 <b>72.64 万千瓦</b>(覆盖率 77.30%,未满足),需追加资源或放宽口径以覆盖风险敞口。</p>
+        </div>
+
+        <div class="glass chap" id="ch4">
+          <div class="ch-h"><span class="no">4</span><h2>风险提示(P0–P2)</h2></div>
+          <div class="riskline p0"><span class="lv">P0</span><div><b>数据质量警示户</b>:37 户数据质量为「警」(数据不足),贡献量约 6.1 万千瓦,实际兑现存在不确定性,实施前必须现场复核确认。</div></div>
+          <div class="riskline p1"><span class="lv">P1</span><div><b>需求响应波动</b>:需求响应方案 84.20 万千瓦依赖用户主动配合,历史响应率存在 ±8% 波动,极端情况下可能少兑现约 6.7 万千瓦。</div></div>
+          <div class="riskline p1"><span class="lv">P1</span><div><b>资源集中度</b>:金华、衢州移峰资源相对集中,单一地市退出将影响覆盖率约 4.2%,需准备替补方案。</div></div>
+          <div class="riskline p2"><span class="lv">P2</span><div><b>时段叠加</b>:部分用户移峰与需求响应时段重叠,实际组织时需做时序错排,避免重复调用。</div></div>
+        </div>
+
+        <div class="glass chap" id="ch5">
+          <div class="ch-h"><span class="no">5</span><h2>调配建议</h2></div>
+          <p>① <b>分层组织</b>:以集中检修(66.76)为确定性兜底,移峰填谷(96.40)为主力,需求响应(84.20)为弹性补充,按"先确定后弹性"顺序调用。</p>
+          <p>② <b>重点保障</b>:优先锁定 38% 高质量实测户作为基本盘;对 37 户警示户安排现场核查,核实后再纳入实际调度。</p>
+          <p>③ <b>时段编排</b>:晚高峰 19:00–22:00 以移峰为主,午间尖峰 13:00–16:00 以需求响应+检修为主,做好时序错排。</p>
+          <p>④ <b>缺口补强</b>:当前尚缺 72.64 万千瓦(覆盖率 77.30%,未满足),需追加资源或下调缺口目标,并建立金华/衢州替补清单以应对集中度风险。</p>
+        </div>
+
+        <!-- 大模型深度解读预留 -->
+        <div class="glass llm">
+          <div class="lh"><span class="ai">✦</span><h3>大模型深度解读</h3><span class="btn sm" id="btnDeep" style="margin-left:auto">↻ 重新生成</span><span class="badge info" style="margin-left:10px">智能分析引擎</span></div>
+          <div class="intp-wrap" id="deepIntp"></div>
+        </div>
+
+        <!-- 纳入用户明细 -->
+        <div class="glass panel">
+          <div class="fltbar">
+            <div class="fsel"><label>地市</label><select id="f1" onchange="onFilter()"><option>全部地市</option><option>杭州</option><option>宁波</option><option>温州</option><option>金华</option><option>绍兴</option><option>嘉兴</option><option>衢州</option><option>湖州</option><option>台州</option><option>丽水</option></select></div>
+            <div class="fsel"><label>行业</label><select id="f2" onchange="onFilter()"><option>全部行业</option><option>化工</option><option>钢铁</option><option>纺织</option><option>有色</option><option>建材</option><option>造纸</option><option>电子</option><option>食品</option><option>机械</option></select></div>
+            <div class="fsel"><label>方案</label><select id="f3" onchange="onFilter()"><option>全部方案</option><option>移峰填谷</option><option>需求响应</option><option>集中检修</option></select></div>
+            <div class="fsel"><label>数据质量</label><select id="f4" onchange="onFilter()"><option>全部质量</option><option>优</option><option>良</option><option>差</option></select></div>
+          </div>
+          <div class="pb" style="padding:0 4px 4px">
+            <table class="vtable">
+              <thead><tr><th>用户</th><th>名称</th><th>地市</th><th>行业</th><th>原始方案</th><th>实际归入</th><th class="num">可调能力</th><th>数据质量</th></tr></thead>
+              <tbody id="rtbody"></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="pgInfo">显示 0-0 / 共 0 条</span>
+            <span class="pg" id="pgNav"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 章节锚点导航 -->
+      <div class="tocwrap">
+      <div class="glass toc">
+        <div class="tt">报告目录</div>
+        <a class="on" data-t="ch1"><span class="n">01</span>评估结论</a>
+        <a data-t="ch2"><span class="n">02</span>资源构成解析</a>
+        <a data-t="ch3"><span class="n">03</span>极端实绩优势</a>
+        <a data-t="ch4"><span class="n">04</span>风险提示</a>
+        <a data-t="ch5"><span class="n">05</span>调配建议</a>
+      </div>
+      </div>
+    </div>
+
+    <!-- 底部 -->
+    <div class="glass" style="display:flex;align-items:center;gap:12px;padding:15px 18px;margin-top:16px">
+      <a class="btn" href="simulator__sim-result.html">← 返回结果</a>
+      <a class="btn" href="simulator__sim-history.html">查看历史方案库</a>
+      <span style="flex:1"></span>
+      <button class="btn primary" onclick="saveScheme()">⭳ 保存方案</button>
+    </div>
+  </main>
+</div>
+
+
+<script>window.VPP_PAGE={page:'sim-report',crumb:['仿真推演','策略报告']};</script>
+<script src="vpp-shell.js"></script>
+<script src="assets/vpp-api.js"></script>
+<!-- 深度解读引擎(智能分析引擎) -->
+<script src="tpl-forecast.js"></script>
+<script src="tpl-capacity.js"></script>
+<script src="tpl-sim.js"></script>
+<script src="tpl-scenario.js"></script>
+<script src="tpl-govern.js"></script>
+<script src="vpp-interpret.js"></script>
+<script>
+/* 锚点导航滚动
+   原来写死滚 #main —— 但 .app 是 min-height:100vh 的网格,内容一多是整个文档在滚,
+   #main 的 scrollHeight 恒等于 clientHeight,scrollTo 是空操作,点目录没反应。
+   这里改成运行时找真正在滚的祖先(找不到就用文档),并按元素相对该容器的位置算目标值。 */
+function tocScroller(el){
+  var p=el.parentElement;
+  while(p&&p!==document.body&&p!==document.documentElement){
+    var oy=getComputedStyle(p).overflowY;
+    if((oy==='auto'||oy==='scroll')&&p.scrollHeight>p.clientHeight+2)return p;
+    p=p.parentElement;
+  }
+  return document.scrollingElement||document.documentElement;
+}
+function tocGo(el){
+  if(!el)return;
+  var sc=tocScroller(el), isDoc=(sc===document.scrollingElement||sc===document.documentElement);
+  var HEAD=isDoc?88:16;   /* 顶栏是吸顶的,留出它的高度,否则标题会被压在栏下 */
+  var top=isDoc
+    ? el.getBoundingClientRect().top+(window.pageYOffset||sc.scrollTop||0)-HEAD
+    : sc.scrollTop+el.getBoundingClientRect().top-sc.getBoundingClientRect().top-HEAD;
+  try{sc.scrollTo({top:Math.max(0,top),behavior:'smooth'});}catch(e){sc.scrollTop=Math.max(0,top);}
+}
+var _tocLinks=[].slice.call(document.querySelectorAll('.toc a'));
+_tocLinks.forEach(function(a){
+  a.onclick=function(){
+    _tocLinks.forEach(function(x){x.classList.remove('on');});a.classList.add('on');
+    tocGo(document.getElementById(a.dataset.t));
+  };
+});
+/* 滚动联动:滚到哪一章,目录就高亮哪一条(rAF 节流,不在滚动回调里做重活) */
+(function(){
+  var chaps=_tocLinks.map(function(a){return document.getElementById(a.dataset.t);});
+  if(!chaps.length||!chaps[0])return;
+  var sc=tocScroller(chaps[0]), tick=false;
+  function spy(){
+    tick=false;
+    var best=0;
+    for(var i=0;i<chaps.length;i++){
+      if(chaps[i]&&chaps[i].getBoundingClientRect().top<=140)best=i;
+    }
+    if(!_tocLinks[best].classList.contains('on')){
+      _tocLinks.forEach(function(x){x.classList.remove('on');});
+      _tocLinks[best].classList.add('on');
+    }
+  }
+  var target=(sc===document.scrollingElement||sc===document.documentElement)?window:sc;
+  target.addEventListener('scroll',function(){if(!tick){tick=true;requestAnimationFrame(spy);}},{passive:true});
+})();
+/* CSV 下载助手 */
+function dl(name,rows){var c=rows.map(function(r){return r.map(function(x){var s=String(x==null?'':x);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\n');var b=new Blob(['﻿'+c],{type:'text/csv;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},800);}
+
+/* 明细表 + 筛选 + 分页 */
+var qcolor={'优':'badge ok','良':'badge info','差':'badge warn'};
+var pill={'移峰填谷':'background:rgba(56,189,248,.14);color:#7FD4F5','需求响应':'background:rgba(246,184,60,.16);color:#F6C76B','集中检修':'background:rgba(155,140,250,.16);color:#B5A8FB'};
+var ROWS=[
+  ['33010A0291','杭州**化工有限公司','杭州','化工','需求响应','集中检修',3.86,'优'],
+  ['33020B0117','宁波**集团','宁波','钢铁','移峰填谷','集中检修',3.42,'优'],
+  ['33030C0455','温州瓯海纺织园','温州','纺织','需求响应','需求响应',2.18,'良'],
+  ['33060D0208','金华兰溪建材','金华','建材','移峰填谷','移峰填谷',1.96,'良'],
+  ['33010A0533','杭州萧山有色冶炼','杭州','有色','集中检修','集中检修',2.91,'优'],
+  ['33040F0149','绍兴柯桥印染','绍兴','纺织','需求响应','移峰填谷',1.62,'良'],
+  ['33050G0266','嘉兴秀洲造纸','嘉兴','造纸','需求响应','需求响应',1.48,'良'],
+  ['33080H0091','衢州龙游电子','衢州','电子','移峰填谷','移峰填谷',1.05,'差'],
+  ['33020B0388','宁波北仑食品','宁波','食品','需求响应','需求响应',1.21,'良'],
+  ['33060D0612','金华义乌纺织','金华','纺织','移峰填谷','移峰填谷',0.94,'差'],
+  ['33010A0778','杭州余杭机械','杭州','机械','需求响应','需求响应',1.33,'良'],
+  ['33030C0820','温州乐清电气','温州','电子','移峰填谷','移峰填谷',1.12,'优'],
+  ['33010A0902','杭州建德水泥建材','杭州','建材','移峰填谷','移峰填谷',2.34,'良'],
+  ['33020B0541','宁波余姚塑化','宁波','化工','需求响应','集中检修',2.76,'优'],
+  ['33030C0633','温州永嘉阀门机械','温州','机械','移峰填谷','需求响应',1.41,'良'],
+  ['33040F0317','绍兴上虞精细化工','绍兴','化工','集中检修','集中检修',2.55,'优'],
+  ['33050G0418','嘉兴海宁皮革','嘉兴','纺织','需求响应','需求响应',1.18,'差'],
+  ['33060D0729','金华东阳磁电','金华','电子','移峰填谷','移峰填谷',1.07,'良'],
+  ['33070E0152','湖州长兴蓄电池','湖州','电子','需求响应','需求响应',1.55,'良'],
+  ['33070E0260','湖州德清造纸','湖州','造纸','移峰填谷','移峰填谷',1.72,'良'],
+  ['33080H0204','衢州江山水泥','衢州','建材','集中检修','集中检修',2.08,'优'],
+  ['33090J0133','台州临海医化','台州','化工','需求响应','集中检修',2.43,'优'],
+  ['33090J0287','台州温岭机床','台州','机械','移峰填谷','移峰填谷',1.29,'良'],
+  ['33100K0119','丽水缙云带钢','丽水','钢铁','移峰填谷','移峰填谷',1.84,'良'],
+  ['33010A1044','杭州富阳造纸','杭州','造纸','需求响应','需求响应',2.01,'优'],
+  ['33020B0677','宁波慈溪家电','宁波','电子','需求响应','需求响应',1.66,'良'],
+  ['33030C0944','温州苍南食品','温州','食品','移峰填谷','移峰填谷',0.88,'差'],
+  ['33040F0455','绍兴诸暨袜业','绍兴','纺织','需求响应','需求响应',1.13,'良'],
+  ['33050G0571','嘉兴桐乡化纤','嘉兴','化工','移峰填谷','集中检修',2.62,'优'],
+  ['33060D0844','金华永康五金机械','金华','机械','需求响应','需求响应',1.37,'良'],
+  ['33010A1188','杭州临安电缆','杭州','电子','移峰填谷','移峰填谷',1.49,'良'],
+  ['33020B0815','宁波奉化食品','宁波','食品','需求响应','需求响应',0.97,'差'],
+  ['33030C1052','温州鹿城制鞋','温州','纺织','移峰填谷','移峰填谷',1.04,'差'],
+  ['33040F0596','绍兴嵊州领带','绍兴','纺织','需求响应','需求响应',1.22,'良'],
+  ['33050G0688','嘉兴平湖光机电','嘉兴','机械','移峰填谷','移峰填谷',1.58,'良'],
+  ['33060D0966','金华武义保温杯','金华','建材','需求响应','需求响应',0.91,'差'],
+  ['33070E0374','湖州安吉竹木','湖州','建材','移峰填谷','移峰填谷',1.16,'良'],
+  ['33080H0318','衢州常山轴承机械','衢州','机械','集中检修','集中检修',1.93,'优'],
+  ['33090J0405','台州玉环阀门','台州','机械','移峰填谷','需求响应',1.27,'良'],
+  ['33100K0233','丽水青田有色','丽水','有色','集中检修','集中检修',2.21,'优'],
+  ['33010A1302','杭州桐庐制笔','杭州','机械','移峰填谷','移峰填谷',0.96,'差'],
+  ['33020B0958','宁波宁海模具','宁波','机械','需求响应','需求响应',1.44,'良'],
+  ['33030C1166','温州平阳塑编','温州','化工','移峰填谷','移峰填谷',1.31,'良'],
+  ['33040F0712','绍兴新昌制药','绍兴','化工','需求响应','集中检修',2.49,'优'],
+  ['33050G0793','嘉兴嘉善木业','嘉兴','建材','移峰填谷','移峰填谷',1.19,'良'],
+  ['33060D1077','金华浦江水晶','金华','建材','需求响应','需求响应',0.85,'差'],
+  ['33070E0481','湖州南浔木地板','湖州','建材','移峰填谷','移峰填谷',1.38,'良'],
+  ['33080H0427','衢州开化硅业','衢州','有色','集中检修','集中检修',2.66,'优'],
+  ['33090J0518','台州三门橡塑','台州','化工','需求响应','需求响应',1.51,'良'],
+  ['33100K0347','丽水龙泉特钢','丽水','钢铁','移峰填谷','集中检修',2.12,'优'],
+  ['33010A1455','杭州淳安饮品','杭州','食品','需求响应','需求响应',0.79,'差'],
+  ['33020B1071','宁波象山船舶机械','宁波','机械','移峰填谷','移峰填谷',1.62,'良'],
+  ['33030C1278','温州文成造纸','温州','造纸','需求响应','需求响应',1.09,'差'],
+  ['33060D1188','金华磐安药材加工','金华','食品','移峰填谷','移峰填谷',0.92,'差']
+];
+/* ── 用户名脱敏 ────────────────────────────────────────────────
+   纳入用户明细里的「名称」是后端 evaluate 返回的 user_name 原值,直接进 DOM,CSV 导出也带出去。
+   只遮公司名里的「字号」(区分度最高、也就是真正指向这家企业的那两个字),
+   地区前缀与行业词、组织形式后缀原样保留 —— 这样各家公司在表里仍然分得开。
+   口径对齐后端 /api/electricity/user-data 已有的 maskName(实测样例「温州市**永强供电公司」逐字一致)。
+     杭州临港化工有限公司   → 杭州**化工有限公司
+     浙江龙盛集团股份有限公司 → 浙江**集团股份有限公司
+     温州市瓯海永强供电公司  → 温州市**永强供电公司
+   前缀带「市/省」时保留 3 字,否则 2 字。
+   在数据「进数组」时就脱敏,渲染、筛选、分页、导出四条路径都自动覆盖,不会漏。
+   注意:这只是前端呈现层的遮蔽 —— 接口响应里仍是原值,开 F12 看 Network 依然能拿到,
+   真正的脱敏要后端在 evaluate 的 detail 里直接返回 mask_name。 */
+function maskNm(s){s=String(s==null?'':s).trim();if(!s)return '';
+  if(s.length<=3)return s.charAt(0)+'**';
+  var k=(s.charAt(2)==='市'||s.charAt(2)==='省')?3:2;
+  return s.slice(0,k)+'**'+s.slice(k+2);}
+function escNm(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+var PG=1, PS=8, FILTERED=ROWS.slice();
+function applyFilter(){
+  var c=document.getElementById('f1').value,ind=document.getElementById('f2').value,pl=document.getElementById('f3').value,q=document.getElementById('f4').value;
+  FILTERED=ROWS.filter(function(r){
+    return (c==='全部地市'||r[2]===c)&&(ind==='全部行业'||r[3]===ind)&&(pl==='全部方案'||r[5]===pl)&&(q==='全部质量'||r[7]===q);
+  });
+}
+function rowHtml(r){
+  return '<tr><td class="num">'+r[0]+'</td><td>'+escNm(r[1])+'</td><td>'+r[2]+'</td><td>'+r[3]+'</td><td><span class="tag-pill" style="'+pill[r[4]]+'">'+r[4]+'</span></td><td><span class="tag-pill" style="'+pill[r[5]]+'">'+r[5]+'</span></td><td class="num">'+r[6].toFixed(2)+'</td><td><span class="'+qcolor[r[7]]+'">'+r[7]+'</span></td></tr>';
+}
+function renderTbl(){
+  var N=FILTERED.length, pages=Math.max(1,Math.ceil(N/PS));
+  if(PG>pages)PG=pages; if(PG<1)PG=1;
+  var st=(PG-1)*PS, en=Math.min(N,st+PS);
+  var page=FILTERED.slice(st,en);
+  document.getElementById('rtbody').innerHTML=page.map(rowHtml).join('')||'<tr><td colspan="8" style="text-align:center;color:var(--ink-3);padding:24px">无匹配记录</td></tr>';
+  document.getElementById('pgInfo').innerHTML=N?('显示 '+(st+1)+'-'+en+' / 共 <b style="color:var(--ink-2)">'+N+'</b> 条'):'显示 0-0 / 共 <b style="color:var(--ink-2)">0</b> 条';
+  // 页码:首页/相邻/末页 + 省略号
+  var nums=[];
+  for(var i=1;i<=pages;i++){ if(i===1||i===pages||Math.abs(i-PG)<=1)nums.push(i); else if(nums[nums.length-1]!=='…')nums.push('…'); }
+  var nav='<b data-pg="prev">‹</b>';
+  nums.forEach(function(n){ nav+= n==='…' ? '<b style="cursor:default;border:0">…</b>' : '<b data-pg="'+n+'"'+(n===PG?' class="on"':'')+'>'+n+'</b>'; });
+  nav+='<b data-pg="next">›</b>';
+  document.getElementById('pgNav').innerHTML=nav;
+  document.querySelectorAll('#pgNav b[data-pg]').forEach(function(b){
+    b.onclick=function(){var v=b.dataset.pg; if(v==='prev')PG--; else if(v==='next')PG++; else PG=+v; renderTbl();};
+  });
+}
+function onFilter(){ PG=1; applyFilter(); renderTbl(); }
+/* 导出当前筛选后数据为 CSV */
+function exportXlsx(){
+  var head=['用户编号','名称','地市','行业','原始方案','实际归入','可调能力(万kW)','数据质量'];
+  var rows=[head].concat(FILTERED.map(function(r){return [r[0],r[1],r[2],r[3],r[4],r[5],r[6].toFixed(2),r[7]];}));
+  dl('纳入用户明细_'+FILTERED.length+'条.csv',rows);
+}
+function exportPDF(){ window.print(); }
+applyFilter(); renderTbl();
+</script>
+
+<!-- ── 口径统一层:本页与「结果总览」共用同一配置来源(URL 参数 → sessionStorage.vppSim → 同一默认值)与同一估算模型,
+     并把 报告头/KPI/五章正文/明细 的渲染收敛到唯一渲染器 __simNarrate(真算结果也走它),
+     避免"不经结果页直接打开策略报告"时页面停在硬编码演示数字、与结果总览对不上。 ── -->
+<script>
+(function(){
+  /* ===== 与 sim-result.html 完全一致的参数解析 ===== */
+  function qp(){var o={},q=location.search.replace(/^\?/,'');if(!q)return o;q.split('&').forEach(function(kv){if(!kv)return;var i=kv.indexOf('=');var k=decodeURIComponent(kv.slice(0,i));var v=decodeURIComponent(kv.slice(i+1));o[k]=v;});return o;}
+  var P=qp(), saved=null;
+  try{saved=JSON.parse(sessionStorage.getItem('vppSim')||'null');}catch(e){}
+  var DEF={region:'浙江全省',scene:'迎峰度夏',plans:['移峰填谷','需求响应','集中检修'],gap:320,strategy:'均衡',ratios:{移峰填谷:70,需求响应:65,集中检修:52},conds:[]};
+  var cfg={
+    region:P.region||(saved&&saved.region)||DEF.region,
+    scene:P.scene||(saved&&saved.scene)||DEF.scene,
+    gap:P.gap?+P.gap:(saved&&saved.gap)||DEF.gap,
+    strategy:P.strategy||(saved&&saved.strategy)||DEF.strategy,
+    plans:P.plans?P.plans.split(',').filter(Boolean):(saved&&saved.plans)||DEF.plans,
+    conds:P.conds!=null?P.conds.split(',').filter(Boolean):(saved&&saved.conds)||DEF.conds,
+    special:P.special!=null?P.special.split(',').filter(Boolean):(saved&&saved.special)||[],
+    period:(saved&&saved.period)||'全天',
+    ratios:{}
+  };
+  cfg.sceneLabel=cfg.scene+(cfg.special.length?'('+cfg.special.join('+')+')':'');
+  if(P.ratios){P.ratios.split(',').forEach(function(pr){var a=pr.split(':');if(a[0])cfg.ratios[a[0]]=+a[1];});}
+  else cfg.ratios=(saved&&saved.ratios)||DEF.ratios;
+  function genSimId(){var d=new Date(),p2=function(n){return(n<10?'0':'')+n;},seq=0;try{seq=(+localStorage.getItem('vppSimSeq')||0)%999+1;localStorage.setItem('vppSimSeq',seq);}catch(e){seq=Math.floor(Math.random()*999)+1;}return 'SIM-'+d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+'-'+('00'+seq).slice(-3);}
+  var simId=P.id||(saved&&saved.id)||genSimId();
+  /* 编号写回本轮 sessionStorage,保证结果总览/策略报告两页保存的是同一条 */
+  try{if(saved&&!saved.id){saved.id=simId;sessionStorage.setItem('vppSim',JSON.stringify(saved));}}catch(e){}
+  window.__simCfg=cfg; window.__simId=simId;
+  /* 保存方案:与结果总览同一存储(localStorage.vppSimSaved),同编号覆盖 */
+  window.saveScheme=function(){
+    var d=window.__simLastD||window.__simLocalD||{}, now=new Date(), p2=function(n){return(n<10?'0':'')+n;};
+    var scLabel=cfg.sceneLabel||cfg.scene;
+    var rec={id:simId,nm:scLabel+' · '+cfg.region,sce:scLabel,scene:cfg.scene,special:cfg.special,reg:cfg.region,
+      cov:+(+d.cov||0).toFixed(2),gap:cfg.gap,cap:+(+d.cap||0).toFixed(2),usr:+d.usr||0,
+      time:now.getFullYear()+'-'+p2(now.getMonth()+1)+'-'+p2(now.getDate())+' '+p2(now.getHours())+':'+p2(now.getMinutes()),
+      plans:cfg.plans,ratios:cfg.ratios,strategy:cfg.strategy,conds:cfg.conds,period:cfg.period};
+    var arr=[];try{arr=JSON.parse(localStorage.getItem('vppSimSaved')||'[]')||[];}catch(e){}
+    arr=arr.filter(function(r){return !(r&&r.id===rec.id);});arr.unshift(rec);
+    try{localStorage.setItem('vppSimSaved',JSON.stringify(arr.slice(0,50)));}catch(e){}
+    var t=document.createElement('div');t.textContent='方案 '+simId+' 已保存,可在「历史记录」页查看';
+    t.style.cssText='position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:rgba(8,16,30,.96);border:1px solid rgba(45,212,191,.5);color:#E9F1F9;font-size:13px;padding:11px 20px;border-radius:10px;z-index:9999;box-shadow:0 8px 28px rgba(0,0,0,.5)';
+    document.body.appendChild(t);setTimeout(function(){t.remove();},2200);
+  };
+  /* 流程状态:到达策略报告 → 侧栏「策略报告」解锁;步骤条「计算执行」已发起时可回看终态 */
+  (function(){
+    var f={};try{f=JSON.parse(sessionStorage.getItem('vpp_sim_flow')||'null')||{};}catch(e){}
+    var qs=location.search.replace(/^\?/,'');
+    f.report=1;f.result=1;if(!f.qs&&qs)f.qs=qs;
+    try{sessionStorage.setItem('vpp_sim_flow',JSON.stringify(f));}catch(e){}
+    var sp=document.getElementById('stepProg');
+    if(sp){if(f.launched){sp.href='simulator__sim-progress.html'+(qs?('?'+qs):'');}else{sp.removeAttribute('href');sp.classList.add('locked');sp.title='计算执行仅能由「参数配置」页发起仿真时进入';}}
+  })();
+
+  /* ===== 渲染助手 ===== */
+  function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function n2(v){return (Math.round((+v||0)*100)/100).toFixed(2);}
+  function loc(v){return Number(v||0).toLocaleString();}
+  function pad(n){return (n<10?'0':'')+n;}
+  /* ===== 正文重点着色(与深度解读同一套语义色) =====
+     只在文本片段上替换、标签原样跳过,不会动 class/style 里的数字。 */
+  var HLW={
+    rgood:['整体可信度良好','兑现最稳定','可靠基本盘','超额满足','显著高于','已满足','超额','富余','冗余','可信度','优质','达标','留有'],
+    rwarn:['不确定性','资源集中度','现场复核','现场核查','时序错排','重复调用','集中度','波动','风险','警示','退出','偏小'],
+    rbad :['不足以','未满足','不足','尚缺','告警','无法','不能'],
+    ract :['按本方案组织实施','优先锁定','分层组织','重点保障','时段编排','缺口补强','替补清单','需追加','需扩大','需准备','建议','必须','优先']
+  };
+  var HLM={},HLRE=null;
+  (function(){var ws=[];Object.keys(HLW).forEach(function(c){HLW[c].forEach(function(w){if(!HLM[w]){HLM[w]=c;ws.push(w);}});});
+    ws.sort(function(a,b){return b.length-a.length;});
+    HLRE=new RegExp(ws.map(function(w){return w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}).join('|'),'g');})();
+  /* 时段(19:00–22:00)整体跳过,不拆成两个数字 */
+  var NUMRE=/(\d{1,2}:\d{2}(?:\s*[–\-~至]\s*\d{1,2}:\d{2})?)|(\d[\d,]*(?:\.\d+)?)/g;
+  function onText(html,fn){return String(html).split(/(<[^>]*>)/).map(function(s,i){return i%2?s:fn(s);}).join('');}
+  function hlz(html){
+    var a=onText(html,function(s){return s.replace(NUMRE,function(m,t,n){return t?t:'<span class="rv">'+n+'</span>';});});
+    return onText(a,function(s){return s.replace(HLRE,function(w){return '<span class="'+HLM[w]+'">'+w+'</span>';});});
+  }
+  window.__simHL=hlz;
+
+  function setChap(id,html){var el=document.getElementById(id);if(!el||!html)return;var h=el.querySelector('.ch-h');el.innerHTML=(h?h.outerHTML:'')+hlz(html);}
+  function kpi(i,html){var ks=document.querySelectorAll('.kpi');if(ks[i]){var v=ks[i].querySelector('.val');if(v)v.innerHTML=html;}}
+
+  /* ===== 唯一渲染器:报告头 + KPI + 五章正文(本地估算与真算共用) ===== */
+  window.__simNarrate=function(d){
+    window.__simLastD=d;   /* 供「保存方案」取当前展示口径的数值 */
+    try{
+      var gap=+d.gap||0, cap=+d.cap||0, usr=+d.usr||0, pool=+d.pool||0;
+      var cov=(d.cov!=null&&!isNaN(+d.cov))?+d.cov:(gap>0?Math.min(cap,gap)/gap*100:0);
+      var over=cap-gap, bp=d.byPlan||{};
+      var planKeys=Object.keys(bp).filter(function(k){return (+(bp[k]||{}).wan||0)>0;});
+      /* 报告头 */
+      var nm=document.querySelector('.rpthd .nm'); if(nm)nm.textContent=(d.scene||'迎峰度夏')+'可调资源调配策略分析报告';
+      var mm=document.querySelector('.rpthd .mm');
+      if(mm){var t=d.time||new Date();mm.textContent='报告编号 RPT-'+(d.simId||'SIM')+' · 生成时间 '+t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate())+' '+pad(t.getHours())+':'+pad(t.getMinutes())+' · 数据源 zhejiang_vpp_data';}
+      /* KPI:覆盖地区 / 场景 / 缺口 / 纳入用户 / 可调能力 */
+      kpi(0,esc(d.region)+(String(d.region).indexOf('全省')>=0?'<span class="u">11 市</span>':''));
+      kpi(1,esc(d.scene));
+      kpi(2,loc(gap)+'<span class="u">万千瓦</span>');
+      kpi(3,loc(usr)+'<span class="u">户</span>');
+      kpi(4,n2(cap)+'<span class="u">万千瓦</span>');
+      /* 1 评估结论 */
+      var b1='<p>本次针对 <b>'+esc(d.scene)+'</b> 场景、面向 <b>'+esc(d.region)+'</b> '+loc(gap)+' 万千瓦缺口开展可调资源仿真推演。经资源池拉取、分场景能力测算、分层去重估值与三维调配聚合,系统共纳入 <b>'+loc(usr)+' 户</b>'+
+        (pool>0?'(占资源库 '+loc(pool)+' 户的 <span class="hl">'+(usr/pool*100).toFixed(1)+'%</span>)':'')+',形成总可调能力 <b>'+n2(cap)+' 万千瓦</b>,经核对缺口的覆盖率为 <span class="hl">'+cov.toFixed(2)+'%</span>,<b>'+(cov>=100?'已满足':'未满足')+'</b>本轮缺口目标'+
+        (over>=0?',富余 '+n2(over)+' 万千瓦。':',尚缺 '+n2(-over)+' 万千瓦。')+'</p>';
+      if(planKeys.length){
+        b1+='<p>资源结构上,'+esc(planKeys.join('、'))+(planKeys.length>1?' 等 '+planKeys.length+' 类方案分别贡献 ':' 方案贡献 ')+
+          planKeys.map(function(k){return n2(bp[k].wan);}).join(' / ')+' 万千瓦,主策略「'+esc(d.strategy||'均衡')+'」'+
+          (d.quality!=null?',加权数据质量分 <span class="hl">'+(+d.quality).toFixed(1)+' / 100</span>':'')+','+(cov>=100?'整体可信度良好,建议按本方案组织实施。':'建议追加资源或下调缺口目标后再组织实施。')+'</p>';
+      }
+      setChap('ch1',b1);
+      /* 2 可调资源构成解析 */
+      var b2='';
+      if(planKeys.length){
+        b2+='<p>按响应方案拆分:'+planKeys.map(function(k){var it=bp[k];return '<b>'+esc(k)+'</b> '+(it.users!=null?loc(it.users)+' 户、':'')+n2(it.wan)+' 万千瓦';}).join(';')+'。</p>';
+      }
+      var ct=(d.cityTop||[]).slice(), it2=(d.indTop||[]).slice();
+      if(ct.length){
+        var tot=ct.reduce(function(a,b){return a+(+b[1]||0);},0), t3=ct.slice(0,3), s3=t3.reduce(function(a,b){return a+(+b[1]||0);},0);
+        b2+='<p>按地市拆分,'+t3.map(function(c){return esc(c[0])+'('+n2(c[1])+')';}).join('、')+' 居前'+t3.length+',合计占比 <span class="hl">'+(tot>0?(s3/tot*100).toFixed(1):'0.0')+'%</span>';
+        if(it2.length)b2+=';按行业拆分,'+it2.slice(0,3).map(function(c){return esc(c[0])+'('+n2(c[1])+')';}).join('、')+' 为可调主力';
+        b2+='。</p>';
+      }
+      if(d.qualityMix)b2+='<p>数据质量三档:优(实测) <b>'+(+d.qualityMix['优']).toFixed(0)+'%</b>、良(经验值) <b>'+(+d.qualityMix['良']).toFixed(0)+'%</b>、差(数据不足) <b>'+(+d.qualityMix['差']).toFixed(0)+'%</b>,经优先级去重(检修&gt;需求&gt;移峰)后按上表口径计入可调能力。</p>';
+      setChap('ch2',b2);
+      /* 3 极端实绩优势 */
+      var b3='<p>对照历史高温尖峰实绩,本方案纳入的高质量(实测)用户占比 <b>'+(d.goodPct!=null?(+d.goodPct).toFixed(0)+'%':'—')+'</b>'+
+        (d.excellentUsers!=null?'(约 '+loc(d.excellentUsers)+' 户)':'')+',其在历史高温调度中的平均实现率显著高于经验值用户;集中检修类用户停机计划明确、兑现最稳定,是 '+esc(d.scene)+' 的可靠基本盘。</p>';
+      b3+='<p>冗余方面,可调能力 <b>'+n2(cap)+'</b> 万千瓦相对 '+loc(gap)+' 万千瓦缺口'+
+        (over>0?'留有 <b>'+n2(over)+'</b> 万千瓦应急冗余,可覆盖单一大户或单地市临时退出风险。':'尚缺 <b>'+n2(-over)+'</b> 万千瓦(覆盖率 '+cov.toFixed(2)+'%,未满足),需追加资源或放宽口径以覆盖风险敞口。')+'</p>';
+      setChap('ch3',b3);
+      /* 4 风险提示 */
+      var ch4=document.getElementById('ch4'), rl=d.risks||[];
+      if(ch4&&rl.length){var h4=ch4.querySelector('.ch-h');ch4.innerHTML=(h4?h4.outerHTML:'')+rl.map(function(r){return '<div class="riskline '+r[0]+'"><span class="lv">'+String(r[0]).toUpperCase()+'</span><div><b>'+esc(r[1])+'</b>:'+hlz(esc(r[2]))+'</div></div>';}).join('');}
+      /* 5 调配建议 */
+      var b5='<p>① <b>分层组织</b>:'+
+        (bp['集中检修']?'以集中检修('+n2(bp['集中检修'].wan)+')为确定性兜底,':'')+
+        (bp['移峰填谷']?'移峰填谷('+n2(bp['移峰填谷'].wan)+')为主力,':'')+
+        (bp['需求响应']?'需求响应('+n2(bp['需求响应'].wan)+')为弹性补充,':'')+'按"先确定后弹性"顺序调用。</p>';
+      b5+='<p>② <b>重点保障</b>:优先锁定高质量实测户'+(d.goodPct!=null?'(占比 '+(+d.goodPct).toFixed(0)+'%)':'')+'作为基本盘'+
+        (d.warnUsers?';对 '+loc(d.warnUsers)+' 户数据质量为「警」的用户安排现场核查,核实后再纳入实际调度':'')+'。</p>';
+      b5+='<p>③ <b>时段编排</b>:以 '+esc(d.period||'全天')+' 为主要调用时段,晚高峰以移峰填谷为主、午间尖峰以需求响应+集中检修为主,做好时序错排,避免重复调用。</p>';
+      b5+='<p>④ <b>缺口补强</b>:'+(over>=0?'当前富余 '+n2(over)+' 万千瓦(覆盖率 '+cov.toFixed(2)+'%,已满足),建议保留冗余并预置替补清单。':'当前尚缺 '+n2(-over)+' 万千瓦(覆盖率 '+cov.toFixed(2)+'%,未满足),需追加资源或下调缺口目标,并建立替补清单以应对集中度风险。')+'</p>';
+      setChap('ch5',b5);
+    }catch(e){/* 渲染异常:保留已有内容,不白屏 */}
+  };
+
+  /* ===== 本地估算:与 sim-result.html 同一模型/同一参数,保证无后端时两页数字一致 ===== */
+  var THEO={'移峰填谷':156.5,'需求响应':147.2,'集中检修':145.9},BASEU={'移峰填谷':992,'需求响应':1544,'集中检修':561};
+  var RF={'浙江全省':1,'杭州市':.19,'宁波市':.16,'温州市':.12,'绍兴市':.10,'嘉兴市':.09,'金华市':.085,'台州市':.075,'湖州市':.07,'衢州市':.05,'丽水市':.04,'舟山市':.025};
+  var ALLP=['移峰填谷','需求响应','集中检修'];
+  var f=RF[cfg.region]||1, byPlan={}, cap=0, ub=0;
+  ALLP.forEach(function(p){
+    if(cfg.plans.indexOf(p)<0)return;
+    var v=THEO[p]*((cfg.ratios[p]||0)/100)*f*0.88;
+    byPlan[p]={wan:v,users:Math.round(BASEU[p]*f*0.595)};
+    cap+=v; ub+=BASEU[p]*f;
+  });
+  var usr=Math.round(ub*0.595);
+  var cov=cfg.gap>0?Math.min(cap,cfg.gap)/cfg.gap*100:0;   /* 与结果总览同口径:覆盖率封顶 100% */
+  var resPool=Math.max(usr,Math.round(2097*f));
+  var ratioScale=cap/247.36||0.0001;
+  var IND=[['化工',41.2],['钢铁',38.6],['有色',29.4],['建材',24.1],['纺织',19.8],['造纸',16.3],['机械',14.2],['食品',11.5],['电子',9.6],['其他',42.66]]
+    .map(function(c){return [c[0],+(c[1]*ratioScale).toFixed(2)];}).sort(function(a,b){return b[1]-a[1];});
+  var CITY=[['杭州',47.0],['宁波',39.6],['温州',29.7],['绍兴',24.7],['嘉兴',22.3],['金华',21.0],['台州',18.6],['湖州',17.3],['衢州',12.4],['丽水',9.9],['舟山',5.16]]
+    .map(function(c){return [c[0],+(c[1]*ratioScale).toFixed(2)];}).sort(function(a,b){return b[1]-a[1];});
+  var warnUsers=Math.round(usr*0.02), warnWan=cap*0.0247;
+  var risks=[];
+  if(cov<100)risks.push(['p0','资源缺口','可调能力 '+n2(cap)+' 万千瓦不足以覆盖 '+loc(cfg.gap)+' 万千瓦缺口(覆盖率 '+cov.toFixed(2)+'%),尚缺 '+n2(cfg.gap-cap)+' 万千瓦,需扩大纳入范围或下调缺口目标。']);
+  if(warnUsers>0)risks.push(['p0','数据质量警示户',warnUsers+' 户数据质量为「警」(数据不足),贡献量约 '+n2(warnWan)+' 万千瓦,实际兑现存在不确定性,实施前必须现场复核确认。']);
+  if(byPlan['需求响应'])risks.push(['p1','需求响应波动','需求响应方案 '+n2(byPlan['需求响应'].wan)+' 万千瓦依赖用户主动配合,历史响应率存在 ±8% 波动,极端情况下可能少兑现约 '+n2(byPlan['需求响应'].wan*0.08)+' 万千瓦。']);
+  if(CITY.length>=2&&cfg.gap>0)risks.push(['p1','资源集中度',CITY[0][0]+'、'+CITY[1][0]+' 资源相对集中,单一地市退出将影响覆盖率约 '+(CITY[0][1]/cfg.gap*100).toFixed(1)+'%,需准备替补方案。']);
+  if(Object.keys(byPlan).length>1)risks.push(['p2','时段叠加','部分用户移峰与需求响应时段重叠,实际组织时需做时序错排,避免重复调用。']);
+  if(!risks.length)risks.push(['p2','无重大风险','未触发区域级风险告警,资源结构整体均衡,按本方案组织实施即可。']);
+
+  window.__simLocalD={simId:simId,region:cfg.region,scene:cfg.sceneLabel,baseScene:cfg.scene,special:cfg.special,strategy:cfg.strategy,period:cfg.period,
+    gap:cfg.gap,cap:cap,usr:usr,pool:resPool,cov:cov,byPlan:byPlan,cityTop:CITY,indTop:IND,
+    quality:72.4,qualityMix:{'优':38,'良':49,'差':13},goodPct:38,excellentUsers:Math.round(usr*0.38),
+    warnUsers:warnUsers,risks:risks,source:'本地计算'};
+  window.__simNarrate(window.__simLocalD);
+
+  /* 纳入用户明细:与结果总览同一随机种子/同一生成规则,两页明细逐条对应 */
+  function genUsers(){
+    var cities=['杭州','宁波','温州','绍兴','嘉兴','金华','台州','湖州','衢州','丽水','舟山'];
+    var inds=['化工','钢铁','有色','建材','纺织','造纸','机械','食品','电子'];
+    var times=['10:00–16:00','09:00–17:00','13:00–15:00','19:00–22:00','14:00–16:00','08:00–18:00','20:00–23:00','13:30–15:30','19:30–22:30','11:00–14:00'];
+    var sfx=['临港','镇海','瓯海','柯桥','秀洲','龙游','北仑','兰溪','萧山','黄岩','余杭','乐清','长兴','椒江','婺城','鄞州','上虞','南浔'];
+    var typ={'化工':'化工','钢铁':'钢铁','有色':'有色冶炼','建材':'建材','纺织':'纺织印染','造纸':'造纸','机械':'机械制造','食品':'食品','电子':'电子科技'};
+    var quals=['优','优','良','良','良','良','差'];
+    var pls=cfg.plans.length?cfg.plans:DEF.plans;
+    var arr=[],seed=20250622;
+    function rnd(){seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;}
+    for(var i=0;i<48;i++){
+      var ci=cities[Math.floor(rnd()*cities.length)],ind=inds[Math.floor(rnd()*inds.length)];
+      var plan=pls[Math.floor(rnd()*pls.length)],q=quals[Math.floor(rnd()*quals.length)];
+      var contrib=+((0.5+rnd()*3.4)*Math.max(0.5,ratioScale)).toFixed(2);if(contrib<0.3)contrib=0.3;
+      var t=times[Math.floor(rnd()*times.length)];
+      var code='330'+(10+Math.floor(rnd()*80))+String.fromCharCode(65+Math.floor(rnd()*8))+(1000+Math.floor(rnd()*8999));
+      var name=maskNm(ci+sfx[Math.floor(rnd()*sfx.length)]+(typ[ind]||ind)+(rnd()>.5?'有限公司':'集团'));
+      /* 原始方案:不消耗随机序列(保持与结果总览逐条一致),按索引确定性错位,体现去重归属调整 */
+      var orig=pls[(i+ci.length)%pls.length];
+      arr.push([code,name,ci,ind,orig,plan,contrib,q]);
+    }
+    return arr;
+  }
+  window.ROWS=genUsers(); window.PG=1;
+  if(typeof applyFilter==='function')applyFilter();
+  if(typeof renderTbl==='function')renderTbl();
+})();
+</script>
+
+<!-- ── 真实计算后端接入:POST /api/sim/evaluate(数据+明细) + POST /api/sim/report(report_md 结论);映射到 KPI/五章/明细;失败保留临时数据,不白屏 ── -->
+<script>
+(function(){
+  function regionCode(r){if(!r)return '全省';if(r.indexOf('全省')>=0||r.indexOf('浙江')>=0)return '全省';return r.replace('市','');}
+  function sceneKey(s){return ({'迎峰度夏':'summer','迎峰度冬':'winter','平常时段':'base','平时':'base','节假日':'holiday','高温':'heat','低温':'cold','暴雨':'rainstorm','冻雨':'freezerain','强风':'gale5'})[s]||'summer';}
+  var SPECIAL_KEY={'节假日':'holiday','暴雨':'rainstorm','强风':'gale5'};
+  function specialKeys(arr){return (arr||[]).map(function(x){return SPECIAL_KEY[x];}).filter(Boolean);}
+  /* 后端 evaluate 目前只认单一 scenario(每户×单场景实绩列),尚不支持叠加:
+     勾了特殊条件时以最严苛的一项作为 scenario 送算(暴雨>强风>节假日),否则送基础场景;specials 数组照带,后端支持叠加后可直接消费 */
+  function effScenario(scene,special){var ks=specialKeys(special);var pri=['rainstorm','gale5','holiday'];for(var i=0;i<pri.length;i++){if(ks.indexOf(pri[i])>=0)return pri[i];}return sceneKey(scene);}
+  function strategyKey(s){return (s==='均衡'||(s&&s.indexOf('广度')>=0))?'breadth':(s==='firm'?'firm':'bigfirst');}
+  function outRatio(ratios,plans){var v=[];(plans||[]).forEach(function(p){if(ratios&&ratios[p]!=null)v.push(+ratios[p]);});var a=v.length?v.reduce(function(x,y){return x+y;},0)/v.length:90;return Math.max(60,Math.min(100,Math.round(a)));}
+  /* 本轮仿真编号(?id=)。上面那段口径统一层的 P 不在本闭包里,这里自己解析一次 */
+  function runId(){try{var m=location.search.match(/[?&]id=([^&]*)/);return m?decodeURIComponent(m[1]):'';}catch(e){return '';}}
+  function getBody(){
+    /* 口径与结果总览一致:优先用口径统一层解析出的有效配置(URL 参数 → vppSim → 默认值) */
+    var cfg=window.__simCfg||null,ev=null;
+    if(!cfg){try{cfg=JSON.parse(sessionStorage.getItem('vppSim')||'null');}catch(e){}}
+    try{ev=JSON.parse(sessionStorage.getItem('vpp_eval_result')||'null');}catch(e){}
+    if(cfg)return {region:regionCode(cfg.region),plans:(cfg.plans&&cfg.plans.length)?cfg.plans:['移峰填谷','需求响应','集中检修'],scenario:effScenario(cfg.scene,cfg.special),specials:specialKeys(cfg.special),gap_wan:+cfg.gap||200,period:cfg.period||'全天',output_ratio:outRatio(cfg.ratios,cfg.plans),strategy:strategyKey(cfg.strategy),pref_realdata:(cfg.conds||[]).indexOf('排除低质量户')>=0||cfg.strategy==='firm',pref_peakdr:(cfg.conds||[]).indexOf('仅工业用户')>=0};
+    if(ev&&ev.config){var c=ev.config;return {region:regionCode(c.region),plans:c.plans||['移峰填谷','需求响应','集中检修'],scenario:sceneKey(c.scenario),specials:c.specials||[],gap_wan:+c.gap_wan||200,output_ratio:+c.output_ratio||90,strategy:strategyKey(c.strategy)};}
+    return {region:'全省',plans:['移峰填谷','需求响应','集中检修'],scenario:'summer',gap_wan:200,output_ratio:90,strategy:'bigfirst'};
+  }
+  function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function mdInline(t){return esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');}
+  /* 解析 report_md 的「**标签**：正文」段落 */
+  function parseMd(md){var o={};(md||'').split('\n').forEach(function(ln){ln=ln.trim();var m=ln.match(/^\*\*(.+?)\*\*[：:]\s*(.*)$/);if(m)o[m[1]]=m[2];});return o;}
+  /* report_md 覆盖章节时同样过一遍重点着色 */
+  function setChap(id,body){var el=document.getElementById(id);if(!el||!body)return;var h=el.querySelector('.ch-h');el.innerHTML=(h?h.outerHTML:'')+(window.__simHL?window.__simHL(body):body);}
+
+  function applyReport(ev,md){
+    try{
+      var s=ev.summary||{}, cfg=ev.config||{}, sec=parseMd(md), lc=window.__simCfg||{};
+      /* 地区/场景显示口径对齐结果总览:后端回的是「杭州」「summer」这类代号,优先用页面配置的完整写法 */
+      var SCN={summer:'迎峰度夏',winter:'迎峰度冬',base:'平常时段',holiday:'节假日',heat:'高温',cold:'低温',rainstorm:'暴雨',freezerain:'冻雨',gale5:'强风'};
+      var region=cfg.region||lc.region||'全省';
+      if(lc.region&&cfg.region&&String(lc.region).indexOf(String(cfg.region))>=0)region=lc.region;
+      else if(!cfg.region&&lc.region)region=lc.region;
+      var scen=SCN[cfg.scenario]||cfg.scenario||'';
+      if(lc.scene&&(!scen||scen===lc.scene||sceneKey(lc.scene)===cfg.scenario))scen=lc.scene;
+      if(!scen)scen='迎峰度夏';
+      /* 特殊条件(节假日/暴雨/强风)为独立叠加项:随场景一并标注 */
+      var spc=(lc.special&&lc.special.length)?lc.special:((cfg.specials||[]).map(function(k){return SCN[k]||k;}));
+      if(spc&&spc.length&&scen.indexOf('(')<0)scen+='('+spc.join('+')+')';
+      var gap=Number(s.gap_wan)||0, capR=Number(s.cap_limit_wan)||0, sel=Number(s.selected_users)||0, pool=Number(s.pool_users)||0;
+      /* 质量三档 / 分方案 / 地市 / 行业:与结果总览同一取值口径 */
+      var tier=ev.tier_stat||{}, tc={'优':(tier['优秀']||{}).count||0,'良':(tier['普通']||{}).count||0,'差':(tier['警告']||{}).count||0};
+      var tt=tc['优']+tc['良']+tc['差'], pE=tt?tc['优']/tt:0, pN=tt?tc['良']/tt:0, pW=tt?tc['差']/tt:0;
+      var quality=tt?(pE*95+pN*72+pW*45):null;
+      var ps=ev.plan_stat||{}, byPlan={};
+      Object.keys(ps).forEach(function(k){var it=ps[k]||{},w=+it.wan||0;if(w>0)byPlan[k]={wan:w,users:(it.users!=null?+it.users:(it.count!=null?+it.count:null))};});
+      function pairs(o){return Object.keys(o||{}).map(function(k){return [k,+(((o[k])||{}).wan||0)];}).filter(function(x){return x[1]>0;}).sort(function(a,b){return b[1]-a[1];});}
+      /* 风险清单(evaluate alerts + summary) */
+      var conc=s.concentration, rl=[];
+      (ev.alerts||[]).forEach(function(a){rl.push([a.type==='error'?'p0':'p1',a.type==='error'?'区域告警':'资源提示',a.msg]);});
+      if(tc['差']>0)rl.push(['p0','数据质量警示户',tc['差']+' 户数据质量为「警」(数据不足),实际兑现存在不确定性,实施前必须现场复核确认。']);
+      if(s.satisfiable===false)rl.push(['p0','资源缺口','当前资源不足以满足目标缺口,需扩大纳入范围或下调缺口目标。']);
+      if(conc!=null&&conc>=40)rl.push(['p1','资源集中度','资源集中度 '+Number(conc).toFixed(1)+'%,调节高度集中于少数大用户,单一大户退出影响显著,需准备替补方案。']);
+      if(!rl.length)rl.push(['p2','无重大风险','未触发区域级风险告警,资源结构整体均衡,按本方案组织实施即可。']);
+      /* 报告头 + KPI + 五章:走与结果总览共用的唯一渲染器,数字口径完全一致 */
+      if(window.__simNarrate)window.__simNarrate({
+        simId:window.__simId||'SIM', region:region, scene:scen, strategy:lc.strategy, period:lc.period,
+        gap:gap, cap:capR, usr:sel, pool:pool, cov:Number(s.completion),
+        byPlan:byPlan, cityTop:pairs(ev.city_stat), indTop:pairs(ev.industry_stat),
+        quality:quality, qualityMix:tt?{'优':pE*100,'良':pN*100,'差':pW*100}:null,
+        goodPct:tt?pE*100:null, excellentUsers:tt?tc['优']:null, warnUsers:tc['差'],
+        risks:rl, source:'真实计算'
+      });
+      /* 后端已生成 report_md 时,用其正式表述覆盖对应章节 */
+      if(sec['评估结论']){var b1='<p>'+mdInline(sec['评估结论'])+'</p>';if(sec['取值与执行口径'])b1+='<p>'+mdInline(sec['取值与执行口径'])+'</p>';setChap('ch1',b1);}
+      var b2='';if(sec['分方案构成'])b2+='<p>'+mdInline(sec['分方案构成'])+'</p>';if(sec['地市分布(Top5)'])b2+='<p>'+mdInline(sec['地市分布(Top5)'])+'</p>';if(sec['数据质量三档'])b2+='<p>'+mdInline(sec['数据质量三档'])+'</p>';if(b2)setChap('ch2',b2);
+      if(sec['优势']){var b3='<p>'+mdInline(sec['优势'])+'</p>';var over=Math.max(0,capR-gap);b3+='<p>冗余方面,可调能力上限 <b>'+capR.toFixed(2)+'</b> 万千瓦相对 '+gap.toLocaleString()+' 万千瓦缺口'+(over>0?'留有 <b>'+over.toFixed(2)+'</b> 万千瓦应急冗余,可覆盖单一大户或单地市临时退出风险。':'尚缺 '+(gap-capR).toFixed(2)+' 万千瓦,建议扩大纳入范围。')+'</p>';setChap('ch3',b3);}
+      if(sec['调配建议'])setChap('ch5','<p>'+mdInline(sec['调配建议'])+'</p>');
+      /* 纳入用户明细(真值替换 ROWS,复用筛选/分页/导出) */
+      var det=ev.detail||[];
+      if(det.length){
+        ROWS=det.map(function(d){return [d.user_no||'',(d.mask_name||d.maskName||d.user_name||''),d.city||'',d.industry||'其他',d.assign||'',d.assign||'',+d.contrib_wan||0,d.badge_excellent?'优':(d.badge_warn?'差':'良')];});
+        PG=1;if(typeof applyFilter==='function')applyFilter();renderTbl();
+      }
+      /* 深度解读引擎:用本次评估真实数据驱动 */
+      window.__lastEv=ev;
+      try{ if(window.__renderDeepIntp) window.__renderDeepIntp(ev); }catch(e){}
+    }catch(e){/* 保留临时数据,不抛错 */}
+  }
+
+  /* 结果总览用的就是 sessionStorage.vpp_eval_result:这里同样先无条件取用,
+     不再等后端探活,否则本页会停在示意数字上、与结果总览对不上 */
+  function applyStored(){
+    /* 同结果总览:只认属于本轮(?id=)的那一份,上一轮遗留的一律不用 */
+    var stored=(window.VPP_FLOW&&VPP_FLOW.getEval)?VPP_FLOW.getEval(runId()):null;
+    if(stored){applyReport(stored,'');return stored;}
+    return null;
+  }
+  /* 与结果总览同口径:标志位保留供内部判断,但不在页面上对数据来源作标注 */
+  var __realApplied=false;
+  function markEstimate(){var f=document.getElementById('estFlag');if(f)f.style.display=__realApplied?'none':'';}
+  function load(){
+    var stored=applyStored();
+    if(stored)__realApplied=true;
+    if(!(window.VPP&&typeof VPP.api==='function')){markEstimate();return;} /* 无后端客户端:保留已渲染内容 */
+    var body=getBody();
+    var pe=stored?Promise.resolve(stored):VPP.api('/api/sim/evaluate',body).then(function(res){
+      /* 本页自己算出来的也存一份(带本轮编号),结果总览再进来时直接复用,两页数字必然一致 */
+      if(res&&!res.error&&res.summary&&window.VPP_FLOW&&VPP_FLOW.saveEval)VPP_FLOW.saveEval(runId(),res);
+      return res;
+    });
+    var pr=VPP.api('/api/sim/report',body).then(function(r){return (r&&r.report_md)||'';}).catch(function(){return '';});
+    Promise.all([pe,pr]).then(function(a){var ev=a[0];if(ev&&!ev.error&&ev.summary){applyReport(ev,a[1]);__realApplied=true;}markEstimate();})['catch'](markEstimate);
+  }
+  if(applyStored())__realApplied=true;  /* 先渲染本次推演的真值,探活结果不影响 */
+  if(window.VPP&&VPP.ready&&typeof VPP.ready.then==='function')VPP.ready.then(function(live){if(live)load();else markEstimate();})['catch'](markEstimate);
+  else load();
+})();
+</script>
+
+<!-- ── 深度解读引擎接线(智能分析引擎):用本页评估真实数据驱动,失败/无数据时通用兜底,不白屏 ── -->
+<script>
+(function(){
+  var SCENE_KEY={'迎峰度夏':'summer','迎峰度冬':'winter','节假日':'holiday','高温':'heat','低温':'cold','低温寒潮':'cold','寒潮':'cold'};
+  function numv(v){return (v==null||isNaN(+v))?null:+v;}
+  function topKey(obj){if(!obj)return null;var bk=null,bv=-Infinity;Object.keys(obj).forEach(function(k){var w=+((obj[k]&&obj[k].wan)||0);if(w>bv){bv=w;bk=k;}});return bk;}
+  function buildData(ev){
+    if(!ev||!ev.summary) return {data:{region:'全省',scene:'迎峰度夏'},tags:[]};
+    var s=ev.summary||{},cfg=ev.config||{},ps=ev.plan_stat||{},cs=ev.city_stat||{},is=ev.industry_stat||{},tier=ev.tier_stat||{};
+    var tc={'优':(tier['优秀']||{}).count||0,'良':(tier['普通']||{}).count||0,'差':(tier['警告']||{}).count||0};
+    var tt=tc['优']+tc['良']+tc['差'];
+    var quality=tt?+(((tc['优']/tt)*95)+((tc['良']/tt)*72)+((tc['差']/tt)*45)).toFixed(1):null;
+    var goodPct=tt?+(((tc['优']/tt)*100)).toFixed(1):null;
+    var scene=cfg.scenario||'迎峰度夏';
+    var pool=numv(s.pool_users),sel=numv(s.selected_users);
+    var data={
+      region:cfg.region||'全省', scene:scene,
+      gap:numv(s.gap_wan), cap:numv(s.cap_limit_wan), completion:numv(s.completion),
+      users:sel, poolShare:(pool&&sel!=null)?+(((sel/pool)*100)).toFixed(1):null,
+      quality:quality, goodPct:goodPct,
+      peakWan:numv(ps['移峰填谷']&&ps['移峰填谷'].wan), drWan:numv(ps['需求响应']&&ps['需求响应'].wan), maintWan:numv(ps['集中检修']&&ps['集中检修'].wan),
+      topCity:topKey(cs), topInd:topKey(is),
+      cr10:numv(s.concentration), excellentUsers:tc['优']
+    };
+    var tags=VPP.tags.sim({completion:data.completion, quality:quality, satisfiable:s.satisfiable, scene:SCENE_KEY[scene]||''});
+    return {data:data, tags:tags};
+  }
+  window.__renderDeepIntp=function(ev){
+    try{
+      var el=document.getElementById('deepIntp');
+      if(!el||!window.VPP||!VPP.renderInterpret) return;
+      var b=buildData(ev);
+      VPP.renderInterpret(el,{dom:'sim',doms:['sim','scenario','govern'],tags:b.tags,data:b.data,stream:true,max:6});
+    }catch(e){}
+  };
+  function init(){
+    var btn=document.getElementById('btnDeep');
+    if(btn) btn.onclick=function(){ window.__renderDeepIntp(window.__lastEv||null); };
+    function fallbackIfEmpty(){ try{var el=document.getElementById('deepIntp'); if(el&&!el.innerHTML.trim()) window.__renderDeepIntp(null);}catch(e){} }
+    if(window.VPP&&VPP.ready&&typeof VPP.ready.then==='function'){
+      VPP.ready.then(function(live){ if(!live) window.__renderDeepIntp(null); else setTimeout(fallbackIfEmpty,2600); });
+    } else { window.__renderDeepIntp(null); }
+  }
+  if(document.readyState!=='loading') init(); else document.addEventListener('DOMContentLoaded',init);
+})();
+</script>
+</body>
+</html>

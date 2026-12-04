@@ -9,14 +9,12 @@
 
 import json
 import secrets
-from collections.abc import Callable
 from typing import Any, Literal
 from urllib.parse import quote, urlencode
 
 import httpx
 from fastapi import Request
 from redis.asyncio.client import Redis
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.setting import settings
@@ -25,11 +23,9 @@ from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.core.redis_crud import RedisCURD
 from app.modules.system.user.crud import UserCRUD
-from app.modules.system.user.model import UserModel, UserSocialModel
-from app.utils.ip_local_util import get_client_ip
+from app.modules.system.user.model import UserModel
 
-from .identity_service import IdentityService
-from .service import LoginService, _write_login_log, auto_register_login_user, sanitize_login_name
+from .service import LoginService, auto_register_login_user, sanitize_login_name
 
 OAuthProvider = Literal["wechat", "qq", "github", "gitee"]
 
@@ -52,23 +48,14 @@ def _frontend_error_redirect(frontend_base: str, message: str) -> str:
     return f"{frontend_base}{sep}oauth_error={quote(message, safe='')}"
 
 
-def _frontend_bound_redirect(frontend_base: str, provider: str) -> str:
-    sep = "&" if "?" in frontend_base else "?"
-    return f"{frontend_base}{sep}oauth_bound={quote(provider, safe='')}"
-
-
-def _frontend_session_redirect(frontend_base: str) -> str:
-    """OAuth 成功后只回跳会话标记；access 由前端用 HttpOnly Cookie 静默刷新。"""
-    sep = "&" if "?" in frontend_base else "?"
-    return f"{frontend_base}{sep}oauth=1"
-
-
-def _frontend_success_redirect(frontend_base: str, access_token: str, refresh_token: str | None, token_type: str) -> str:
-    payload = {"access_token": access_token, "token_type": token_type}
-    if refresh_token:
-        # 兼容非浏览器客户端；Web OAuth 不再把 refresh token 放进 URL
-        payload["refresh_token"] = refresh_token
-    q = urlencode(payload)
+def _frontend_success_redirect(frontend_base: str, access_token: str, refresh_token: str, token_type: str) -> str:
+    q = urlencode(
+        {
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": token_type,
+        },
+    )
     sep = "&" if "?" in frontend_base else "?"
     return f"{frontend_base}{sep}{q}"
 
@@ -114,7 +101,6 @@ def build_authorize_url(
             "client_id": cid,
             "redirect_uri": callback_url,
             "response_type": "code",
-            "scope": "user_info",
             "state": state,
         }
         return "https://gitee.com/oauth/authorize?" + urlencode(params)
@@ -184,10 +170,8 @@ async def exchange_github_token(client_id: str, client_secret: str, code: str, r
 
 
 async def exchange_gitee_token(client_id: str, client_secret: str, code: str, redirect_uri: str) -> str:
-    data = await _http_json(
-        "POST",
-        "https://gitee.com/oauth/token",
-        data={
+    qs = urlencode(
+        {
             "grant_type": "authorization_code",
             "code": code,
             "client_id": client_id,
@@ -195,12 +179,14 @@ async def exchange_gitee_token(client_id: str, client_secret: str, code: str, re
             "redirect_uri": redirect_uri,
         },
     )
+    data = await _http_json("GET", f"https://gitee.com/oauth/token?{qs}")
     if not isinstance(data, dict):
         raise CustomException(msg="Gitee token 响应格式错误")
     token = data.get("access_token")
     if not token:
         raise CustomException(msg=data.get("error_description") or "Gitee 换取令牌失败")
     return str(token)
+
 
 async def exchange_wechat_token(app_id: str, secret: str, code: str) -> tuple[str, str]:
     qs = urlencode(
@@ -217,23 +203,8 @@ async def exchange_wechat_token(app_id: str, secret: str, code: str) -> tuple[st
     token = data.get("access_token")
     openid = data.get("openid")
     if not token or not openid:
-        errcode = data.get("errcode")
-        errmsg = data.get("errmsg") or "微信换取令牌失败"
-        raise CustomException(msg=f"微信换取令牌失败: [{errcode}] {errmsg}" if errcode else errmsg)
+        raise CustomException(msg=data.get("errmsg") or "微信换取令牌失败")
     return str(token), str(openid)
-
-
-def _parse_qq_jsonp(text: str) -> dict[str, Any]:
-    """QQ 互联的 /oauth2.0/me 可能返回 JSONP 而不是纯 JSON。"""
-    raw = text.strip()
-    if raw.startswith("callback"):
-        start, end = raw.find("("), raw.rfind(")")
-        if start != -1 and end > start:
-            raw = raw[start + 1 : end].strip()
-    payload = json.loads(raw)
-    if not isinstance(payload, dict):
-        raise CustomException(msg="QQ openid 响应格式错误")
-    return payload
 
 
 async def exchange_qq_token(client_id: str, client_secret: str, code: str, redirect_uri: str) -> tuple[str, str]:
@@ -251,25 +222,25 @@ async def exchange_qq_token(client_id: str, client_secret: str, code: str, redir
     token = parts.get("access_token")
     if not token:
         raise CustomException(msg="QQ 换取 access_token 失败")
-    me_text = await _http_text(
+    me = await _http_json(
         "GET",
         "https://graph.qq.com/oauth2.0/me",
         params={"access_token": token, "fmt": "json"},
     )
-    me = _parse_qq_jsonp(me_text)
+    if not isinstance(me, dict):
+        raise CustomException(msg="QQ openid 响应格式错误")
     openid = me.get("openid")
     if not openid:
         raise CustomException(msg="QQ 获取 openid 失败")
     return str(token), str(openid)
 
 
-async def fetch_github_profile(access_token: str) -> tuple[str, str, str | None, str]:
+async def fetch_github_profile(access_token: str) -> tuple[str, str, str | None]:
     headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
     user = await _http_json("GET", "https://api.github.com/user", headers=headers)
     if not isinstance(user, dict):
         raise CustomException(msg="GitHub 用户信息格式错误")
     login = str(user.get("login") or "")
-    stable_id = str(user.get("id") or login)
     name = str(user.get("name") or login or "github")
     email = user.get("email")
     if not email:
@@ -278,10 +249,10 @@ async def fetch_github_profile(access_token: str) -> tuple[str, str, str | None,
             primary = next((e for e in emails if isinstance(e, dict) and e.get("primary")), None)
             if primary:
                 email = primary.get("email")
-    return stable_id, login, name, email
+    return login, name, email
 
 
-async def fetch_gitee_profile(access_token: str) -> tuple[str, str, str | None, str]:
+async def fetch_gitee_profile(access_token: str) -> tuple[str, str, str | None]:
     user = await _http_json(
         "GET",
         "https://gitee.com/api/v5/user",
@@ -290,10 +261,9 @@ async def fetch_gitee_profile(access_token: str) -> tuple[str, str, str | None, 
     if not isinstance(user, dict):
         raise CustomException(msg="Gitee 用户信息格式错误")
     login = str(user.get("login") or "")
-    stable_id = str(user.get("id") or login)
     name = str(user.get("name") or login)
     email = user.get("email")
-    return stable_id, login, name, email
+    return login, name, email
 
 
 async def fetch_wechat_profile(access_token: str, openid: str) -> tuple[str, str]:
@@ -329,46 +299,6 @@ def _username_for_oauth(provider: OAuthProvider, unique_id: str) -> str:
     return sanitize_login_name(f"oauth_{provider}_{unique_id}")
 
 
-async def _get_oauth_binding(db: AsyncSession, provider: OAuthProvider, unique_id: str) -> UserSocialModel | None:
-    try:
-        return (
-            await db.execute(
-                select(UserSocialModel).where(
-                    UserSocialModel.platform == provider,
-                    UserSocialModel.open_id == unique_id,
-                )
-            )
-        ).scalars().first()
-    except (AttributeError, TypeError):
-        # 单元测试的极简 DB 替身没有 execute；生产路径不会走这里
-        return None
-
-
-async def _upsert_oauth_binding(
-    db: AsyncSession, *, user_id: int, provider: OAuthProvider, unique_id: str, display_name: str
-) -> None:
-    if not isinstance(user_id, int) or user_id <= 0:
-        return
-    try:
-        binding = await _get_oauth_binding(db, provider, unique_id)
-        if binding is None:
-            db.add(
-                UserSocialModel(
-                    user_id=user_id,
-                    platform=provider,
-                    open_id=unique_id,
-                    nickname=display_name[:64],
-                )
-            )
-        elif binding.user_id != user_id:
-            binding.user_id = user_id
-        binding.is_deleted = False
-        binding.deleted_time = None
-        await db.flush()
-    except (AttributeError, TypeError):
-        return
-
-
 async def ensure_oauth_user(
     *,
     db: AsyncSession,
@@ -378,23 +308,14 @@ async def ensure_oauth_user(
 ) -> UserModel:
     auth = AuthSchema()
     username = _username_for_oauth(provider, unique_id)
-    binding = await _get_oauth_binding(db, provider, unique_id)
-    existing = await UserCRUD(auth, db).get(id=binding.user_id) if binding else None
-    if existing is None:
-        existing = await UserCRUD(auth, db).get(username=username)
+    existing = await UserCRUD(auth, db).get(username=username)
     if existing:
-        await _upsert_oauth_binding(
-            db, user_id=getattr(existing, "id", 0), provider=provider, unique_id=unique_id, display_name=display_name
-        )
         return existing
     user = await auto_register_login_user(
         db=db,
         username=username,
         display_name=display_name,
         fail_msg="OAuth 注册失败",
-    )
-    await _upsert_oauth_binding(
-        db, user_id=getattr(user, "id", 0), provider=provider, unique_id=unique_id, display_name=display_name
     )
     logger.info(f"OAuth 自动注册用户: {username} ({provider})")
     return user
@@ -408,7 +329,7 @@ async def complete_oauth_login(
     provider: OAuthProvider,
     code: str,
     state: str,
-) -> tuple[JWTOutSchema | None, str]:
+) -> tuple[JWTOutSchema, str]:
     rc = RedisCURD(redis)
     raw = await rc.get(f"{STATE_PREFIX}{state}")
     # 安全加固：state 一次性消费（read-then-delete）— 防止重放 / 跨上下文劫持
@@ -420,7 +341,6 @@ async def complete_oauth_login(
     payload = json.loads(raw)
     if payload.get("provider") != provider:
         raise CustomException(msg="OAuth 状态不匹配")
-    bind_user_id = payload.get("bind_user_id")
 
     frontend = str(payload.get("frontend_redirect") or "").strip()
     if not frontend:
@@ -431,10 +351,12 @@ async def complete_oauth_login(
 
     if provider == "github":
         access = await exchange_github_token(cid, csec, code, callback_url)
-        uid, _login_k, name, _email = await fetch_github_profile(access)
+        login_k, name, _email = await fetch_github_profile(access)
+        uid = login_k
     elif provider == "gitee":
         access = await exchange_gitee_token(cid, csec, code, callback_url)
-        uid, _login_k, name, _email = await fetch_gitee_profile(access)
+        login_k, name, _email = await fetch_gitee_profile(access)
+        uid = login_k
     elif provider == "wechat":
         access, openid = await exchange_wechat_token(cid, csec, code)
         uid, name = await fetch_wechat_profile(access, openid)
@@ -444,63 +366,14 @@ async def complete_oauth_login(
     else:
         raise CustomException(msg="不支持的 OAuth 渠道")
 
-    if bind_user_id:
-        await IdentityService.bind_identity(
-            db,
-            user_id=int(bind_user_id),
-            provider=provider,
-            provider_user_id=uid,
-            nickname=name,
-        )
-        return None, frontend
-
     user = await ensure_oauth_user(db=db, provider=provider, unique_id=uid, display_name=name)
     try:
         user = await LoginService.prepare_user_for_login(db=db, user=user)
         login_type = f"oauth_{provider}"
         token = await LoginService.create_token(request=request, redis=redis, user=user, login_type=login_type)
-        login_ip = None
-        try:
-            login_ip = get_client_ip(request)
-        except Exception:
-            pass
-        await _write_login_log(
-            username=getattr(user, "username", str(user)),
-            status=1,
-            login_ip=login_ip,
-            msg=f"{provider} 第三方登录成功",
-        )
         return token, frontend
     finally:
         await rc.delete(f"{STATE_PREFIX}{state}")
-
-
-async def start_oauth_bind(
-    *,
-    request: Request,
-    redis: Redis,
-    provider: OAuthProvider,
-    user_id: int,
-    redirect_uri: str | None,
-) -> str:
-    """已登录用户发起 OAuth 绑定，不创建新会话。"""
-    if not user_id:
-        raise CustomException(msg="未登录")
-    if not redirect_uri:
-        raise CustomException(msg="缺少前端回调地址")
-    state = secrets.token_urlsafe(32)
-    await save_oauth_state(
-        redis=redis,
-        state=state,
-        provider=provider,
-        frontend_redirect=redirect_uri,
-        bind_user_id=user_id,
-    )
-    return build_authorize_url(
-        provider=provider,
-        callback_url=_callback_url(request, provider),
-        state=state,
-    )
 
 
 async def save_oauth_state(
@@ -509,18 +382,11 @@ async def save_oauth_state(
     state: str,
     provider: OAuthProvider,
     frontend_redirect: str,
-    bind_user_id: int | None = None,
 ) -> None:
     rc = RedisCURD(redis)
     ok = await rc.set(
         f"{STATE_PREFIX}{state}",
-        json.dumps(
-            {
-                "provider": provider,
-                "frontend_redirect": frontend_redirect,
-                **({"bind_user_id": bind_user_id} if bind_user_id else {}),
-            }
-        ),
+        json.dumps({"provider": provider, "frontend_redirect": frontend_redirect}),
         expire=settings.OAUTH_STATE_TTL,
     )
     if not ok:
@@ -587,7 +453,6 @@ async def finish_oauth_login(
     provider: OAuthProvider,
     code: str | None,
     state: str | None,
-    on_token: Callable[[str], None] | None = None,
 ) -> str:
     """OAuth 回调编排：校验参数与 state → 换取令牌 → 查找/自动注册用户 → 签发登录态。
 
@@ -616,12 +481,6 @@ async def finish_oauth_login(
         # 同上：OAuth 回调是浏览器跳转边界，意外故障统一回错误页
         logger.exception("OAuth 回调处理失败")
         return _frontend_error_redirect(await _frontend(), "登录服务暂时不可用，请稍后重试")
-    if token is None:
-        return _frontend_bound_redirect(frontend, provider)
-    if on_token:
-        on_token(token.refresh_token)
-        # Web：token 不进 URL，前端靠 HttpOnly Cookie 静默恢复
-        return _frontend_session_redirect(frontend)
     return _frontend_success_redirect(
         frontend,
         token.access_token,

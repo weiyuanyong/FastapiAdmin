@@ -62,9 +62,8 @@ frontend/web/.env
 frontend/web/.env.development
 frontend/web/.env.production
 
-# frontend/docs 构建缓存与产物
-frontend/docs/.vitepress/cache
-frontend/docs/dist
+# frontend/docs/*
+!frontend/docs/.gitkeep
 
 # frontend/app/*
 !frontend/app/.gitkeep
@@ -84,11 +83,3 @@ backend/*.sql
 backend/sql/**/*.sql
 *.dump
 tmp
-
-# local release artifacts
-.release-assets/
-
-# JWT 部署密钥（只放服务器/部署工程，不入库）
-docker/secrets/*.pem
-docker/secrets/*.key
-docker/secrets/*.crt

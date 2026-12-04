@@ -75,7 +75,6 @@
                         v-else-if="loginFlowMode === 'mobile'"
                         @back="backToAccountLogin"
                         @register="setAuthPanel('register')"
-                        @success="handleMobileLoginSuccess"
                       />
 
                       <FaLoginQrPanel
@@ -273,33 +272,19 @@ function handleOAuthLogin(provider: OAuthProvider) {
   startOAuthLogin(provider);
 }
 
-async function handleMobileLoginSuccess() {
-  await router.replace(resolveRedirectTarget(route.query));
-}
-
-function oauthRedirectTarget(query: Record<string, unknown>): RouteLocationRaw {
-  const rest: Record<string, unknown> = { ...query };
-  delete rest.oauth_error;
-  delete rest.access_token;
-  delete rest.refresh_token;
-  delete rest.token_type;
-  return resolveRedirectTarget(rest as LocationQuery);
-}
-
 async function tryConsumeOAuthCallback() {
   const q = route.query;
   const oauthError = q.oauth_error as string | undefined;
   const access = q.access_token as string | undefined;
-  const oauthSession = q.oauth === "1";
+  const refresh = q.refresh_token as string | undefined;
 
-  if (!oauthError && !access && !oauthSession) return;
+  if (!oauthError && !(access && refresh)) return;
 
   const rest: Record<string, unknown> = { ...q };
   delete rest.oauth_error;
   delete rest.access_token;
   delete rest.refresh_token;
   delete rest.token_type;
-  delete rest.oauth;
 
   if (oauthError) {
     ElMessage.error(decodeURIComponent(oauthError));
@@ -307,41 +292,17 @@ async function tryConsumeOAuthCallback() {
     return;
   }
 
-  if (oauthSession) {
+  if (access && refresh) {
     try {
-      await userStore.refreshTokenFn();
-      await userStore.getUserInfo();
-      await configStore.getConfig(true);
+      Auth.setTokens(access, refresh, true);
+      userStore.setToken(access, refresh);
       userStore.setLoginStatus(true);
       ElNotification({
         title: t("login.oauthNoticeTitle"),
         message: t("login.oauthLoginSuccess"),
         type: "success",
       });
-      await router.replace(oauthRedirectTarget(rest as Record<string, unknown>));
-      if (settingStore.showGuide) {
-        appStore.showGuide(true);
-      }
-    } catch (error) {
-      console.error("[Login] OAuth session:", error);
-      ElMessage.error(t("login.oauthLoginFailed"));
-      await router.replace({ path: route.path, query: rest as LocationQuery });
-    }
-    return;
-  }
-
-  if (access) {
-    try {
-      // refresh token 由后端写入 HttpOnly Cookie，URL 不再携带
-      Auth.setTokens(access, undefined, true);
-      userStore.setToken(access, "");
-      userStore.setLoginStatus(true);
-      ElNotification({
-        title: t("login.oauthNoticeTitle"),
-        message: t("login.oauthLoginSuccess"),
-        type: "success",
-      });
-      await router.replace(oauthRedirectTarget(rest as Record<string, unknown>));
+      await router.replace(resolveRedirectTarget(rest as LocationQuery));
       if (settingStore.showGuide) {
         appStore.showGuide(true);
       }
@@ -371,35 +332,29 @@ watch(authPanel, (panel) => {
   isClickPass.value = false;
 });
 
-const showDemoLogin = import.meta.env.VITE_APP_SHOW_DEMO_LOGIN === "true";
-
-const accounts = computed<Account[]>(() =>
-  !showDemoLogin
-    ? []
-    : [
-        {
-          key: "super",
-          label: t("login.roles.super"),
-          username: "super",
-          password: "123456",
-          roles: ["R_SUPER"],
-        },
-        {
-          key: "admin",
-          label: t("login.roles.admin"),
-          username: "admin",
-          password: "123456",
-          roles: ["R_ADMIN"],
-        },
-        {
-          key: "user",
-          label: t("login.roles.user"),
-          username: "user",
-          password: "123456",
-          roles: ["R_USER"],
-        },
-      ]
-);
+const accounts = computed<Account[]>(() => [
+  {
+    key: "super",
+    label: t("login.roles.super"),
+    username: "super",
+    password: "123456",
+    roles: ["R_SUPER"],
+  },
+  {
+    key: "admin",
+    label: t("login.roles.admin"),
+    username: "admin",
+    password: "123456",
+    roles: ["R_ADMIN"],
+  },
+  {
+    key: "user",
+    label: t("login.roles.user"),
+    username: "user",
+    password: "123456",
+    roles: ["R_USER"],
+  },
+]);
 
 const demoAccountKey = ref<AccountKey>("super");
 const userStore = useUserStore();
@@ -590,7 +545,7 @@ function resolveRedirectTarget(query: LocationQuery): RouteLocationRaw {
 }
 
 onMounted(async () => {
-  if (showDemoLogin) setupAccount("super");
+  setupAccount("super");
   await configStore.getConfig(true);
   await tryConsumeOAuthCallback();
   if (userStore.isLogin) {
@@ -614,17 +569,18 @@ watch(
 );
 
 const handleSubmit = async () => {
-  if (loading.value || !accountFormRef.value) return;
-  loading.value = true;
+  if (!accountFormRef.value) return;
 
   try {
     const valid = await accountFormRef.value.validate?.();
     if (!valid) return;
 
-    if (captchaState.enable && !isPassing.value) {
+    if (!isPassing.value) {
       isClickPass.value = true;
       return;
     }
+
+    loading.value = true;
 
     await userStore.login(loginForm);
     await router.replace(resolveRedirectTarget(route.query));
@@ -650,15 +606,14 @@ const handleSubmit = async () => {
 };
 
 async function submitRegister() {
-  if (registerLoading.value) return;
   if (!registerAgreementRead.value) {
     ElMessage.warning(t("login.message.agree.required"));
     return;
   }
   if (!registerPanelRef.value) return;
-  registerLoading.value = true;
   try {
     await registerPanelRef.value.validate?.();
+    registerLoading.value = true;
     await UserAPI.register(registerForm);
     // 注册成功后自动填充登录表单并提交
     loginForm.username = registerForm.username;
@@ -678,10 +633,10 @@ async function submitRegister() {
 }
 
 async function submitForget() {
-  if (forgetLoading.value || !forgetPanelRef.value) return;
-  forgetLoading.value = true;
+  if (!forgetPanelRef.value) return;
   try {
     await forgetPanelRef.value.validate?.();
+    forgetLoading.value = true;
     await UserAPI.forgetPassword(forgetForm);
     forgetForm.username = "";
     setAuthPanel("login");

@@ -3,62 +3,67 @@
   <div class="fa-full-height">
     <ElTabs v-model="activeTab" class="fa-tabs-fill">
       <ElTabPane :label="$t('common.operationLog')" name="operation">
-        <FaTablePage
-          v-model:show-search-bar="opShowSearchBar"
-          v-model:columns="opColumnChecks"
-          :loading="opLoading"
-          @refresh="opRefreshData"
-        >
-          <template #search>
-            <FaSearchBar
-              v-show="opShowSearchBar"
-              ref="opSearchBarRef"
-              v-model="opSearchForm"
-              :items="opSearchItems"
-              :rules="opSearchBarRules"
-              :is-expand="false"
-              :show-expand="true"
-              :show-reset="true"
-              :show-search="true"
-              :disabled-search="false"
-              include-audit
-              :default-expanded="false"
-              :audit-item-options="{ showCreatedBy: false, showUpdatedBy: false }"
-              @search="handleOpSearch"
-              @reset="onOpResetSearch"
-            />
-          </template>
+        <FaSearchBar
+          v-show="opShowSearchBar"
+          ref="opSearchBarRef"
+          v-model="opSearchForm"
+          :items="opSearchItems"
+          :rules="opSearchBarRules"
+          :is-expand="false"
+          :show-expand="true"
+          :show-reset="true"
+          :show-search="true"
+          :disabled-search="false"
+          :default-expanded="false"
+          include-audit
+          :audit-item-options="{ showCreatedBy: false, showUpdatedBy: false }"
+          @search="handleOpSearch"
+          @reset="onOpResetSearch"
+        />
 
-          <template #header-left>
-            <FaTableHeaderLeft
-              :remove-ids="opSelectedIds"
-              :perm-export="['module_system:log:export']"
-              :perm-delete="['module_system:log:delete']"
-              :delete-loading="opBatchDeleting"
-              @export="openOpExport"
-              @delete="handleOpBatchDelete"
-            />
-          </template>
-
-          <FaTable
-            mobile-cards
-            ref="opTableRef"
+        <ElCard class="fa-table-card" :style="{ 'margin-top': opShowSearchBar ? '12px' : '0' }">
+          <FaTableHeader
+            v-model:columns="opColumnChecks"
+            v-model:showSearchBar="opShowSearchBar"
             :loading="opLoading"
-            :error="opError"
-            :data="opData"
-            :columns="opColumns"
-            :pagination="opPagination"
-            @retry="opGetData"
-            @selection-change="onOpTableSelectionChange"
-            @pagination:size-change="opHandleSizeChange"
-            @pagination:current-change="opHandleCurrentChange"
+            @refresh="opRefreshData"
           >
-            <template #empty>
-              <FaEmptyState icon="ri:file-list-3-line" title="暂无操作日志" />
+            <template #left>
+              <FaTableHeaderLeft
+                :remove-ids="opSelectedIds"
+                :perm-export="['module_system:log:export']"
+                :perm-delete="['module_system:log:delete']"
+                :delete-loading="opBatchDeleting"
+                @export="openOpExport"
+                @delete="handleOpBatchDelete"
+              />
             </template>
-            <template #mobile-card="{ row, selected, toggle }">
+          </FaTableHeader>
+
+          <div v-if="isNarrow" class="mobile-card-list mt-4 flex flex-col gap-4">
+            <div v-if="opData.length" class="flex items-center gap-2 px-1">
+              <ElCheckbox
+                :model-value="opAllCardsSelected"
+                :indeterminate="opSelectedRows.length > 0 && !opAllCardsSelected"
+                @change="toggleOpAllCards"
+              >
+                {{ $t("common.selectAll") }}
+              </ElCheckbox>
+            </div>
+            <div v-if="!opData.length" class="py-12">
+              <FaEmptyState icon="ri:file-list-3-line" title="暂无操作日志" />
+            </div>
+            <div
+              v-for="row in opData"
+              :key="row.id"
+              class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+            >
               <div class="flex items-start justify-between gap-2">
-                <ElCheckbox class="mt-0.5 shrink-0" :model-value="selected" @change="toggle" />
+                <ElCheckbox
+                  class="mt-0.5 shrink-0"
+                  :model-value="isOpCardSelected(row)"
+                  @change="(val) => toggleOpCardRow(row, val)"
+                />
                 <div class="text-sm font-medium min-w-0 flex-1 truncate">
                   {{ row.request_path }}
                 </div>
@@ -93,140 +98,140 @@
                   {{ $t("common.delete") }}
                 </ElButton>
               </div>
-            </template>
-          </FaTable>
-
-          <template #dialogs>
-            <FaDialog
-              v-model="opDialogVisible.visible"
-              :title="opDialogVisible.title"
-              dialog-class="crud-embed-dialog"
-              modal-class="crud-embed-dialog"
-              form-mode="detail"
-              @close="handleOpCloseDialog"
-              size="xl"
-            >
-              <FaDescriptions
-                :column="6"
-                :data="opFormData"
-                :items="opDetailItems"
-                label-width="96px"
-                max-height="70vh"
-              >
-                <template #request_method="{ row }">
-                  <FaStatusTag
-                    :type="getMethodType(row?.request_method as string)"
-                    :label="String(row?.request_method ?? '')"
-                  />
-                </template>
-                <template #response_code="{ row }">
-                  <FaStatusTag
-                    :type="getStatusCodeType(row?.response_code as number)"
-                    :label="String(row?.response_code ?? '')"
-                  />
-                </template>
-                <template #request_ip="{ row }">
-                  <span class="break-all font-mono text-xs">{{
-                    (row as unknown as OperationLogTable)?.request_ip || "—"
-                  }}</span>
-                </template>
-                <template #process_time="{ row }">
-                  <span class="font-mono text-xs">{{
-                    (row as unknown as OperationLogTable)?.process_time || "—"
-                  }}</span>
-                </template>
-                <template #created_time="{ row }">
-                  <span class="text-xs">{{
-                    row?.created_time
-                      ? formatDateTime(String((row as unknown as OperationLogTable).created_time))
-                      : "—"
-                  }}</span>
-                </template>
-                <template #request_path="{ row }">
-                  <span class="break-all font-mono text-xs">{{
-                    (row as unknown as OperationLogTable)?.request_path || "—"
-                  }}</span>
-                </template>
-                <template #request_payload="{ row }">
-                  <FaJsonPretty
-                    :value="(row as unknown as OperationLogTable)?.request_payload"
-                    height="80px"
-                  />
-                </template>
-                <template #response_json="{ row }">
-                  <FaJsonPretty
-                    :value="(row as unknown as OperationLogTable)?.response_json"
-                    height="140px"
-                  />
-                </template>
-              </FaDescriptions>
-            </FaDialog>
-
-            <FaExportDialog
-              v-model="opExportVisible"
-              :content-config="opExportContentConfig"
-              :query-params="opExportQueryParams"
-              :page-data="opData"
-              :selection-data="opSelectedRows"
+            </div>
+            <ElPagination
+              v-if="opData.length"
+              class="justify-center mt-1"
+              layout="prev, pager, next"
+              :current-page="opPagination.current"
+              :page-size="opPagination.size"
+              :total="opPagination.total"
+              @current-change="opHandleCurrentChange"
             />
-          </template>
-        </FaTablePage>
+          </div>
+          <FaTable
+            v-else
+            ref="opTableRef"
+            :loading="opLoading"
+            :data="opData"
+            :columns="opColumns"
+            :pagination="opPagination"
+            @selection-change="onOpTableSelectionChange"
+            @pagination:size-change="opHandleSizeChange"
+            @pagination:current-change="opHandleCurrentChange"
+          />
+        </ElCard>
+
+        <FaDialog
+          v-model="opDialogVisible.visible"
+          :title="opDialogVisible.title"
+          dialog-class="crud-embed-dialog"
+          modal-class="crud-embed-dialog"
+          form-mode="detail"
+          @close="handleOpCloseDialog"
+          size="xl"
+        >
+          <FaDescriptions
+            :column="8"
+            :data="opFormData"
+            :items="opDetailItems"
+            label-width="200px"
+            max-height="70vh"
+          >
+            <template #request_method="{ row }">
+              <ElTag :type="getMethodType(row?.request_method as string)">{{
+                row?.request_method
+              }}</ElTag>
+            </template>
+            <template #response_code="{ row }">
+              <ElTag :type="getStatusCodeType(row?.response_code as number)">{{
+                row?.response_code
+              }}</ElTag>
+            </template>
+            <template #request_payload="{ row }">
+              <FaJsonPretty
+                :value="(row as unknown as OperationLogTable)?.request_payload"
+                height="80px"
+              />
+            </template>
+            <template #response_json="{ row }">
+              <FaJsonPretty
+                :value="(row as unknown as OperationLogTable)?.response_json"
+                height="140px"
+              />
+            </template>
+          </FaDescriptions>
+        </FaDialog>
+
+        <FaExportDialog
+          v-model="opExportVisible"
+          :content-config="opExportContentConfig"
+          :query-params="opExportQueryParams"
+          :page-data="opData"
+          :selection-data="opSelectedRows"
+        />
       </ElTabPane>
 
       <ElTabPane :label="$t('common.loginLog')" name="login">
-        <FaTablePage
-          v-model:show-search-bar="loginShowSearchBar"
-          v-model:columns="loginColumnChecks"
-          :loading="loginLoading"
-          @refresh="loginRefreshData"
-        >
-          <template #search>
-            <FaSearchBar
-              v-show="loginShowSearchBar"
-              ref="loginSearchBarRef"
-              v-model="loginSearchForm"
-              :items="loginSearchItems"
-              :rules="loginSearchBarRules"
-              :is-expand="false"
-              :show-expand="true"
-              :show-reset="true"
-              :show-search="true"
-              :disabled-search="false"
-              :default-expanded="false"
-              :audit-item-options="{ showCreatedBy: false, showUpdatedBy: false }"
-              @search="handleLoginSearch"
-              @reset="onLoginResetSearch"
-            />
-          </template>
+        <FaSearchBar
+          v-show="loginShowSearchBar"
+          ref="loginSearchBarRef"
+          v-model="loginSearchForm"
+          :items="loginSearchItems"
+          :rules="loginSearchBarRules"
+          :is-expand="false"
+          :show-expand="true"
+          :show-reset="true"
+          :show-search="true"
+          :disabled-search="false"
+          :default-expanded="false"
+          include-audit
+          :audit-item-options="{ showCreatedBy: false, showUpdatedBy: false }"
+          @search="handleLoginSearch"
+          @reset="onLoginResetSearch"
+        />
 
-          <template #header-left>
-            <FaTableHeaderLeft
-              :remove-ids="loginSelectedIds"
-              :perm-delete="['module_system:login_log:delete']"
-              :delete-loading="loginBatchDeleting"
-              @delete="handleLoginBatchDelete"
-            />
-          </template>
-
-          <FaTable
-            mobile-cards
-            ref="loginTableRef"
+        <ElCard class="fa-table-card" :style="{ 'margin-top': loginShowSearchBar ? '12px' : '0' }">
+          <FaTableHeader
+            v-model:columns="loginColumnChecks"
+            v-model:showSearchBar="loginShowSearchBar"
             :loading="loginLoading"
-            :error="loginError"
-            :data="loginData"
-            :columns="loginColumns"
-            :pagination="loginPagination"
-            @retry="loginGetData"
-            @selection-change="onLoginTableSelectionChange"
-            @pagination:size-change="loginHandleSizeChange"
-            @pagination:current-change="loginHandleCurrentChange"
+            @refresh="loginRefreshData"
           >
-            <template #empty>
-              <FaEmptyState icon="ri:login-box-line" title="暂无登录日志" />
+            <template #left>
+              <FaTableHeaderLeft
+                :remove-ids="loginSelectedIds"
+                :perm-delete="['module_system:login_log:delete']"
+                :delete-loading="loginBatchDeleting"
+                @delete="handleLoginBatchDelete"
+              />
             </template>
-            <template #mobile-card="{ row, selected, toggle }">
+          </FaTableHeader>
+
+          <div v-if="isNarrow" class="mobile-card-list mt-4 flex flex-col gap-4">
+            <div v-if="loginData.length" class="flex items-center gap-2 px-1">
+              <ElCheckbox
+                :model-value="loginAllCardsSelected"
+                :indeterminate="loginSelectedRows.length > 0 && !loginAllCardsSelected"
+                @change="toggleLoginAllCards"
+              >
+                {{ $t("common.selectAll") }}
+              </ElCheckbox>
+            </div>
+            <div v-if="!loginData.length" class="py-12">
+              <FaEmptyState icon="ri:login-box-line" title="暂无登录日志" />
+            </div>
+            <div
+              v-for="row in loginData"
+              :key="row.id"
+              class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+            >
               <div class="flex items-start justify-between gap-2">
-                <ElCheckbox class="mt-0.5 shrink-0" :model-value="selected" @change="toggle" />
+                <ElCheckbox
+                  class="mt-0.5 shrink-0"
+                  :model-value="isLoginCardSelected(row)"
+                  @change="(val) => toggleLoginCardRow(row, val)"
+                />
                 <div class="min-w-0 flex-1">
                   <div class="text-sm font-medium truncate">{{ row.username }}</div>
                   <div class="mt-0.5 text-xs text-g-600">{{ row.login_ip || "—" }}</div>
@@ -269,42 +274,60 @@
                   {{ $t("common.delete") }}
                 </ElButton>
               </div>
-            </template>
-          </FaTable>
+            </div>
+            <ElPagination
+              v-if="loginData.length"
+              class="justify-center mt-1"
+              layout="prev, pager, next"
+              :current-page="loginPagination.current"
+              :page-size="loginPagination.size"
+              :total="loginPagination.total"
+              @current-change="loginHandleCurrentChange"
+            />
+          </div>
+          <FaTable
+            v-else
+            ref="loginTableRef"
+            :loading="loginLoading"
+            :data="loginData"
+            :columns="loginColumns"
+            :pagination="loginPagination"
+            @selection-change="onLoginTableSelectionChange"
+            @pagination:size-change="loginHandleSizeChange"
+            @pagination:current-change="loginHandleCurrentChange"
+          />
+        </ElCard>
 
-          <template #dialogs>
-            <FaDialog
-              v-model="loginDialogVisible.visible"
-              :title="loginDialogVisible.title"
-              dialog-class="crud-embed-dialog"
-              modal-class="crud-embed-dialog"
-              form-mode="detail"
-              @close="handleLoginCloseDialog"
-              size="md"
-            >
-              <FaDescriptions
-                :column="4"
-                :data="loginFormData"
-                :items="loginDetailItems"
-                label-width="120px"
-                max-height="70vh"
-              >
-                <template #status="{ row }">
-                  <FaStatusTag
-                    :type="row?.status === 1 ? 'success' : 'danger'"
-                    :label="row?.status === 1 ? '成功' : '失败'"
-                  />
-                </template>
-              </FaDescriptions>
-            </FaDialog>
-          </template>
-        </FaTablePage>
+        <FaDialog
+          v-model="loginDialogVisible.visible"
+          :title="loginDialogVisible.title"
+          dialog-class="crud-embed-dialog"
+          modal-class="crud-embed-dialog"
+          form-mode="detail"
+          @close="handleLoginCloseDialog"
+          size="md"
+        >
+          <FaDescriptions
+            :column="4"
+            :data="loginFormData"
+            :items="loginDetailItems"
+            label-width="120px"
+            max-height="70vh"
+          >
+            <template #status="{ row }">
+              <ElTag :type="row?.status === 1 ? 'success' : 'danger'">{{
+                row?.status === 1 ? "成功" : "失败"
+              }}</ElTag>
+            </template>
+          </FaDescriptions>
+        </FaDialog>
       </ElTabPane>
     </ElTabs>
   </div>
 </template>
 
 <script setup lang="ts">
+import { useWindowSize } from "@vueuse/core";
 import OperationLogAPI, {
   type OperationLogPageQuery,
   type OperationLogTable,
@@ -327,6 +350,7 @@ import type FaSearchBar from "@/components/forms/fa-search-bar/index.vue";
 import FaStatusTag from "@/components/display/fa-status-tag/index.vue";
 import FaCopyButton from "@/components/actions/fa-copy-button/index.vue";
 import type { ColumnOption } from "@/types/component";
+import FaTableHeader from "@/components/tables/fa-table-header/index.vue";
 import FaDescriptions from "@/components/display/fa-descriptions/index.vue";
 
 defineOptions({
@@ -405,7 +429,6 @@ const {
   columnChecks: opColumnChecks,
   data: opData,
   loading: opLoading,
-  error: opError,
   pagination: opPagination,
   searchParams: opSearchParams,
   getData: opGetData,
@@ -496,15 +519,15 @@ const opExportContentConfig = computed(() => ({
 const opFormData = ref<OperationLogTable>({} as OperationLogTable);
 
 const opDetailItems: import("@/components/display/fa-descriptions/index.vue").DescriptionsItem[] = [
-  { label: "描述", prop: "description", span: 6 },
-  { label: "请求路径", prop: "request_path", span: 6 },
-  { label: "请求方法", prop: "request_method", slot: "request_method", span: 2 },
-  { label: "响应状态码", prop: "response_code", slot: "response_code", span: 2 },
-  { label: "请求IP", prop: "request_ip", slot: "request_ip", span: 2 },
-  { label: "处理时间", prop: "process_time", slot: "process_time", span: 3 },
-  { label: "创建时间", prop: "created_time", slot: "created_time", span: 3 },
-  { label: "请求参数", prop: "request_payload", slot: "request_payload", span: 6 },
-  { label: "响应数据", prop: "response_json", slot: "response_json", span: 6 },
+  { label: "描述", prop: "description", span: 8 },
+  { label: "请求路径", prop: "request_path" },
+  { label: "请求方法", prop: "request_method", slot: "request_method" },
+  { label: "响应状态码", prop: "response_code", slot: "response_code" },
+  { label: "请求IP", prop: "request_ip" },
+  { label: "处理时间", prop: "process_time" },
+  { label: "请求参数", prop: "request_payload", slot: "request_payload", span: 8 },
+  { label: "响应数据", prop: "response_json", slot: "response_json", span: 8 },
+  { label: "创建时间", prop: "created_time" },
 ];
 
 const { dialogVisible: opDialogVisible, closeDialog: opCloseDialog } = useCrudDialog();
@@ -549,6 +572,43 @@ async function deleteOpRow(id: number, name: string) {
   }
 }
 
+const { width: viewportWidth } = useWindowSize();
+
+const opAllCardsSelected = computed(
+  () => opData.value.length > 0 && opSelectedRows.value.length === opData.value.length
+);
+const loginAllCardsSelected = computed(
+  () => loginData.value.length > 0 && loginSelectedRows.value.length === loginData.value.length
+);
+
+function isOpCardSelected(row: OperationLogTable) {
+  return opSelectedRows.value.some((item) => item.id === row.id);
+}
+function toggleOpCardRow(row: OperationLogTable, checked: boolean | string | number) {
+  const next = checked
+    ? [...opSelectedRows.value.filter((item) => item.id !== row.id), row]
+    : opSelectedRows.value.filter((item) => item.id !== row.id);
+  onOpTableSelectionChange(next);
+}
+function toggleOpAllCards(checked: boolean | string | number) {
+  onOpTableSelectionChange(checked ? [...opData.value] : []);
+}
+
+function isLoginCardSelected(row: LoginLogTable) {
+  return loginSelectedRows.value.some((item) => item.id === row.id);
+}
+function toggleLoginCardRow(row: LoginLogTable, checked: boolean | string | number) {
+  const next = checked
+    ? [...loginSelectedRows.value.filter((item) => item.id !== row.id), row]
+    : loginSelectedRows.value.filter((item) => item.id !== row.id);
+  onLoginTableSelectionChange(next);
+}
+function toggleLoginAllCards(checked: boolean | string | number) {
+  onLoginTableSelectionChange(checked ? [...loginData.value] : []);
+}
+
+const isNarrow = computed(() => viewportWidth.value < 1025);
+
 function responseTagType(code?: number | string): "success" | "warning" | "danger" | "info" {
   const value = Number(code);
   if (value >= 200 && value < 300) return "success";
@@ -584,8 +644,7 @@ function buildOpRowActions(row: OperationLogTable): TableOperationAction[] {
 
 function formatOpActionCell(row: OperationLogTable) {
   return renderTableOperationCell(buildOpRowActions(row), {
-    wrapperClass:
-      "inline-flex items-center justify-center gap-1 whitespace-nowrap log-table-actions",
+    wrapperClass: "inline-flex flex-wrap items-center justify-end gap-1 log-table-actions",
   });
 }
 
@@ -681,6 +740,7 @@ function buildLoginReplaceParams(p: LoginSearchForm): Record<string, unknown> {
 
 const loginTableRef = ref<{ elTableRef?: { clearSelection: () => void } } | null>(null);
 const {
+  selectedRows: loginSelectedRows,
   selectedIds: loginSelectedIds,
   batchDeleting: loginBatchDeleting,
   onTableSelectionChange: onLoginTableSelectionChange,
@@ -691,7 +751,6 @@ const {
   columnChecks: loginColumnChecks,
   data: loginData,
   loading: loginLoading,
-  error: loginError,
   pagination: loginPagination,
   getData: loginGetData,
   replaceSearchParams: loginReplaceSearchParams,
@@ -840,8 +899,7 @@ function buildLoginRowActions(row: LoginLogTable): TableOperationAction[] {
 
 function formatLoginActionCell(row: LoginLogTable) {
   return renderTableOperationCell(buildLoginRowActions(row), {
-    wrapperClass:
-      "inline-flex items-center justify-center gap-1 whitespace-nowrap loginlog-table-actions",
+    wrapperClass: "inline-flex flex-wrap items-center justify-end gap-1 loginlog-table-actions",
   });
 }
 

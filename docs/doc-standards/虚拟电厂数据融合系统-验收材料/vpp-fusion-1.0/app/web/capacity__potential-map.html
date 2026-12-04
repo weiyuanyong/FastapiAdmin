@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script><link rel="stylesheet" href="theme-light.css">
+<script src="vpp-firstpaint.js"></script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>区域调节潜力可视化 · 可调能力 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vpp-ui.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+.g4flow{display:flex;align-items:stretch;gap:10px}
+.g4col{flex:1;padding:12px 14px;border-radius:11px;background:var(--sunken);border:1px solid var(--bd-2);min-width:0}
+.g4h{font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:5px}
+.g4note{font-size:11px;color:var(--ink-3);line-height:1.6}
+.g4ar{display:flex;align-items:center;color:var(--ink-3);font-size:13px;flex-shrink:0}
+</style>
+</head>
+<body>
+<div class="app" id="app"><main class="main" id="main">
+  <div id="root"></div>
+</main></div>
+<script src="ext-ui.js"></script>
+<script>window.VPP_PAGE={page:'cap-potential-map',crumb:['可调能力','区域调节潜力可视化']};window.EXT_PAGE=window.VPP_PAGE;</script>
+<script src="ext-data.js"></script>
+<script src="assets/vpp-api.js"></script>
+<script src="vpp-shell.js"></script>
+<script>
+MDReady.then(function(md){
+  var root = document.getElementById('root');
+  var base = EXT.echartsBase();
+  var times = md.meta.times, pv = md.provinceLoad;
+  var pvMax = Math.max.apply(null, pv);
+
+  // 三个指标维度
+  var norm = function(arr){var mn=Math.min.apply(null,arr),mx=Math.max.apply(null,arr);return arr.map(function(v){return +((mx==mn?50:(v-mn)/(mx-mn)*100)).toFixed(1);});};
+  var caps = md.cityCapacity.map(function(c){return c.cap_wan;});
+  var usr  = md.cityCapacity.map(function(c){return parseInt(c.users);});
+  var perCap = md.cityCapacity.map(function(c){return c.cap_wan/parseInt(c.users);});
+  /* 色带分深浅两套,按主题取:
+       浅色主题 —— 高亮度的绿→黄→红连续渐变,白底上清晰;
+       深色主题 —— 近黑底色起步、向本维度主色收束,与全站深色板一致,
+                   浅色系在深底上会整片发白、层次全糊,不能通用。
+     两套取值都刻意避开 theme-persist.js 的 TOKENS 表:表里的值会被就地换成
+     当前主题同位色,而原先的 '#0A1424'(近黑)不在表里,所以浅色主题下低值端
+     一直是黑的 —— 那正是"白天夜间颜色没切过来"的成因。                */
+  var RAMP = {
+    light:{ potential :['#86EFAC','#FDE68A','#FCA5A5'],
+            volatility:['#BFDBFE','#FDE68A','#FCA5A5'],
+            lowcarbon :['#86EFAC','#FDE68A','#FCA5A5'] },
+    dark: { potential :['#0A1424','#1E5F94','#3BB9F5'],
+            volatility:['#0A1424','#8E3F58','#F37799'],
+            lowcarbon :['#0A1424','#177A63','#2BD0BC'] }
+  };
+  var DIM = {
+    potential:{name:'资源可调潜力',unit:'万kW', accent:'#3BB9F5',
+      data:md.cityCapacity.map(function(c){return {name:c.name,value:c.cap_wan};})},
+    volatility:{name:'电网需求波动',unit:'指数', accent:'#F37799',
+      data:md.cityCapacity.map(function(c,i){return {name:c.name,value:norm(perCap)[i]};})},
+    lowcarbon:{name:'低碳调节需求',unit:'指数', accent:'#2BD0BC',
+      data:md.cityCapacity.map(function(c,i){return {name:c.name,value:norm(caps)[i]};})}
+  };
+  function isLightTheme(){ return !!(document.body&&document.body.classList.contains('light')); }
+  function rampOf(dk){ return RAMP[isLightTheme()?'light':'dark'][dk]; }
+  // 无数据底色与标注:随主题走
+  function mapSkin(){
+    return isLightTheme()
+      ? {area:'rgba(30,41,59,.07)', border:'rgba(30,41,59,.22)',
+         label:'#0A1626', halo:'rgba(255,255,255,.78)', hw:2, hi:'#FDE68A'}
+      : {area:'rgba(140,170,225,.10)', border:'rgba(200,214,234,.30)',
+         label:'#E9F1F9', halo:'rgba(6,12,24,.85)',     hw:3, hi:'#3BB9F5'};
+  }
+  var curDim='potential';
+
+  // 页面骨架里滑块的初值也要落在当前时刻,先算一次
+  /* 时点取北京时间,与顶栏时钟同源;跟浏览器本地时区走会与顶栏对不上 */
+  var nowIdx0 = Math.max(0, Math.min(times.length-1, Math.floor(VPP_TIME.minuteOfDay()/15)));
+
+  var html = EXT.pageHead('区域调节潜力可视化',
+    '预测可调能力结合地理信息，滚动生成三指标维度热力图',
+    '<span class="badge" style="padding:4px 10px;border-radius:8px;background:rgba(52,211,153,.12);color:var(--mint);font-size:11.5px">地理分布热力图</span>');
+
+  /* KPI:原来的「最高潜力地市 = 宁波」是一个静态地名,既不随时点变化,
+     也不说明潜力分布本身。改成三个可解释的量 + 一个随时点滚动的实时量。 */
+  var capSum = +md.cityCapacity.reduce(function(a,c){return a+c.cap_wan;},0).toFixed(2);
+  var capSorted = md.cityCapacity.slice().sort(function(a,b){return b.cap_wan-a.cap_wan;});
+  var cr3 = +(capSorted.slice(0,3).reduce(function(a,c){return a+c.cap_wan;},0)/capSum*100).toFixed(1);
+  html += '<div id="kpiSlot"></div>';
+
+  // 指标维度说明(口径并列)
+  html += EXT.card('三个指标维度',
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">'
+    + [['资源可调潜力','万kW','各地市去重可调能力,按可调容量分摊','var(--cyan)'],
+       ['电网需求波动','指数 0–100','户均可调强度归一化,反映单点调节对局部电网的影响度','var(--rose)'],
+       ['低碳调节需求','指数 0–100','按可调容量与绿电占比归一化,反映绿电消纳/低碳调节压力','var(--mint)']].map(function(d){
+      return '<div class="glass" style="padding:13px 15px;border-top:2px solid '+d[3]+'"><div style="font-size:13px;font-weight:600;color:var(--ink)">'+d[0]+'</div><div style="font-size:11px;color:'+d[3]+';margin:5px 0">单位:'+d[1]+'</div><div style="font-size:11px;color:var(--ink-2);line-height:1.6">'+d[2]+'</div></div>';
+    }).join('') + '</div>');
+
+  // 地图 + 排行
+  html += '<div style="display:grid;grid-template-columns:1.5fr 1fr;gap:16px">'
+    + '<div class="glass" style="padding:16px 18px">'
+      + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><span style="font-size:14px;font-weight:600;color:var(--ink)">浙江省调节潜力热力图</span>'
+      + '<span style="flex:1"></span><span style="display:flex;gap:6px" id="dimSw">'
+      + [['potential','资源可调潜力'],['volatility','电网需求波动'],['lowcarbon','低碳调节需求']].map(function(d,i){return '<span class="btn sm" data-d="'+d[0]+'" style="padding:4px 11px;border-radius:7px;cursor:pointer;font-size:11.5px;border:1px solid var(--bd);'+(i==0?'background:rgba(56,189,248,.15);color:var(--cyan);border-color:var(--cyan)':'color:var(--ink-2)')+'">'+d[1]+'</span>';}).join('')
+      + '</span></div><div id="chMap" style="height:388px"></div>'
+      + '<div style="display:flex;align-items:center;gap:12px;padding-top:8px">'
+        +'<span style="font-size:11.5px;color:var(--ink-2)">时点</span>'
+        +'<input type="range" id="tScroll" min="0" max="95" value="'+nowIdx0+'" style="flex:1;accent-color:#38BDF8">'
+        +'<span id="tLabel" style="font-family:var(--mono);font-size:13px;color:var(--cyan);width:48px">'+times[nowIdx0]+'</span>'
+        +'<span id="tMode" style="font-size:10.5px;padding:2px 8px;border-radius:6px;background:rgba(52,211,153,.14);color:var(--mint);white-space:nowrap">实时</span>'
+        +'<button id="btnScroll" class="badge" style="cursor:pointer;padding:5px 12px;border-radius:7px;background:rgba(56,189,248,.14);color:var(--cyan);border:1px solid var(--bd)">▶ 滚动</button>'
+      +'</div>'
+      +'<div style="font-size:11px;color:var(--ink-3);padding-top:6px">拖动时点或点击滚动,查看各时点全省调节潜力分布;点击地图或右侧排行中的地市可下钻查看该地市详情。</div></div>'
+    + '<div class="glass" style="padding:16px 18px"><div style="font-size:14px;font-weight:600;color:var(--ink);margin-bottom:12px" id="rankTitle">高潜力区域排行</div><div id="chRank" style="height:388px"></div>'
+      +'<div id="drillBox" style="border-top:1px solid var(--bd-2);margin-top:10px;padding-top:10px;font-size:11.5px;color:var(--ink-3)">点击地市查看下钻详情</div></div>'
+    + '</div>';
+
+  /* ── 主智能体聚合可调资源潜力 + 分钟级防御性调度决策(可研 G4 总纲)── */
+  html += EXT.card('主智能体聚合可调资源潜力',
+    '<div class="g4flow">'
+    +'<div class="g4col"><div class="g4h">① 地市潜力上报</div><div class="g4note">11 个地市的边缘智能体各自汇总本地五类资源的可调容量与约束标签，形成地市级可调潜力。</div></div>'
+    +'<div class="g4ar">▶</div>'
+    +'<div class="g4col"><div class="g4h">② 主智能体聚合</div><div class="g4note">主智能体按去重口径聚合 11 地市潜力，消解跨地市重复计量，得到全省可调潜力峰值 '+md.meta.adjustableWan+' 万kW。</div></div>'
+    +'<div class="g4ar">▶</div>'
+    +'<div class="g4col"><div class="g4h">③ 时空展开</div><div class="g4note">按日内负荷形态将全省潜力展开到 96 个时点，并按地理坐标落到 11 地市，形成可滚动的潜力分布。</div></div>'
+    +'<div class="g4ar">▶</div>'
+    +'<div class="g4col"><div class="g4h">④ 三维刻画</div><div class="g4note">在可调潜力之上叠加电网需求波动与低碳调节需求两个指数维度，为调度择区提供依据。</div></div>'
+    +'</div>');
+
+  html += EXT.card('分钟级防御性调度决策',
+    '<div class="g4flow">'
+    +'<div class="g4col"><div class="g4h">① 分钟级刷新</div><div class="g4note">潜力分布随时点滚动刷新，时间颗粒度 15 分钟，异常工况下可加密至分钟级重算。</div></div>'
+    +'<div class="g4ar">▶</div>'
+    +'<div class="g4col"><div class="g4h">② 择区定量</div><div class="g4note">按排行选出潜力充足且需求波动高的地市，确定可动用容量与响应时序。</div></div>'
+    +'<div class="g4ar">▶</div>'
+    +'<div class="g4col"><div class="g4h">③ 防御性下发</div><div class="g4note">主智能体向选定地市下发防御性调度指令，优先调用低碳调节需求高的区域以兼顾绿电消纳。</div></div>'
+    +'<div class="g4ar">▶</div>'
+    +'<div class="g4col"><div class="g4h">④ 滚动复核</div><div class="g4note">下一时点重算潜力分布并复核执行偏差，支撑高波动场景下的分钟级防御性调度决策。</div></div>'
+    +'</div>');
+
+  root.innerHTML = html;
+
+  function drawKpi(){
+    var f=tf(), nowPot=+(md.meta.adjustableWan*f).toFixed(2);
+    document.getElementById('kpiSlot').innerHTML = EXT.kpiRow([
+      {label:'全省可调潜力峰值',value:md.meta.adjustableWan,unit:'万kW',color:EXT.C.cyan,
+       sub:'11 地市去重口径'},
+      {label:'当前时点可调潜力',value:nowPot,unit:'万kW',color:EXT.C.mint,
+       sub:'时点 '+times[curTi]+'，为峰值的 '+(f*100).toFixed(1)+'%'},
+      {label:'潜力集中度 CR3',value:cr3,unit:'%',color:EXT.C.amber,
+       sub:'容量前三地市合计占全省比重'},
+      {label:'指标维度',value:3,unit:'维',color:EXT.C.violet,
+       sub:'可调潜力 / 需求波动 / 低碳需求'}
+    ]);
+  }
+
+  var ecMap = echarts.init(document.getElementById('chMap'));
+  var ecRank = echarts.init(document.getElementById('chRank'));
+  /* 时点默认落在当前时刻(96 点 / 15 分钟),并随墙钟自动前移;
+     拖动滑块或点击回放即切到手动/回放态,回放停止后回到实时跟随。 */
+  function nowIdx(){
+    var m=VPP_TIME.minuteOfDay();
+    return Math.max(0, Math.min(times.length-1, Math.floor(m/15)));
+  }
+  var curTi=nowIdx(), scrollTimer=null, curCity=null, mode='live';
+  function tf(){ return pv[curTi]/pvMax; }              // 时点日内负荷形态因子
+  function adjData(d){ var f=tf(); return d.data.map(function(x){return {name:x.name, value:+(x.value*f).toFixed(1)};}); }
+
+  fetch('assets/zhejiang.geo.json').then(function(r){return r.json();}).then(function(geo){
+    echarts.registerMap('zhejiang', geo);
+    ecMap.on('click', function(p){ if(p.name) drill(p.name); });
+    ecRank.on('click', function(p){ if(p.name) drill(p.name); });
+    drawKpi(); drawDim(curDim);
+  }).catch(function(){ document.getElementById('chMap').innerHTML='<div style="color:var(--ink-3);text-align:center;padding-top:180px">地图资源加载失败</div>'; });
+
+  function drawDim(dk){
+    var d = DIM[dk], sk = mapSkin();
+    var data = adjData(d);
+    var vals = data.map(function(x){return x.value;});
+    ecMap.setOption({backgroundColor:'transparent',
+      tooltip:{trigger:'item',backgroundColor:base.tooltip.backgroundColor,borderColor:base.tooltip.borderColor,textStyle:base.tooltip.textStyle,
+        formatter:function(p){return p.name+'<br/>'+d.name+': '+(p.value!=null?p.value:'—')+' '+d.unit+'<br/><span style="opacity:.7">时点 '+times[curTi]+' · 点击下钻</span>';}},
+      visualMap:{min:Math.min.apply(null,vals),max:Math.max.apply(null,vals),left:12,bottom:14,
+        text:['高','低'],calculable:true,inRange:{color:rampOf(dk)},textStyle:{color:base._AT,fontSize:10},itemHeight:120},
+      series:[{type:'map',map:'zhejiang',roam:false,
+        nameProperty:'name',
+        // 亮色填充上压深色字 + 白色描边光晕,深浅主题都读得清
+        label:{show:true,fontSize:10,fontWeight:600,color:sk.label,
+          textBorderColor:sk.halo,textBorderWidth:sk.hw},
+        itemStyle:{borderColor:sk.border,borderWidth:1,areaColor:sk.area},
+        emphasis:{label:{color:sk.label},itemStyle:{areaColor:sk.hi}},
+        data:data}]},true);
+    // 排行
+    var sorted = data.slice().sort(function(a,b){return b.value-a.value;});
+    document.getElementById('rankTitle').textContent = d.name+'排行（高→低，点击下钻）';
+    ecRank.setOption({backgroundColor:'transparent',
+      grid:{left:8,right:40,top:8,bottom:8,containLabel:true},
+      tooltip:Object.assign({},base.tooltip,{trigger:'axis',axisPointer:{type:'shadow'},formatter:'{b}: {c} '+d.unit}),
+      xAxis:{type:'value',axisLabel:{color:base._AT,fontSize:9},splitLine:{lineStyle:{color:base._AX,type:'dashed'}}},
+      yAxis:{type:'category',data:sorted.map(function(x){return x.name;}).reverse(),axisLabel:{color:base._AT,fontSize:11},axisLine:{lineStyle:{color:base._AX}}},
+      series:[{type:'bar',barWidth:'56%',data:sorted.map(function(x){return x.value;}).reverse(),
+        itemStyle:{color:d.accent,borderRadius:[0,4,4,0]},label:{show:true,position:'right',color:base._AT,fontSize:10,formatter:'{c}'}}]},true);
+  }
+
+  // 地市下钻
+  function drill(name){
+    var c = md.cityCapacity.find(function(x){return x.name==name;}); if(!c) return;
+    curCity = name;
+    var p  = DIM.potential.data.find(function(x){return x.name==name;}).value;
+    var v  = DIM.volatility.data.find(function(x){return x.name==name;}).value;
+    var lc = DIM.lowcarbon.data.find(function(x){return x.name==name;}).value;
+    var f = tf();
+    document.getElementById('drillBox').innerHTML =
+      '<div style="font-size:13px;font-weight:600;color:var(--cyan);margin-bottom:8px">'+name+' 下钻详情</div>'
+      +'<div style="display:grid;grid-template-columns:auto 1fr;gap:5px 14px;color:var(--ink-2);font-size:11.5px">'
+      +'<span>接入户数</span><span style="font-family:var(--mono);color:var(--ink);text-align:right">'+c.users+'</span>'
+      +'<span>资源可调潜力(峰值)</span><span style="font-family:var(--mono);color:var(--ink);text-align:right">'+p+' 万kW</span>'
+      +'<span>当前时点('+times[curTi]+')潜力</span><span style="font-family:var(--mono);color:var(--cyan);text-align:right">'+(p*f).toFixed(1)+' 万kW</span>'
+      +'<span>电网需求波动</span><span style="font-family:var(--mono);color:var(--ink);text-align:right">'+v+'</span>'
+      +'<span>低碳调节需求</span><span style="font-family:var(--mono);color:var(--ink);text-align:right">'+lc+'</span>'
+      +'</div>';
+  }
+
+  drawKpi();          // 底图取回前先出 KPI,地图加载失败时 KPI 区不至于空着
+
+  function refresh(){ drawKpi(); drawDim(curDim); if(curCity) drill(curCity); }
+
+  document.getElementById('dimSw').addEventListener('click',function(e){
+    var t=e.target.closest('[data-d]'); if(!t)return;
+    [].forEach.call(this.children,function(b){b.style.background='';b.style.color='var(--ink-2)';b.style.borderColor='var(--bd)';});
+    t.style.background='rgba(56,189,248,.15)';t.style.color='var(--cyan)';t.style.borderColor='var(--cyan)';
+    curDim=t.getAttribute('data-d'); refresh();
+  });
+
+  var MODE_STYLE={live:['实时','rgba(52,211,153,.14)','var(--mint)'],
+                  play:['回放','rgba(56,189,248,.14)','var(--cyan)'],
+                  hand:['手动','rgba(140,170,225,.12)','var(--ink-3)']};
+  function setMode(m){
+    mode=m; var t=MODE_STYLE[m], el=document.getElementById('tMode');
+    el.textContent=t[0]; el.style.background=t[1]; el.style.color=t[2];
+  }
+  function gotoTi(i){
+    curTi=i;
+    document.getElementById('tScroll').value=i;
+    document.getElementById('tLabel').textContent=times[i];
+    refresh();
+  }
+  // 每 30 秒对一次表:仍在实时态且跨过 15 分钟颗粒度时,时点自动前移
+  setInterval(function(){
+    if(mode!=='live') return;
+    var i=nowIdx(); if(i!==curTi) gotoTi(i);
+  },30000);
+
+  document.getElementById('tScroll').addEventListener('input',function(){
+    setMode('hand'); curTi=+this.value; document.getElementById('tLabel').textContent=times[curTi]; refresh();
+  });
+  document.getElementById('btnScroll').addEventListener('click',function(){
+    var btn=this;
+    if(scrollTimer){                       // 停止回放 → 跳回当前时刻并恢复实时跟随
+      clearInterval(scrollTimer);scrollTimer=null;btn.textContent='▶ 滚动';
+      setMode('live'); gotoTi(nowIdx()); return;
+    }
+    btn.textContent='⏸ 暂停'; setMode('play');
+    scrollTimer=setInterval(function(){
+      curTi=(curTi+2)%96;
+      document.getElementById('tScroll').value=curTi;
+      document.getElementById('tLabel').textContent=times[curTi];
+      refresh();
+    },280);
+  });
+
+  window.addEventListener('resize',function(){ecMap.resize();ecRank.resize();});
+  // 切主题后重取轴/提示色并整体重绘:色带、无数据底色、标注描边一并换到新主题
+  window.addEventListener('vpp:themechange',function(){ base=EXT.echartsBase(); refresh(); });
+});
+</script>
+</body>
+</html>

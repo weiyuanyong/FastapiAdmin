@@ -135,7 +135,7 @@ html.dark .el-card {
   .el-dialog__header {
     padding: 16px 16px 8px !important;
     margin-right: 0 !important;
-    border-bottom: 1px solid var(--el-border-color-lighter);
+    border-bottom: 1px solid var(--fa-gray-200);
   }
 }
 
@@ -182,22 +182,15 @@ html.dark .el-card {
 
 // ── Drawer 优化 ──
 .el-drawer {
-  // 统一使用 Element 主题背景，避免根元素使用 drawer 专属色导致头/底与 body 不一致
-  background-color: var(--el-bg-color) !important;
   box-shadow:
     -4px 0 24px rgb(0 0 0 / 6%),
     0 2px 8px rgb(0 0 0 / 4%) !important;
 }
 
-.el-drawer__header,
-.el-drawer__footer {
-  background-color: transparent;
-}
-
 .el-drawer__header {
   padding: 16px 16px 12px !important;
   margin-bottom: 0 !important;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--fa-gray-200);
 
   .el-drawer__title {
     font-size: 16px;
@@ -212,50 +205,6 @@ html.dark .el-card {
 .el-drawer__body {
   position: relative; // 为了兼容 el-pagination 样式，需要设置 relative，不然会影响 el-pagination 的样式，比如 el-pagination__jump--small 会被影响，导致 el-pagination__jump--small 按钮无法点击，详见 URL_ADDRESS.com/element-plus/element-plus/issues/5684#issuecomment-1176299275;
   padding: 16px !important;
-}
-
-// ── 角色授权抽屉：统一主题背景，滚动条限制在菜单树内部 ──
-.role-permission-drawer {
-  .el-drawer__body {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .drawer-perm-content {
-    flex: 1;
-    min-height: 0;
-  }
-
-  .el-container {
-    min-height: 0;
-  }
-
-  .el-aside,
-  .el-main {
-    background: transparent;
-  }
-
-  .el-main {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .el-main > .mt-3 {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-  }
-}
-
-// 全局消息必须高于 ElDialog/遮罩层（ElConfigProvider z-index 3000）
-.el-message,
-.el-notification {
-  z-index: 5000 !important;
 }
 
 // el-message 样式优化
@@ -291,23 +240,6 @@ html.dark .el-card {
 }
 
 // 修改 el-dropdown 样式
-// 表格工具栏「更多」菜单：默认 240px 过宽，收窄到内容尺度
-.fa-table-toolbar-more-popper .el-dropdown-menu {
-  min-width: 116px;
-  max-width: 180px;
-}
-
-// 表格行内「更多」菜单：按内容自适应，避免过宽
-.fa-button-more-popper .el-dropdown-menu {
-  min-width: 104px;
-  max-width: 160px;
-}
-
-.fa-button-more-popper .el-dropdown-menu__item {
-  padding: 6px 10px !important;
-  font-size: 13px;
-}
-
 .el-dropdown-menu {
   padding: 6px !important;
   border: none !important;
@@ -1133,27 +1065,5 @@ html.dark .el-card {
   .el-pagination__sizes,
   .el-pagination__jump {
     display: none !important;
-  }
-}
-
-// ── FaCardGrid 底部操作区（工单/定时任务等统一）──
-.fa-card-actions {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 8px;
-  align-items: center;
-  justify-content: flex-end;
-
-  .el-button {
-    min-width: 28px;
-    margin-left: 0;
-    padding: 0;
-    font-size: 11.5px;
-  }
-}
-
-@media (width <= 640px) {
-  .fa-card-actions {
-    flex-wrap: wrap;
   }
 }

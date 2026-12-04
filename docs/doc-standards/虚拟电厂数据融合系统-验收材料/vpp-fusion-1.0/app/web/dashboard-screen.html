@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="theme-persist.js"></script>
+<!-- 首屏骨架:这页不走 VPP.api(取数在 dashboard-real.js 里是裸 fetch),所以开 data-watch-fetch;
+     KPI 条 #kpibar 与底部实名榜/数据质量 .bottom 都是 .main 的兄弟节点、不在默认遮罩范围里,用 data-mask 一并盖上 -->
+<script src="vpp-firstpaint.js" data-watch-fetch="1" data-mask="#kpibar,.main,.bottom" data-hard=".rolllist"></script><link rel="stylesheet" href="theme-light.css">
+<script src="auth-guard.js"></script>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>指挥大屏 · 浙江省域虚拟电厂仿真推演平台</title>
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.local.css">
+<script src="assets/vendor/echarts.min.js"></script>
+<style>
+:root{
+  --cyan:#38BDF8; --teal:#2DD4BF; --amber:#F6B83C; --violet:#9B8CFA; --mint:#34D399;
+  --bg:#060B14;
+  --glass:rgba(16,26,44,.5); --glass-2:rgba(12,20,36,.62);
+  --bd:rgba(140,170,225,.14); --bd-2:rgba(140,170,225,.07);
+  --ink:#E9F1F9; --ink-2:#93A6C4; --ink-3:#5A6E8E;
+  --r:16px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+  font-family:"Inter","Space Grotesk","Noto Sans SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body{background:
+  radial-gradient(1400px 760px at 50% -10%, rgba(56,189,248,.075), transparent 56%),
+  radial-gradient(1100px 720px at 8% 108%, rgba(45,212,191,.05), transparent 55%),
+  radial-gradient(1100px 720px at 92% 108%, rgba(155,140,250,.045), transparent 55%),
+  var(--bg);}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;box-shadow:inset 0 0 480px 90px rgba(0,0,0,.72)}
+#stage{position:fixed;left:50%;top:50%;width:1920px;height:1080px;transform-origin:center center;z-index:2}
+.glass{position:relative;background:var(--glass);border:1px solid var(--bd);border-radius:var(--r);overflow:hidden;
+  backdrop-filter:blur(16px) saturate(118%);box-shadow:0 20px 50px -24px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.05)}
+.glass::before{content:"";position:absolute;left:0;top:0;right:0;height:1px;background:linear-gradient(90deg,rgba(255,255,255,.07),transparent 58%)}
+
+/* 顶栏 */
+.topbar{position:absolute;left:0;top:0;width:1920px;height:78px;z-index:5;display:flex;align-items:center;padding:0 34px}
+.topbar::after{content:"";position:absolute;left:34px;right:34px;bottom:0;height:1px;background:linear-gradient(90deg,transparent,rgba(56,189,248,.5),rgba(45,212,191,.4),transparent)}
+.brand{flex:0 0 470px;display:flex;flex-direction:column;gap:6px}
+.brand .l1{display:flex;align-items:center;gap:11px;color:var(--ink-3);letter-spacing:.16em;font-size:11px;text-transform:uppercase}
+.brand .l1 img{height:23px}
+.brand .l2{color:var(--ink-2);font-size:13px}.brand .l2 b{color:#9FE3F5;font-weight:600}
+.title{flex:1;text-align:center}
+.title h1{font-size:31px;font-weight:600;letter-spacing:.13em;background:linear-gradient(92deg,#86D8F0,#fff 36%,#7FE0CF 64%,#fff);background-size:230% auto;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:sh 10s linear infinite}
+@keyframes sh{to{background-position:230% center}}
+.title .sub{margin-top:6px;font-size:10px;letter-spacing:.48em;color:var(--ink-3);font-weight:600}
+.tright{flex:0 0 470px;text-align:right}
+.clock{font-size:30px;font-weight:600;color:#fff;font-variant-numeric:tabular-nums;font-family:"Space Grotesk",sans-serif}
+.cmeta{margin-top:4px;font-size:12px;color:var(--ink-2);display:flex;gap:13px;justify-content:flex-end;align-items:center}
+.pulse{display:inline-flex;align-items:center;gap:7px;color:var(--teal);font-size:12px}
+.pulse .d{width:7px;height:7px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 0 rgba(45,212,191,.7);animation:pl 2s infinite}
+@keyframes pl{70%{box-shadow:0 0 0 8px rgba(45,212,191,0)}100%{box-shadow:0 0 0 0 rgba(45,212,191,0)}}
+
+/* KPI */
+.kpibar{position:absolute;left:28px;top:86px;width:1864px;height:104px;z-index:4;display:grid;grid-template-columns:repeat(7,1fr);gap:16px}
+.kpi{padding:13px 17px;display:flex;flex-direction:column;animation:rise .55s both}
+.kpi .top{display:flex;align-items:center;justify-content:space-between}
+.kpi .lab{font-size:11.5px;color:var(--ink-2);letter-spacing:.04em}
+.kpi .ic{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;font-size:13px;background:linear-gradient(135deg,var(--g1),var(--g2));color:#04101c;box-shadow:0 4px 13px -3px var(--g1)}
+.kpi .val{margin-top:9px;font-size:30px;font-weight:600;line-height:1;color:#fff;font-variant-numeric:tabular-nums;font-family:"Space Grotesk",sans-serif;white-space:nowrap}
+.kpi .val .u{font-size:12px;color:var(--ink-2);font-weight:400;margin-left:5px}
+.kpi .spark{margin-top:8px;height:18px;width:100%}
+.kpi .sub{margin-top:6px;font-size:11px;color:var(--ink-3);display:flex;align-items:center;gap:6px}
+.kpi .chip{padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:600}
+.kpi .chip.up{color:#FCA5A5;background:rgba(248,113,113,.13)}.kpi .chip.down{color:var(--mint);background:rgba(52,211,153,.13)}
+
+/* 三分区主体 */
+.main{position:absolute;left:28px;top:202px;width:1864px;height:642px;z-index:3;display:grid;grid-template-columns:436px 1fr 436px;gap:18px}
+.zonecol{display:flex;flex-direction:column;gap:13px;min-height:0}
+.zhead{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:0 4px}
+.zhead .zb{width:4px;height:17px;border-radius:2px;background:linear-gradient(180deg,var(--zc,var(--cyan)),transparent 90%);box-shadow:0 0 10px var(--zc,var(--cyan))}
+.zhead .zt{font-size:14.5px;font-weight:600;letter-spacing:.12em;color:#DCE9F5}
+.zhead .ze{font-size:9px;color:var(--ink-3);letter-spacing:.26em;text-transform:uppercase;font-weight:600}
+.zhead .ztag{margin-left:auto;font-size:10px;color:var(--ink-3);letter-spacing:.04em}
+.panel{display:flex;flex-direction:column;min-height:0;animation:rise .65s both}
+.panel.focus{border-color:rgba(56,189,248,.5);box-shadow:0 0 0 1px rgba(56,189,248,.3),0 0 36px -8px rgba(56,189,248,.36),0 20px 50px -24px rgba(0,0,0,.7)}
+.ph{flex:0 0 auto;display:flex;align-items:baseline;gap:10px;padding:13px 18px 8px;white-space:nowrap}
+.ph .t{font-size:15px;font-weight:600;color:var(--ink);letter-spacing:.01em}
+.ph .en{font-size:9.5px;color:var(--ink-3);letter-spacing:.2em;text-transform:uppercase;font-weight:600}
+.ph .tag{margin-left:auto;flex:0 0 auto;font-size:10.5px;color:#9FE3F5;border:1px solid var(--bd);padding:2px 10px;border-radius:999px;background:rgba(56,189,248,.07);font-weight:500}
+.pb{flex:1;position:relative;min-height:0;padding:2px 9px 9px}
+.chart{width:100%;height:100%}
+
+/* 轮播面板 */
+.carousel .pb{padding:2px 9px 9px}
+.slide{position:absolute;inset:2px 9px 9px;opacity:0;transition:opacity .55s ease;pointer-events:none}
+.slide.active{opacity:1;pointer-events:auto}
+.dots{margin-left:12px;display:inline-flex;gap:5px;align-self:center}
+.dots i{width:6px;height:6px;border-radius:50%;background:var(--ink-3);opacity:.55;transition:.3s}
+.dots i.on{background:var(--cyan);opacity:1;width:16px;border-radius:3px}
+
+/* 地图 */
+.mapwrap{position:relative}
+.mapwrap::after{content:"";position:absolute;left:50%;top:54%;width:66%;height:60%;transform:translate(-50%,-50%);z-index:0;pointer-events:none;background:radial-gradient(closest-side,rgba(45,212,191,.08),rgba(56,189,248,.04) 55%,transparent 72%)}
+#c_map{position:relative;z-index:1;border-radius:13px;overflow:hidden}
+.map-back{position:absolute;left:16px;top:12px;z-index:6;display:none;cursor:pointer;background:rgba(56,189,248,.13);border:1px solid var(--bd);color:#9FE3F5;font-size:12.5px;padding:6px 14px;border-radius:9px;backdrop-filter:blur(4px)}
+.map-back.show{display:block}
+.map-legend{position:absolute;right:18px;bottom:16px;z-index:6;font-size:11px;color:var(--ink-2);display:flex;flex-direction:column;gap:5px;background:rgba(8,14,26,.5);padding:9px 12px;border-radius:11px;border:1px solid var(--bd-2);backdrop-filter:blur(5px)}
+.map-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
+
+/* 底部 */
+.bottom{position:absolute;left:28px;top:858px;width:1864px;height:186px;z-index:3;display:grid;grid-template-columns:1.85fr 1fr;gap:18px}
+.rolllist{position:absolute;inset:6px 16px;column-count:2;column-gap:38px}
+.rrow{display:flex;align-items:center;gap:10px;padding:5px 8px;font-size:12.5px;border-radius:8px;break-inside:avoid}
+.rrow:hover{background:rgba(56,189,248,.05)}
+.rrow .no{flex:0 0 21px;height:21px;line-height:21px;text-align:center;border-radius:6px;font-size:11px;font-weight:700;color:#05101c;background:#42577a;font-family:"Space Grotesk",sans-serif}
+.rrow .no.t1{background:linear-gradient(135deg,#FCE7A6,#F6B83C)}.rrow .no.t2{background:linear-gradient(135deg,#E2EAF2,#9FB2C6)}.rrow .no.t3{background:linear-gradient(135deg,#7FE0CF,#2DD4BF)}
+.rrow .nm{flex:1;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}.rrow .nm small{color:var(--ink-3);margin-left:7px;font-size:10.5px}
+.rrow .pl{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;color:var(--ink-2);font-size:11px}.rrow .pl i{width:7px;height:7px;border-radius:2px}
+.rrow .cap{flex:0 0 64px;text-align:right;color:#9FE3F5;font-weight:600;font-variant-numeric:tabular-nums;font-family:"Space Grotesk",sans-serif}
+.dq{display:flex;height:100%;align-items:center;justify-content:space-around;padding:0 6px}
+.dq .item{text-align:center;flex:1}.dq .dqring{width:118px;height:118px;margin:0 auto}.dq .cap{font-size:12.5px;color:var(--ink-2)}
+
+.botbar{position:absolute;left:28px;bottom:8px;width:1864px;height:22px;z-index:4;display:flex;align-items:center;gap:26px;font-size:11.5px;color:var(--ink-3);padding:0 6px}
+.botbar .mq{flex:1;overflow:hidden;white-space:nowrap;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+.botbar .mq span{display:inline-block;animation:mq 36s linear infinite;color:var(--ink-2)}@keyframes mq{from{transform:translateX(55%)}to{transform:translateX(-100%)}}
+.botbar b{color:#9FE3F5;font-weight:600}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.badge{position:fixed;right:18px;top:13px;z-index:99999;font-size:11px;color:#9FE3F5;background:rgba(8,14,26,.66);border:1px solid var(--bd);border-radius:999px;padding:5px 13px;letter-spacing:.04em;backdrop-filter:blur(5px)}
+</style>
+</head>
+<body>
+<a href="index.html" id="scrBack" style="position:fixed;left:16px;top:14px;z-index:99999;display:inline-flex;align-items:center;gap:6px;padding:7px 14px;font-size:13px;font-weight:600;color:#9FE3F5;background:rgba(8,14,26,.72);border:1px solid rgba(56,189,248,.4);border-radius:8px;text-decoration:none;backdrop-filter:blur(4px)">← 返回平台</a>
+<div class="badge" id="scrBadge">指挥大屏</div>
+<div id="stage">
+  <div class="topbar">
+    <div class="brand"><div class="l1"><img src="assets/logo.svg" alt="">浙江省域虚拟电厂仿真推演平台</div><div class="l2">覆盖 <b>全省</b> · <b>11</b> 地市 · 全域可调资源在线监测</div></div>
+    <div class="title"><h1>浙江省域虚拟电厂全景仿真推演指挥中心</h1><div class="sub">VPP · SIMULATION · COMMAND · CENTER</div></div>
+    <div class="tright"><div class="clock" id="clock">--:--:--</div><div class="cmeta"><span id="date">--</span><span class="pulse"><span class="d"></span>仿真在线</span></div></div>
+  </div>
+
+  <div class="kpibar" id="kpibar"></div>
+
+  <div class="main">
+    <!-- 左:运行态势 -->
+    <div class="zonecol">
+      <div class="zhead" style="--zc:#38BDF8"><span class="zb"></span><span class="zt">运行态势</span><span class="ze">Situation</span><span class="ztag">当前可调资源构成</span></div>
+      <div class="panel glass" style="flex:1.08" data-focus><div class="ph"><span class="t">方案能力构成</span><span class="en">Plan Mix</span><span class="tag">万千瓦</span></div><div class="pb"><div class="chart" id="c_plan"></div></div></div>
+      <div class="panel glass carousel" style="flex:1" data-focus data-rotate>
+        <div class="ph"><span class="t" data-title>重点行业可调 TOP</span><span class="en" data-en>Industry</span><span class="dots"><i class="on"></i><i></i></span><span class="tag" data-tag>万千瓦</span></div>
+        <div class="pb">
+          <div class="slide active" data-t="重点行业可调 TOP" data-e="Industry" data-g="万千瓦"><div class="chart" id="c_ind"></div></div>
+          <div class="slide" data-t="参与重叠 · 7 区域" data-e="Overlap" data-g="户"><div class="chart" id="c_overlap"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中:全域分布 -->
+    <div class="zonecol">
+      <div class="zhead" style="--zc:#2DD4BF"><span class="zb"></span><span class="zt">全域分布</span><span class="ze">Distribution</span><span class="ztag" id="mapScope">全省 · 11 地市</span></div>
+      <div class="panel glass mapwrap" style="flex:2.5" data-focus><div class="ph"><span class="t">浙江省域可调能力分布</span><span class="en">Geo Grid</span><span class="tag">色深=可调能力</span></div>
+        <div class="pb"><div class="map-back" id="mapBack">← 返回全省</div><div class="chart" id="c_map"></div>
+          <div class="map-legend"><div><i style="background:#38BDF8"></i>色深 = 可调能力越高</div><div><i style="background:#7E90B0"></i>底部条 = 相对占比</div><div><i style="background:#F6B83C"></i>★ 省会·杭州 · <span style="color:var(--ink-3)">点击地市下钻</span></div></div></div></div>
+      <div class="panel glass" style="flex:1" data-focus><div class="ph"><span class="t">全省 24h 负荷曲线</span><span class="en">Load Curve</span><span class="tag">15min</span></div><div class="pb"><div class="chart" id="c_curve"></div></div></div>
+    </div>
+
+    <!-- 右:仿真推演 -->
+    <div class="zonecol">
+      <div class="zhead" style="--zc:#9B8CFA"><span class="zb"></span><span class="zt">仿真推演</span><span class="ze">Simulation</span><span class="ztag">9 场景协同推演</span></div>
+      <div class="panel glass" style="flex:1.08" data-focus><div class="ph"><span class="t">9 场景仿真扫描</span><span class="en">Scan</span><span class="tag">完成度</span></div><div class="pb"><div class="chart" id="c_scan"></div></div></div>
+      <div class="panel glass carousel" style="flex:1" data-focus data-rotate>
+        <div class="ph"><span class="t" data-title id="rankTitle">地市可调能力排行</span><span class="en" data-en>Ranking</span><span class="dots"><i class="on"></i><i></i></span><span class="tag" data-tag>万千瓦</span></div>
+        <div class="pb">
+          <div class="slide active" data-t="地市可调能力排行" data-e="Ranking" data-g="万千瓦"><div class="chart" id="c_rank"></div></div>
+          <div class="slide" data-t="场景覆盖 × 天气命中" data-e="Scenario × Weather" data-g="户/天"><div class="chart" id="c_scen"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部:实名榜 + 数据质量 -->
+  <div class="bottom">
+    <div class="panel glass" data-focus><div class="ph"><span class="t">实名大用户可调能力榜</span><span class="en">Top Users</span><span class="tag">万千瓦 · TOP 10</span></div><div class="pb"><div class="rolllist" id="rollList"></div></div></div>
+    <div class="panel glass" data-focus><div class="ph"><span class="t">数据质量 / 可信概览</span><span class="en">Quality</span><span class="tag">三档</span></div><div class="pb"><div class="dq" id="dqBox"></div></div></div>
+  </div>
+
+  <div class="botbar"><span>数据源：<b>数仓实时接口</b></span>
+    <div class="mq"><span>浙江省域虚拟电厂仿真推演平台 · 三分区:运行态势 / 全域分布 / 仿真推演 · 次要模块轮播展示 · 核心面板取数仓实时接口</span></div>
+    <span>浙江省域虚拟电厂仿真推演平台</span></div>
+</div>
+
+<script>window.MAP_BUBBLE='#38BDF8';window.MAP_SEL='#F6B83C';window.KPI_MODE='spark';</script>
+<script src="theme-data.js"></script>
+<script src="dashboard-real.js"></script>
+<script>
+/* ====== V2 调色 ====== */
+var PAL=['#38BDF8','#2DD4BF','#9B8CFA','#F6B83C','#34D399','#22D3EE','#F472B6','#7FE0CF'];
+var PLAN_COLOR={'移峰填谷':'#38BDF8','需求响应':'#F6B83C','集中检修':'#9B8CFA','顶峰':'#2DD4BF','填谷':'#22D3EE'};
+var AXIS_LINE='rgba(140,170,225,.10)', AXIS_TXT='#7E90B0', YLAB='#AEBED6';
+var TOOLTIP_BD='rgba(56,189,248,.34)';
+var BAR_MAIN=['rgba(56,189,248,.10)','#38BDF8'];
+var BAR_TOP=['rgba(246,184,60,.16)','#F6B83C'];
+var LINE_MAIN='#2DD4BF', LINE_GLOW='rgba(45,212,191,.5)';
+var AREA=['rgba(45,212,191,.40)','rgba(56,189,248,.02)'];
+var SCEN_BAR=['#38BDF8','rgba(155,140,250,.14)'];
+var SCEN_LINE='#F6B83C';
+var DQ_COLORS=['#2DD4BF','#38BDF8','#F6B83C'];
+var KPI_DEF=[
+  {ic:'⚡',g:['#38BDF8','#2DD4BF']},{ic:'◈',g:['#2DD4BF','#34D399']},{ic:'∿',g:['#38BDF8','#22D3EE']},
+  {ic:'▲',g:['#F6B83C','#F59E0B']},{ic:'⇅',g:['#9B8CFA','#A78BFA']},{ic:'⊕',g:['#2DD4BF','#7FE0CF']},{ic:'☀',g:['#F472B6','#FB7185']}
+];
+initTheme();
+
+/* V2:实名榜改为静态 2 列 TOP10(适配宽扁面板,不滚动) */
+(function(){var recs=DATA.userDetail.records.slice(0,10);
+  document.getElementById('rollList').innerHTML=recs.map(function(r,i){var idx=i+1,noCls=idx===1?'no t1':idx===2?'no t2':idx===3?'no t3':'no';
+    return '<div class="rrow"><span class="'+noCls+'">'+idx+'</span><span class="nm">'+r.userName+'<small>'+r.region+' · '+r.industry+'</small></span><span class="pl"><i style="background:'+planColor(r.assignedPlan)+'"></i>'+r.assignedPlan+'</span><span class="cap">'+fmt(r.capacityWan,2)+'</span></div>';}).join('');})();
+
+/* ====== 轮播:每 9s 切换次要模块 ====== */
+function startCarousels(){
+  document.querySelectorAll('.carousel[data-rotate]').forEach(function(car){
+    var slides=[].slice.call(car.querySelectorAll('.slide')),dots=[].slice.call(car.querySelectorAll('.dots i')),idx=0;
+    var titleEl=car.querySelector('[data-title]'),enEl=car.querySelector('[data-en]'),tagEl=car.querySelector('[data-tag]');
+    var isRank=!!car.querySelector('#c_rank');   // 含地市排行的轮播位
+    function show(i,keepTitle){ idx=i;
+      slides.forEach(function(s,k){s.classList.toggle('active',k===idx);});
+      dots.forEach(function(d,k){d.classList.toggle('on',k===idx);});
+      var s=slides[idx];
+      if(!keepTitle){ if(titleEl)titleEl.textContent=s.getAttribute('data-t');if(enEl)enEl.textContent=s.getAttribute('data-e');if(tagEl)tagEl.textContent=s.getAttribute('data-g'); }
+      var cv=s.querySelector('.chart');if(cv&&charts[cv.id]){try{charts[cv.id].resize();}catch(e){}}
+    }
+    if(isRank) window.__showRank=function(){ show(0,true); };  // 下钻时由 enterDrill 调:立即切到排行页且保留 renderRank 设的标题
+    setInterval(function(){
+      if(isRank&&window.MAP_DRILL){ if(idx!==0)show(0,true); return; }  // 钻取中:固定排行页、不轮播、不覆盖标题
+      show((idx+1)%slides.length);
+    },9000);
+  });
+}
+startCarousels();
+</script>
+</body>
+</html>

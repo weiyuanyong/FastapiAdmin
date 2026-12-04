@@ -1,0 +1,113 @@
+/* 输入输出解算页公共样式。取色一律走 CSS 变量，深浅主题自动适配。 */
+.io-sec{margin-bottom:14px}
+.io-hd{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--ink-2);font-weight:600;
+  padding:0 0 9px;margin-bottom:11px;border-bottom:1px solid var(--bd-2)}
+.io-hd .n{display:grid;place-items:center;width:18px;height:18px;border-radius:5px;flex:0 0 18px;
+  background:rgba(56,189,248,.14);color:var(--cyan);font-size:10.5px;font-family:var(--mono)}
+.io-hd .tip{margin-left:auto;font-weight:400;font-size:10.5px;color:var(--ink-3)}
+.io-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:11px}
+.fld{display:flex;flex-direction:column;gap:5px}
+.fld label{font-size:11.5px;color:var(--ink-2);display:flex;align-items:baseline;gap:6px}
+.fld label i{font-style:normal;font-size:10px;color:var(--ink-3);font-family:var(--mono)}
+.fld input,.fld select{background:var(--sunken);border:1px solid var(--bd);border-radius:8px;
+  padding:7px 10px;font-size:12.5px;color:var(--ink);font-family:var(--mono);width:100%;
+  box-sizing:border-box;transition:.15s}
+.fld input:focus,.fld select:focus{outline:none;border-color:var(--cyan);background:var(--sunken-2)}
+.fld input.dirty,.fld select.dirty{border-color:var(--amber)}
+.fld .hint{font-size:10.5px;color:var(--ink-3);line-height:1.5}
+.runbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-top:14px;margin-top:14px;
+  border-top:1px solid var(--bd-2)}
+.btn-run{cursor:pointer;font-size:13px;font-weight:600;padding:9px 26px;border-radius:9px;border:none;
+  background:linear-gradient(135deg,var(--cyan),var(--teal));color:#04121f;font-family:inherit;transition:.16s}
+.btn-run:hover{filter:brightness(1.09)}
+.btn-gh{cursor:pointer;font-size:12px;padding:8px 16px;border-radius:9px;font-family:inherit;
+  background:var(--sunken);border:1px solid var(--bd);color:var(--ink-2);transition:.16s}
+.btn-gh:hover{border-color:var(--cyan);color:var(--ink)}
+.runmsg{font-size:11.5px;color:var(--ink-3);margin-left:auto;font-family:var(--mono)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+.stat{background:var(--sunken);border:1px solid var(--bd-2);border-radius:10px;padding:11px 13px}
+.stat .k{font-size:11px;color:var(--ink-2);margin-bottom:6px}
+.stat .v{font-size:19px;font-weight:700;font-family:var(--mono);line-height:1.15}
+.stat .v small{font-size:11px;font-weight:400;color:var(--ink-3);margin-left:4px}
+.stat .s{font-size:10.5px;color:var(--ink-3);margin-top:5px;line-height:1.5}
+.mtb{width:100%;border-collapse:collapse;font-size:12px}
+.mtb th{text-align:left;font-size:11px;color:var(--ink-2);font-weight:600;padding:7px 9px;
+  border-bottom:1px solid var(--bd);white-space:nowrap}
+.mtb td{padding:7px 9px;border-bottom:1px solid var(--bd-2);color:var(--ink)}
+.mtb td.m{font-family:var(--mono)}
+.mtb tr:hover td{background:var(--sunken)}
+.tblwrap{overflow-x:auto}
+.doc{font-size:12px;color:var(--ink-2);line-height:1.85}
+.doc b{color:var(--ink);font-weight:600}
+.doc .fml{display:block;background:var(--sunken);border:1px solid var(--bd-2);border-radius:9px;
+  padding:15px 16px;margin:11px 0;color:var(--ink);text-align:center;overflow-x:auto}
+/* 公式用 MathML 原生排版，不引任何第三方库；字号与配色随主题走 */
+.doc .fml math{font-size:17px;color:var(--ink);font-family:"Times New Roman",Times,serif}
+.doc .fml .cap{display:block;margin-top:8px;font-size:11px;color:var(--ink-3);
+  font-family:inherit;text-align:center;line-height:1.7}
+.doc .fml .no{float:right;font-size:11.5px;color:var(--ink-3);font-family:var(--mono);
+  margin-top:2px;margin-left:12px}
+.sens{width:100%;border-collapse:collapse;font-size:12px}
+.sens th{text-align:left;font-size:11px;color:var(--ink-2);font-weight:600;padding:7px 9px;
+  border-bottom:1px solid var(--bd);white-space:nowrap}
+.sens td{padding:7px 9px;border-bottom:1px solid var(--bd-2);color:var(--ink)}
+.sens td.m{font-family:var(--mono)}
+/* 符号说明表：符号列用衬线体，与公式中的字形一致 */
+.nom td.sym{font-family:"Times New Roman",Times,serif;font-size:14px;color:var(--ink);
+  white-space:nowrap;font-style:italic}
+.nom td.u{font-family:var(--mono);font-size:11.5px;color:var(--ink-2);white-space:nowrap}
+.nom td{vertical-align:top}
+.bar{display:inline-block;height:7px;border-radius:4px;vertical-align:middle;margin-right:7px}
+.use{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:13px}
+.use .u{background:var(--sunken);border:1px solid var(--bd-2);border-radius:10px;padding:13px 15px}
+.use .u .h{font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:7px;
+  display:flex;align-items:center;gap:8px}
+.use .u .h .ic{display:grid;place-items:center;width:20px;height:20px;border-radius:6px;
+  flex:0 0 20px;font-size:11px}
+.use .u .d{font-size:11.5px;color:var(--ink-2);line-height:1.8}
+/* 折叠卡：默认收起，点击展开。样式与 .glass 卡片一致，只是标题行可点 */
+.fold{border-radius:var(--r);background:var(--glass);border:1px solid var(--bd);
+  margin-bottom:16px;overflow:hidden}
+.fold>summary{list-style:none;cursor:pointer;padding:16px 18px;font-size:14px;font-weight:600;
+  color:var(--ink);display:flex;align-items:center;gap:9px;user-select:none;transition:.15s}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary:hover{background:var(--sunken)}
+.fold>summary .ar{margin-left:auto;font-size:11px;color:var(--ink-3);transition:transform .18s;
+  display:grid;place-items:center;width:22px;height:22px;border-radius:6px}
+.fold[open]>summary .ar{transform:rotate(180deg)}
+.fold[open]>summary{border-bottom:1px solid var(--bd-2)}
+.fold>summary .sub{font-weight:400;font-size:11px;color:var(--ink-3);margin-left:2px}
+.fold .body{padding:16px 18px}
+/* 方法说明的章节编号 */
+.doc h4{font-size:12.5px;color:var(--ink);font-weight:600;margin:18px 0 7px;
+  display:flex;align-items:baseline;gap:8px}
+.doc h4:first-child{margin-top:0}
+.doc h4 .sn{font-family:var(--mono);font-size:11px;color:var(--cyan);flex:0 0 auto}
+.doc p{margin:0 0 9px}
+.doc ol{margin:6px 0 0;padding-left:20px}
+.doc ol li{margin-bottom:5px}
+.cite{font-size:11.5px;color:var(--ink-2);line-height:1.75;padding:8px 0;border-bottom:1px solid var(--bd-2)}
+.cite:last-child{border-bottom:none}
+.cite .no{display:inline-block;width:20px;color:var(--violet);font-family:var(--mono)}
+/* 判断矩阵输入：方阵式排布 */
+.mat{border-collapse:collapse;font-size:12px}
+.mat th{font-size:11px;color:var(--ink-2);font-weight:600;padding:5px 8px;text-align:center;white-space:nowrap}
+.mat td{padding:3px 4px;text-align:center}
+.mat td.fix{font-family:var(--mono);color:var(--ink-3);font-size:12px;min-width:58px}
+.mat select{background:var(--sunken);border:1px solid var(--bd);border-radius:7px;padding:5px 6px;
+  font-size:12px;color:var(--ink);font-family:var(--mono);width:74px}
+.mat select:focus{outline:none;border-color:var(--cyan)}
+.mat select.dirty{border-color:var(--amber)}
+@media(max-width:1100px){.io-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
+
+/* 表格数值列、合计行、高亮行与表下小注。三个解算页共用。 */
+.mtb th.n,.mtb td.n,.sens th.n,.sens td.n{text-align:right;font-family:var(--mono);white-space:nowrap}
+.mtb tr.sum td{border-top:1px solid var(--bd);font-weight:600;background:var(--sunken)}
+.mtb tr.hi td{background:rgba(56,189,248,.08)}
+.note{font-size:11px;color:var(--ink-3);line-height:1.8;padding-top:9px}
+.doc sup{font-family:var(--mono);font-size:10px;color:var(--violet);padding:0 1px}
+
+/* 单字符 <mi> 已由 IOLAB.fml() 加上 mathvariant="normal" 关掉数学字母数字映射，
+   变量的斜体在此由 CSS 给出——这样不依赖机器上装没装数学字体。
+   多字母标识符（coal、psh 等）按惯例保持正体。 */
+.fml math mi[mathvariant="normal"]{font-style:italic}
