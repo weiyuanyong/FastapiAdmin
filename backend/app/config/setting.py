@@ -195,6 +195,7 @@ class Settings(BaseSettings):
     # 容器内健康检查走 http://localhost:8001、本地直连调试都需要 Host: localhost/127.0.0.1/[::1]；
     # 该放行范围由下面的开关控制——生产若不需要（例如健康检查改走 127.0.0.1 之外的内部域名）可置 False。
     ALLOW_LOCALHOST_HOSTS: bool = True
+    HTTPS_REDIRECT_ENABLE: bool = True  # HTTP-only deployments may explicitly disable redirects
     LOCALHOST_HOSTS: list[str] = ["localhost", "127.0.0.1", "[::1]"]  # ALLOW_LOCALHOST_HOSTS=True 时自动并入 ALLOWED_HOSTS
 
     # 接口白名单（无需认证即可访问的接口路径，支持 * 开头表示前缀匹配）
@@ -338,7 +339,8 @@ class Settings(BaseSettings):
     @property
     def MIDDLEWARE_LIST(self) -> list[str | None]:
         MIDDLEWARES: list[str | None] = [
-            "app.core.middlewares.CustomHTTPSRedirectMiddleware" if self.ENVIRONMENT == EnvironmentEnum.PROD else None,
+            "app.core.middlewares.CustomHTTPSRedirectMiddleware"
+            if self.ENVIRONMENT == EnvironmentEnum.PROD and self.HTTPS_REDIRECT_ENABLE else None,
             "app.core.middlewares.CustomTrustedHostMiddleware" if self.ENVIRONMENT == EnvironmentEnum.PROD else None,
             "app.core.middlewares.CustomCORSMiddleware",
             "app.core.middlewares.RequestLogMiddleware",

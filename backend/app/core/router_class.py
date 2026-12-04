@@ -5,7 +5,7 @@ from typing import Any, TypedDict
 
 from fastapi import Request, Response
 from fastapi.routing import APIRoute
-from starlette.background import BackgroundTask
+from starlette.background import BackgroundTasks
 
 from app.config.setting import settings
 from app.core.database import async_db_session
@@ -126,7 +126,9 @@ class OperationLogRoute(APIRoute):
                     "description": (route.summary or "") if route else "",
                     "request_ip": get_client_ip(request),
                 }
-                response.background = BackgroundTask(_write_operation_log_async, log_data)
+                tasks = BackgroundTasks([response.background] if response.background is not None else [])
+                tasks.add_task(_write_operation_log_async, log_data)
+                response.background = tasks
             except Exception:
                 logger.warning("操作日志采集异常: {}", request.url.path, exc_info=True)
             return response

@@ -1,0 +1,64 @@
+name: mingjia
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: '3'}
+services:
+  mysql:
+    logging: *logging
+    image: mingjia-mysql:source
+    restart: unless-stopped
+    env_file: runtime.env
+    volumes:
+      - ./data/mysql:/var/lib/mysql
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysqladmin ping -h localhost -u root --silent']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+  redis:
+    logging: *logging
+    image: mingjia-redis:source
+    restart: unless-stopped
+    env_file: runtime.env
+    command: [sh, -c, 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
+    volumes:
+      - ./data/redis:/data
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  backend:
+    logging: *logging
+    image: mingjia-backend:${RELEASE_TAG:?set RELEASE_TAG}
+    restart: unless-stopped
+    env_file: runtime.env
+    volumes:
+      - ./data/upload:/home/static/upload
+      - ./data/backend-data:/home/data
+      - ./logs/backend:/home/logs
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen(urllib.request.Request("http://localhost:8001/api/v1/monitor/health/check",headers={"Host":"mingjia.youzhi.tech"}),timeout=5)']
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+  frontend:
+    logging: *logging
+    image: mingjia-frontend:${RELEASE_TAG:?set RELEASE_TAG}
+    restart: unless-stopped
+    ports: ['127.0.0.1:18080:80']
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O /dev/null http://127.0.0.1/web/']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+networks:
+  default:
+    ipam:
+      config: [{subnet: 172.30.94.0/24}]
