@@ -83,3 +83,7 @@ backend/*.sql
 backend/sql/**/*.sql
 *.dump
 tmp
+
+# Versioned AI project entry points
+!/AGENTS.md
+!/CLAUDE.md
