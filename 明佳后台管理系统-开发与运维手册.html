@@ -1,6 +1,6 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>明佳后台管理系统-开发与运维手册</title><style>body{margin:0;background:#f4f6fa;color:#253047;font:16px/1.8 system-ui,"Microsoft YaHei",sans-serif}main{max-width:1020px;margin:auto;padding:40px 24px}header{background:#17385b;color:white;padding:36px;border-radius:16px}section{background:white;padding:24px 32px;margin:22px 0;border-radius:12px}h2{color:#155885}pre{background:#142236;color:#e4edf9;padding:18px;overflow:auto;border-radius:8px;line-height:1.6}code{font-family:Consolas,monospace}table{border-collapse:collapse;width:100%}td,th{border:1px solid #dce2eb;padding:10px;text-align:left}a{color:#1673ad}.note{border-left:4px solid #e8ab36;padding:12px;background:#fff8e7}@media print{body{background:white}section{break-inside:avoid}pre{white-space:pre-wrap}}</style></head><body><main>
-<header><h1>明佳后台管理系统<br>开发与运维手册</h1><p>独立仓库 · 日常开发 · 部署与恢复</p><p>更新日期：2026-12-04（Asia/Shanghai）</p></header>
+<header><h1>明佳后台管理系统<br>开发与运维手册</h1><p>独立仓库 · 日常开发 · 公网 Docker 运维</p><p>更新日期：2026-12-05（Asia/Shanghai）</p></header>
 <section><h2>1. 仓库结构与边界</h2><pre>mingjia-ai/                  根仓库
 ├── .git/
 ├── .gitignore               忽略 /apps/mingjia/
@@ -11,7 +11,7 @@
     ├── frontend/app/
     ├── docker/
     └── deploy.sh</pre><p>参照 digital-employees：使用嵌套独立仓库，不使用 submodule 或 gitlink。根仓库不跟踪子目录，子仓库只管理自身目录。旧版根仓库历史仍保留明佳文件，本次没有重写历史。根仓库原先的 1694 个明佳索引条目已移除，工作文件保留。</p><p class="note">根仓库当前有已暂存的明佳文件删除，这是停止跟踪的迁移记录，不代表磁盘文件被删除。提交迁移时，应同时提交根 .gitignore 的变化，并检查、排除原有其他暂存修改。根仓库提交完成后，新 clone 不会自动带回明佳，需要单独 clone 子仓库。</p></section>
-<section><h2>2. Remote 与分支</h2><table><tr><th>名称</th><th>地址 / 用途</th></tr><tr><td>origin</td><td>https://github.com/fastapiadmin/FastapiAdmin<br>上游项目，获取更新</td></tr><tr><td>mine</td><td>git@github.com:weiyuanyong/FastapiAdmin.git<br>个人 fork，日常推送</td></tr><tr><td>wyy-dev</td><td>开发分支，基于 mine/master 的 327d9481 建立</td></tr></table><p>设置 remote.pushDefault=mine、push.default=current、branch.wyy-dev.pushRemote=mine。未将开发分支跟踪到 master，避免日常 pull 意外合并主干；首次推送后再建立 mine/wyy-dev 跟踪关系。</p><pre># 在根仓库执行检查
+<section><h2>2. Remote 与分支</h2><table><tr><th>名称</th><th>地址 / 用途</th></tr><tr><td>origin</td><td>https://github.com/fastapiadmin/FastapiAdmin<br>上游项目，获取更新</td></tr><tr><td>mine</td><td>git@github.com:weiyuanyong/FastapiAdmin.git<br>个人 fork，日常推送</td></tr><tr><td>wyy-dev</td><td>开发分支，基于 mine/master 的 327d9481 建立</td></tr></table><p>设置 remote.pushDefault=mine、push.default=current、branch.wyy-dev.pushRemote=mine。未将开发分支跟踪到 master，避免日常 pull 意外合并主干；当前 wyy-dev 已跟踪 mine/wyy-dev，master 已跟踪 mine/master。</p><pre># 在根仓库执行检查
  git -C apps/mingjia rev-parse --show-toplevel
  git -C apps/mingjia remote -v
  git -C apps/mingjia branch --show-current
@@ -25,17 +25,40 @@
  git add &lt;本次修改的文件&gt;
  git diff --cached
  git commit -m "feat: 描述本次修改"
-# 首次发布开发分支（本次未执行）
+# 首次发布开发分支时使用（当前已完成）
  git push -u mine wyy-dev
 # 此后日常同步
  git pull --ff-only
- git push</pre><p>初始工作区相对 fork 有大量已有改动，这不是此次改写业务代码产生的。请分批审阅后提交，不要通过 reset --hard 或 checkout 覆盖现有明佳定制。</p><pre># 工作区干净后，在开发分支同步上游
- git fetch origin
- git branch backup/wyy-dev-before-upstream
- git merge origin/master
-# 发生冲突：修复并测试后 git add / git commit
-# 如需取消本次合并：git merge --abort
- git push mine wyy-dev</pre><p>仅第一次创建上述备份分支；后续使用新的日期后缀。不要对已共享的开发历史随意 force push。</p><pre># 新电脑：先 clone 根仓库，再独立获取明佳
+ git push</pre><p>初始工作区相对 fork 有大量已有改动，这不是此次改写业务代码产生的。请分批审阅后提交，不要通过 reset --hard 或 checkout 覆盖现有明佳定制。</p><h3>同步上游 → master → wyy-dev → 个人远端</h3><p>origin 是 FastapiAdmin 上游，mine 是你的个人 fork。fetch 获取远端更新，merge 将更新合入当前分支，push 更新 GitHub 远端。日常 pull 只更新当前跟踪分支，不会自动同步上游到两个分支。</p><p class="note">在 PowerShell 中逐条执行，任一步报错先停止。工作区有未提交修改时，先审阅并提交，或暂存修改后再同步。</p><pre>cd D:/mingjia/git/mingjia-ai/apps/mingjia
+ git status
+ git fetch origin --prune
+ git fetch mine --prune
+
+# 更新 master；新电脑没有本地 master 时，首次改用：
+# git switch -c master --track mine/master
+ git switch master
+ git merge --ff-only mine/master
+ git merge --ff-only origin/master
+
+# 更新开发分支，并合入 master
+ git switch wyy-dev
+ git merge --ff-only mine/wyy-dev
+# 合并前备份，每次使用不同名称
+ git branch backup/wyy-dev-before-upstream-$(Get-Date -Format yyyyMMdd-HHmmss)
+ git merge master
+
+# 检查合并结果；有实际代码变更时执行相关构建与测试
+ git status
+ git log --oneline -5
+
+# 将两个分支一起推送到你的仓库
+ git push --atomic mine master wyy-dev</pre><p>--ff-only 仅允许快进，提示分叉时先检查双方提交，不要强制覆盖。合并发生冲突时，修复并测试后逐个 git add 对应文件，再 git commit；解决前不要推送。若需取消尚未完成的合并，执行 git merge --abort。--atomic 让两个分支的推送一起成功或一起失败。不要对共享历史随意 force push。</p><h3>同步后核验</h3><pre>git fetch mine
+ git rev-list --left-right --count master...origin/master
+ git rev-list --left-right --count master...mine/master
+ git rev-list --left-right --count wyy-dev...mine/wyy-dev
+ git merge-base --is-ancestor master wyy-dev
+ $LASTEXITCODE
+ git status --short --branch</pre><p>前三项应为 0 0；祖先检查退出码应为 0，说明 wyy-dev 包含 master。开发分支可以保留自己的额外提交，无需与 master 提交号相同。工作区应干净，当前分支应为 wyy-dev。</p><pre># 新电脑：先 clone 根仓库，再独立获取明佳
 # 以下需在 mine/wyy-dev 首次推送完成后执行
  git clone -o mine -b wyy-dev git@github.com:weiyuanyong/FastapiAdmin.git apps/mingjia
  git -C apps/mingjia remote add origin https://github.com/fastapiadmin/FastapiAdmin
@@ -63,29 +86,93 @@ uv run ruff check
 # ORM 模型变更时生成并审查迁移，再在测试库验证
 uv run main.py revision --env=dev
 uv run main.py upgrade --env=dev</pre><p class="note">.gitignore 不会取消已跟踪文件：fork 基线中 frontend/web/.env 已被跟踪，修改前需检查是否包含凭据。不要直接 git add . 提交所有内容。backend/env/.env.dev 和 docker/.env 的忽略规则已经验证。</p></section>
-<section><h2>5. 部署与运行维护</h2><p>部署命令在 Bash（Git Bash / WSL / Linux）运行。deploy.sh 会通过 SSH 操作服务器；运行前确认 FA_SERVER、FA_REMOTE_ROOT、FA_BACKUP_DIR 和 SSH 密钥。当前脚本包含默认生产目标，请显式指定自己的目标。本次没有执行部署。</p><pre># 在明佳根目录；配置真实目标后执行
-export FA_SERVER='你的服务器'
-export FA_REMOTE_ROOT='/home/FastapiAdmin'
-export FA_BACKUP_DIR='/home/FastapiAdmin/backups'
-# 首次准备 docker/.env，按 docker/.env.example 填写
-# 必填数据库、Redis 密码及 SECRET_KEY；配置域名、CORS 和证书
-bash deploy.sh web       # 构建并发布管理前端
-bash deploy.sh app       # 发布移动端 H5
-bash deploy.sh backend   # 构建并发布 MySQL 后端镜像
-bash deploy.sh verify   # 发布后公网验证
-bash deploy.sh logs
-bash deploy.sh backups</pre><p>backend-pg 仅构建并自检 PostgreSQL 镜像，不切换线上。all 会发布多个组件。发布前记录 Git 提交号、镜像版本与数据库备份位置；先完成测试环境验证。</p><pre># 本地单机 Docker（准备配置后）
-bash deploy.sh local
-# 或进入 docker 目录进行诊断
-cd docker
-docker compose --env-file .env config --quiet
+<section><h2>5. 公网 Docker 部署与运行维护</h2>
+<p>生产入口：<a href="http://mingjia.youzhi.tech">http://mingjia.youzhi.tech</a>（跳转至 /web/）。服务器 <code>ssh -p 22 root@47.94.2.14</code>，部署目录 <code>/usr/local/mingjia</code>，Compose 项目名 <code>mingjia</code>。前后端、MySQL、Redis 均已独立容器化，公网访问不再依赖 Windows 开机、Vite 或明佳 FRP 回源。</p>
+<table><tr><th>组件</th><th>实际配置</th></tr>
+<tr><td>公网入口</td><td>宿主 Nginx 的 /etc/nginx/conf.d/mingjia.youzhi.tech.conf → 127.0.0.1:18080</td></tr>
+<tr><td>前端</td><td>mingjia-frontend:20261205.3，Nginx 静态资源 /web/；同源转发 /api/、/static/ 与 WebSocket</td></tr>
+<tr><td>后端</td><td>mingjia-backend:20261205.3，Python 3.12，prod、DEBUG=false、UID 1000；容器内 8001</td></tr>
+<tr><td>数据库</td><td>mingjia-mysql:source，沿用源 MySQL 8.0.46 镜像；fastapiadmin 库</td></tr>
+<tr><td>Redis</td><td>mingjia-redis:source，沿用源 Redis 7.4.12 镜像；DB 1；已从 RDB 恢复并启用 AOF</td></tr>
+<tr><td>网络</td><td>mingjia_default / 172.30.94.0/24；仅前端映射宿主回环端口，数据服务不发布宿主端口</td></tr>
+</table>
+<pre>/usr/local/mingjia/
+├── compose.yaml           # 四个服务及健康检查
+├── .env                   # RELEASE_TAG=20261205.3
+├── runtime.env            # 生产运行配置与密钥，权限 600，禁止提交
+├── data/mysql/            # MySQL 数据
+├── data/redis/            # RDB / AOF
+├── data/upload/           # /home/static/upload
+├── data/backend-data/     # /home/data，包括 IP 归属地库
+├── logs/backend/          # /home/logs
+├── backups/backup/        # 本次迁移 SQL、RDB、文件、源配置及校验清单
+├── verification/          # 数据核验脚本及不含凭据的哈希清单
+└── build/compat/          # 本次下载兼容修复镜像层的构建文件</pre>
+<p>配置模板与前端 Dockerfile 位于仓库 <code>deploy/mingjia/</code>，后端使用 <code>docker/backend/Dockerfile</code>。当前 20261205.3 在初始镜像上增加下载兼容、静态资源 gzip 和登录时间 UTC 写入修复，源代码已同步修复，后续可直接完整构建。镜像中的真实配置和上传目录已排除；运行密钥通过 runtime.env 注入。历史签名与解密配置保留，Redis 使用独立生产密码。不要输出 runtime.env 或不脱敏的 docker compose config。</p>
+<p class="note">此部署按要求使用 HTTP：HTTPS_REDIRECT_ENABLE=false，保留生产 Host 校验，允许域名 mingjia.youzhi.tech。原 deploy.sh 和 docker/docker-compose.yaml 带上游默认目标，不用于此生产部署；不要运行 deploy.sh all 覆盖当前环境。</p>
+<h3>常用命令（SSH 登录后的 Bash）</h3>
+<pre>cd /usr/local/mingjia
+docker compose config --quiet
 docker compose ps
 docker compose logs --tail=100 backend
-docker compose logs --tail=100 nginx</pre><p>Compose 服务为 mysql、redis、backend、nginx；数据库、Redis、后端默认绑定本机地址。生产手动启动应明确使用 -f docker-compose.yaml，避免自动加载开发 override。数据库持久化位于 docker/mysql/data，Redis 位于 docker/redis/data，上传文件位于 docker/backend/static/upload，必须纳入独立备份。检查 TLS 有效期、磁盘空间、容器健康、接口响应与错误日志。</p></section>
-<section><h2>6. 回滚与故障处理</h2><pre>bash deploy.sh backups
-bash deploy.sh rollback web
-bash deploy.sh rollback app
-bash deploy.sh rollback backend
-bash deploy.sh verify</pre><p>脚本提供成品备份与回滚入口，实际可用版本以 backups 输出为准。代码或镜像回滚不等于数据库回滚：迁移前单独备份数据库，恢复时评估结构兼容性。上传文件和加密密钥也应备份。</p><table><tr><th>现象</th><th>处理</th></tr><tr><td>Git dubious ownership</td><td>确认目录可信后，将精确路径加入 safe.directory；本机已添加 D:/mingjia/git/mingjia-ai/apps/mingjia，未使用通配放行。</td></tr><tr><td>SSH 推送失败</td><td>检查 GitHub SSH 密钥、fork 权限与网络；先用 git ls-remote mine 验证读取。读取成功不代表写入权限已验证。</td></tr><tr><td>上游 HTTPS fetch 失败</td><td>检查代理及 GitHub 443 连通性，网络恢复后重试 git fetch origin。</td></tr><tr><td>页面 502 / 后端不健康</td><td>先检查容器日志、数据库及 Redis，再核对 Nginx upstream、Host、HTTPS 转发头与端口。</td></tr><tr><td>数据丢失风险</td><td>不要删除卷或执行清理命令代替故障排查；先确认持久化目录及备份。</td></tr></table></section>
-<section><h2>7. 本次验证记录</h2><table><tr><th>项目</th><th>结果</th></tr><tr><td>独立 .git 与仓库根路径</td><td>通过；无 superproject 关系</td></tr><tr><td>根仓库明佳索引</td><td>0 条；1694 条停止跟踪记录已暂存</td></tr><tr><td>分支与默认推送目标</td><td>wyy-dev / mine，通过</td></tr><tr><td>fork SSH 拉取</td><td>成功获取 mine/master；git fsck --connectivity-only 通过</td></tr><tr><td>上游访问</td><td>ls-remote 成功确认 master HEAD 为 327d94812e44d5e8db46229625ef9c71937265e8；fetch 两次因连接重置/443 超时失败</td></tr><tr><td>提交 / 推送 / 生产部署</td><td>未执行；现有工作文件保留</td></tr><tr><td>应用构建及运行测试</td><td>本次仅仓库配置与文档变更，未执行应用构建、数据库迁移或线上验证</td></tr></table><p>参考：<a href="README.md">项目 README</a> · <a href="backend/README.md">后端说明</a> · <a href="docker/README.md">Docker 说明</a> · <a href="网站运维手册.html">既有网站运维手册</a></p></section>
+docker compose logs --tail=100 frontend
+curl -fsS -H 'Host: mingjia.youzhi.tech' http://127.0.0.1:18080/api/v1/monitor/health/check
+
+# 应用更新或重建：前后端一起重建，刷新前端 upstream DNS
+docker compose up -d --force-recreate backend frontend
+docker compose ps
+nginx -t
+curl -fsS http://mingjia.youzhi.tech/api/v1/monitor/health/check</pre>
+<p>不要使用 docker compose down -v 清理故障。绑定目录中 upload、backend-data、logs/backend 需允许 UID 1000 读写。Docker JSON 日志限制每个服务 10 MB × 3；后端文件日志另在 logs/backend 检查。服务器现有其他网站、mysql8、redis-server 保持独立。</p>
+<h3>后续发布</h3><p>本次服务器直连 Docker Hub 超时，采用 WSL 构建与 docker save/scp/docker load 交付。发布前先运行前端 type-check、test、build 和后端相关回归测试，使用新的版本标签；只传成品镜像和必要部署文件，不覆盖 runtime.env 或 data。构建前端时将 dist、deploy/mingjia/nginx.conf 和 frontend.Dockerfile 放入独立构建目录（Dockerfile 重命名为 Dockerfile），再 docker build。</p>
+<pre># 构建环境 Bash：从 apps/mingjia 根目录执行；TAG 采用新的版本号
+TAG=your-release
+docker build -f docker/backend/Dockerfile -t mingjia-backend:$TAG .
+docker build -t mingjia-frontend:$TAG /path/to/frontend-build-context
+docker save -o release-images.tar mingjia-backend:$TAG mingjia-frontend:$TAG
+scp release-images.tar root@47.94.2.14:/usr/local/mingjia/backups/
+
+# 服务器 Bash
+cd /usr/local/mingjia
+docker load -i backups/release-images.tar
+# 编辑 .env 的 RELEASE_TAG 为本次标签，保留 runtime.env
+docker compose up -d --force-recreate backend frontend
+docker compose ps</pre>
+<p>本机若只有 WSL Docker，在 WSL 执行 docker 命令；Windows PowerShell 可使用 scp 传输 WSL 导出到 /mnt/d 下的文件。新服务器重建时同时准备 MySQL、Redis 镜像；source 标签仅指此次源镜像，不代表仓库远端镜像地址。</p>
+</section>
+<section><h2>6. 数据备份与故障处理</h2>
+<p>本次按要求不设计回滚流程，故障在新环境定位修复。迁移备份保留在服务器 backups/backup 与本地 D:/mingjia-migration-20261205/backup，源 WSL 数据卷未删除。旧卷已不再是生产数据源；上线后的新数据以服务器为准，禁止用旧快照覆盖。</p>
+<p>当前没有新建定时备份任务。按业务频率备份 SQL、Redis、上传与配置，并将备份另存到独立位置；以下手动备份需先安排维护、暂停应用写入，数据库和 Redis 容器继续运行：</p>
+<pre>cd /usr/local/mingjia
+umask 077
+STAMP=$(date +%Y%m%d-%H%M%S)
+mkdir -p "backups/$STAMP"
+docker compose stop frontend backend
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -u root --single-transaction --routines --events --triggers --hex-blob --set-gtid-purged=OFF --no-tablespaces fastapiadmin' &gt; "backups/$STAMP/database.sql"
+docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SAVE'
+docker cp mingjia-redis-1:/data/dump.rdb "backups/$STAMP/dump.rdb"
+tar -czf "backups/$STAMP/files-and-config.tar.gz" data/upload data/backend-data runtime.env .env compose.yaml
+docker compose start backend frontend
+docker compose ps</pre>
+<p>逐条确认成功；SQL 备份命令失败时不要把空文件当作备份。备份含敏感配置，只通过受限目录和 SSH 保存。恢复 Redis RDB 到新目录时，先以 appendonly=no 加载并核对数据，再启用 AOF、确认重写成功，最后按正式 Compose 重建，避免空 AOF 遮蔽 RDB。</p>
+<table><tr><th>现象</th><th>处理</th></tr>
+<tr><td>502 / 后端不健康</td><td>检查 compose ps 和 backend 日志、数据库、Redis；后端重建后同步重建 frontend，刷新 upstream 解析。</td></tr>
+<tr><td>HTTP 自动跳转 HTTPS / Host 被拒</td><td>检查 runtime.env 的 HTTPS_REDIRECT_ENABLE、ALLOWED_HOSTS 与域名；不通过伪造 HTTPS 请求头绕过。</td></tr>
+<tr><td>上传写入失败</td><td>检查 data/upload 与日志目录权限；后端 UID 为 1000。</td></tr>
+<tr><td>下载接口 500</td><td>当前 20261205.2 已移除废弃 FileResponse method 参数；审计任务保留原有后台清理任务。检查是否使用旧镜像。</td></tr>
+<tr><td>首屏慢或导航超时</td><td>检查静态资源 Content-Encoding: gzip、Vary: Accept-Encoding；保留构建生成的 .gz 文件。运行 deploy/mingjia/verify_compression.py 检验压缩及解压内容一致性。Playwright 应等待可见输入框，不以 networkidle 判断应用就绪。</td></tr><tr><td>数据核验异常</td><td>停止写入，核查备份、表结构和挂载目录；不要删卷或重新初始化账号。</td></tr>
+</table>
+<h3>旧部署链路已废弃</h3><p>根仓库 devops/frp/frpc.toml 已移除 mingjia-web；digital-employees-web 保留并验证仍可访问。devops/mingjia-service/mingjia-service.ps1 已移除 backend/frontend 守护，仅保留共享 WSL/frpc。MingjiaService 任务仍运行用于共享服务；本机 5180、8001 已无监听，不要再次用旧脚本启动生产。旧《网站运维手册.html》仅供历史本地环境参考。</p>
+</section>
+<section><h2>7. 验证记录</h2><h3>2026-12-05 公网 Docker 全量迁移</h3>
+<table><tr><th>验证项目</th><th>实测结果</th></tr>
+<tr><td>全量数据库</td><td>46 张表恢复后、启动应用前，逐表行数与完整内容 SHA-256 全部一致。</td></tr>
+<tr><td>Redis / 文件</td><td>备份 22 个键，恢复核验时 21 个值及 TTL 一致、1 个按原 TTL 自然过期；1 个 backend/data 文件哈希一致，原上传目录为空。</td></tr>
+<tr><td>公网与业务</td><td>首页跳转 /web/，前端和健康接口正常；实际验证码、登录、用户信息与权限列表、示例创建修改删除、上传与下载、WebSocket 鉴权握手、退出登录通过；测试记录已删除，测试文件清理后返回 404。</td></tr>
+<tr><td>持久化与隔离</td><td>重建 backend/frontend 后测试记录和上传文件仍可读取；只向宿主回环映射 18080；旧本机端口已停，公网仍正常。</td></tr>
+<tr><td>构建与回归</td><td>前端构建、类型检查、44 项测试通过；HTTP 配置 2 项测试通过；下载响应与后台任务保留 2 项容器回归测试通过。</td></tr>
+<tr><td>验收修复</td><td>修复新版 Starlette 下载参数兼容问题及审计覆盖后台任务问题，发布 20261205.2；保留测试产生的审计日志。</td></tr>
+<tr><td>Playwright 浏览器验收</td><td>使用可见 Chrome 完成真实滑块、登录、点击、菜单跳转、查询、弹窗取消、前进后退、刷新、卡片滚动、表格横向滚动、主内容滚动、退出及退出后鉴权。<a href="docs/testing/browser-2026-12-05/report.html">完整报告与截图</a>。</td></tr><tr><td>20261205.3 超时与时间修复</td><td>Nginx 启用 gzip_static、gzip、gzip_vary、gzip_proxied；首屏传输约7.69MB降至1.85MB，冷启动54.8秒降至16.5/17.2秒。修复测试等待参数及登录跳转断言。登录时间改用UTC写入，解决8小时时区偏差，历史数据不批量改写。</td></tr>
+</table>
+<p>20261205.3 验证补充：相关后端回归22项通过。完整后端套件已尝试两次，第二次定位到 tests/test_notice_read_state.py 的 auth_headers 登录夹具阻塞（tests/conftest.py:245，TestClient 等待响应；线程栈含 aiosqlite），已停止等待，未宣称全量通过；该测试环境阻塞仍待单独定位。线上真实浏览器登录、退出、鉴权及容器健康已通过。</p><h3>2026-12-05 上游同步</h3><p>成功获取 origin 与 mine；补建本地 master 并跟踪 mine/master。master、mine/master 与 origin/master 均为 327d9481；wyy-dev 与 mine/wyy-dev 均为 cd743ad1，包含 master 并保留独立开发基线提交。原子推送返回 Everything up-to-date；本次上游无新增提交，无合并冲突。同步完成时停留在 wyy-dev，工作区干净；未执行应用构建或部署。此记录描述同步完成时的状态，随后修改本手册会产生未提交变更。</p><h3>2026-12-04 初始迁移记录（历史状态）</h3><table><tr><th>项目</th><th>结果</th></tr><tr><td>独立 .git 与仓库根路径</td><td>通过；无 superproject 关系</td></tr><tr><td>根仓库明佳索引</td><td>0 条；1694 条停止跟踪记录已暂存</td></tr><tr><td>分支与默认推送目标</td><td>wyy-dev / mine，通过</td></tr><tr><td>fork SSH 拉取</td><td>成功获取 mine/master；git fsck --connectivity-only 通过</td></tr><tr><td>上游访问</td><td>ls-remote 成功确认 master HEAD 为 327d94812e44d5e8db46229625ef9c71937265e8；fetch 两次因连接重置/443 超时失败</td></tr><tr><td>提交 / 推送 / 生产部署</td><td>未执行；现有工作文件保留</td></tr><tr><td>应用构建及运行测试</td><td>本次仅仓库配置与文档变更，未执行应用构建、数据库迁移或线上验证</td></tr></table><p>参考：<a href="README.md">项目 README</a> · <a href="backend/README.md">后端说明</a> · <a href="docker/README.md">Docker 说明</a> · <a href="网站运维手册.html">既有网站运维手册</a></p></section>
 </main></body></html>

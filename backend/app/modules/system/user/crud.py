@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,7 +37,7 @@ class UserCRUD(CRUDBase[UserModel, UserCreateSchema, UserUpdateSchema]):
         user = await self.db.get(UserModel, id)
         if user is None:
             return None
-        user.last_login = datetime.now()
+        user.last_login = datetime.now(UTC)
         await self.db.flush()
         return user
 

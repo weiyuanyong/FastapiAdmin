@@ -1,0 +1,203 @@
+{
+  "date": "2026-12-05",
+  "timezone": "Asia/Shanghai",
+  "browser": "Google Chrome 158.0.8127.38 (headed)",
+  "playwright": "1.65.2（最终稳定会话）",
+  "viewport": "1440×1000",
+  "url": "http://mingjia.youzhi.tech/web/",
+  "cases": [
+    {
+      "id": "01",
+      "name": "访问登录页",
+      "status": "有条件通过",
+      "detail": "修复后两次独立可见 Chrome 冷启动为16.5秒和17.2秒，未触发30秒导航超时；首次传输仍有优化空间。原始基线54.8秒。",
+      "screenshot": "04-login-ready.png"
+    },
+    {
+      "id": "02",
+      "name": "登录表单操作",
+      "status": "通过",
+      "detail": "通过输入框填写账号和密码，点击取消记住密码；密码保持遮蔽。",
+      "screenshot": "04-login-ready.png"
+    },
+    {
+      "id": "03",
+      "name": "滑块拖动",
+      "status": "通过",
+      "detail": "Playwright mouse.down / 分步 mouse.move / mouse.up 完成实际拖动，页面及验证响应显示成功。",
+      "screenshot": "05-slider-pass.png"
+    },
+    {
+      "id": "04",
+      "name": "登录与首页跳转",
+      "status": "通过",
+      "detail": "点击登录后进入 /web/#/home，首页显示管理员身份及菜单。",
+      "screenshot": "06-home.png"
+    },
+    {
+      "id": "05",
+      "name": "导航菜单点击",
+      "status": "通过",
+      "detail": "点击系统管理展开子菜单；点击监控管理显示在线用户、服务器监控、缓存监控。",
+      "screenshot": "08-users.png"
+    },
+    {
+      "id": "06",
+      "name": "首页卡片纵向滚动",
+      "status": "通过",
+      "detail": "鼠标滚轮滚动最近交易卡片，容器 scrollTop 从 0 变为 448。",
+      "screenshot": "07-home-scroll.png"
+    },
+    {
+      "id": "07",
+      "name": "用户管理列表",
+      "status": "通过",
+      "detail": "通过菜单进入 /web/#/system/user，列表加载 3 条原有账号记录。",
+      "screenshot": "08-users.png"
+    },
+    {
+      "id": "08",
+      "name": "条件查询",
+      "status": "通过",
+      "detail": "输入 admin 并点击查询，列表由 3 条变为 1 条。",
+      "screenshot": "09-user-search.png"
+    },
+    {
+      "id": "09",
+      "name": "筛选重置",
+      "status": "通过",
+      "detail": "点击重置后清空筛选，列表恢复 3 条。",
+      "screenshot": "08-users.png"
+    },
+    {
+      "id": "10",
+      "name": "筛选展开与弹窗取消",
+      "status": "通过",
+      "detail": "点击展开后显示收起；点击新增打开用户表单，再点击取消关闭，未创建或修改账号。",
+      "screenshot": "10-user-dialog.png"
+    },
+    {
+      "id": "11",
+      "name": "角色管理路由",
+      "status": "通过",
+      "detail": "通过菜单进入 /web/#/system/role，三条角色记录正常显示。",
+      "screenshot": "11-roles.png"
+    },
+    {
+      "id": "12",
+      "name": "浏览器后退与前进",
+      "status": "通过",
+      "detail": "后退回到用户管理，前进回到角色管理，URL 与可见页面一致。",
+      "screenshot": "11-roles.png"
+    },
+    {
+      "id": "13",
+      "name": "深层路由刷新",
+      "status": "通过",
+      "detail": "刷新角色管理后保持当前路由和登录状态，角色列表重新显示。",
+      "screenshot": "11-roles.png"
+    },
+    {
+      "id": "14",
+      "name": "表格横向滑动",
+      "status": "通过",
+      "detail": "鼠标横向滚动，表格 scrollLeft 从 0 变为 168，右侧列可见。",
+      "screenshot": "12-table-horizontal.png"
+    },
+    {
+      "id": "15",
+      "name": "服务器监控跳转",
+      "status": "通过",
+      "detail": "点击服务器监控进入 /web/#/monitor/server，CPU、内存、Python 及磁盘数据正常显示。",
+      "screenshot": "13-monitor.png"
+    },
+    {
+      "id": "16",
+      "name": "主内容区纵向滚动补充检查",
+      "status": "通过",
+      "detail": "定位 #app-content 后实际鼠标滚轮将 scrollTop 从0滚动到837.33；等待使用正确的第三参数 timeout=5000。",
+      "screenshot": "retest-scroll.png"
+    },
+    {
+      "id": "17",
+      "name": "退出登录及退出后鉴权",
+      "status": "通过",
+      "detail": "通过头像菜单确认退出，回到含 redirect 参数的登录页；随后访问用户管理路由仍回到登录页。",
+      "screenshot": "retest-logout.png"
+    }
+  ],
+  "issues": [
+    {
+      "priority": "P1",
+      "title": "首次进入登录页长时间空白",
+      "evidence": "新的可见浏览器会话约54.6秒后输入框可见；此前一次导航等待超过60秒。资源加载期间未观察到失败HTTP响应或JS异常。",
+      "recommendation": "进一步录制网络瀑布，定位入口静态资源体积、加载顺序、压缩和网络耗时；本轮不推断唯一原因。",
+      "resolution": "已修复：Nginx 启用 gzip_static、gzip、Vary 与代理请求压缩；首屏响应体总量从7,688,889降至1,845,510字节（约减少76%），冷启动从54.8秒降至16.5/17.2秒。仍保留首屏性能优化项，未宣称秒开。"
+    },
+    {
+      "priority": "P2 / 待定位",
+      "title": "首页时间显示不一致",
+      "evidence": "同次首页DOM：欢迎区显示2026-12-05 17:17:48，在线用户卡片显示2026-12-05 09:17:59，约差8小时。",
+      "recommendation": "确认两个字段是否同一时区；若均为本地当前时间，应统一Asia/Shanghai格式化，检查重复时区转换。",
+      "resolution": "已修复：UserCRUD.update_last_login 改用 datetime.now(UTC)，与数据库UTC、输出Asia/Shanghai约定一致。线上重新登录后显示09:41:36、卡片09:41:31，消除8小时偏差；两者分别是登录时间与卡片刷新时间，不要求秒数相同。历史数据未批量改写。"
+    }
+  ],
+  "limitations": [
+    "未进行全量业务模块、移动端、压力、跨浏览器或安全专项测试。",
+    "本轮没有新增、删除或修改业务数据及账号权限；产生正常登录与查询审计记录。",
+    "在监测有效的交互阶段，pageerror和HTTP>=400列表为空；工具重置间隔不属于完整连续监测。",
+    "截图仅对应拍摄时状态；列表加载、过滤重置等断言同时依赖实际可见文本和URL。",
+    "本轮修复后已通过界面退出账号并关闭测试浏览器。保留原始初轮截图，补测证据单独列出。"
+  ],
+  "release": "20261205.3",
+  "retest": {
+    "evidence": [
+      {
+        "case": "captcha-login",
+        "status": "pass",
+        "url": "http://mingjia.youzhi.tech/web/#/home"
+      },
+      {
+        "case": "main-scroll",
+        "status": "pass",
+        "before": {
+          "top": 0,
+          "height": 903,
+          "total": 1740
+        },
+        "after": 837.3333129882812
+      },
+      {
+        "case": "monitor-route",
+        "status": "pass"
+      },
+      {
+        "case": "logout",
+        "status": "pass"
+      },
+      {
+        "case": "logged-out-guard",
+        "status": "pass"
+      },
+      {
+        "case": "timezone",
+        "times": [
+          "2026-12-05 09:41:36",
+          "2026-12-05 09:41:31"
+        ],
+        "local": "Sat Dec 05 2026 09:42:04 GMT+0800 (中国标准时间)"
+      },
+      {
+        "case": "final-logout",
+        "status": "pass"
+      }
+    ],
+    "errors": []
+  },
+  "validation": {
+    "focused_backend_tests": "22 passed",
+    "full_backend_suite": "incomplete: auth_headers fixture before test_notice_read_state; stopped after stack capture",
+    "compression": "passed; gzip decompresses to identical asset",
+    "deployment": "four containers healthy, release 20261205.3"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "evidence": [
+    {
+      "case": "captcha-login",
+      "status": "pass",
+      "url": "http://mingjia.youzhi.tech/web/#/home"
+    },
+    {
+      "case": "main-scroll",
+      "status": "pass",
+      "before": {
+        "top": 0,
+        "height": 903,
+        "total": 1740
+      },
+      "after": 837.3333129882812
+    },
+    {
+      "case": "monitor-route",
+      "status": "pass"
+    },
+    {
+      "case": "logout",
+      "status": "pass"
+    },
+    {
+      "case": "logged-out-guard",
+      "status": "pass"
+    },
+    {
+      "case": "timezone",
+      "times": [
+        "2026-12-05 09:41:36",
+        "2026-12-05 09:41:31"
+      ],
+      "local": "Sat Dec 05 2026 09:42:04 GMT+0800 (中国标准时间)"
+    },
+    {
+      "case": "final-logout",
+      "status": "pass"
+    }
+  ],
+  "errors": []
+}

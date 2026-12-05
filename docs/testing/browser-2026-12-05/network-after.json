@@ -1,0 +1,1408 @@
+{
+  "elapsed": 17066,
+  "records": [
+    {
+      "url": "http://mingjia.youzhi.tech/web/",
+      "type": "document",
+      "timing": {
+        "startTime": 1796434531323.129,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 0.328,
+        "responseStart": 29.409,
+        "responseEnd": 30.614
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 452,
+        "responseBodySize": 1983,
+        "responseHeadersSize": 326
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/@intlify.Db7CsI4B.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531361.9521,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": 0.066,
+        "secureConnectionStart": -1,
+        "connectEnd": 1.198,
+        "requestStart": 1.278,
+        "responseStart": 35.97,
+        "responseEnd": 47.94
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 381,
+        "responseBodySize": 11294,
+        "responseHeadersSize": 354
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/async-validator.j0i5Y79Y.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531362.99,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": 0.026,
+        "secureConnectionStart": -1,
+        "connectEnd": 0.202,
+        "requestStart": 0.32,
+        "responseStart": 47.711,
+        "responseEnd": 52.72
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 388,
+        "responseBodySize": 5050,
+        "responseHeadersSize": 353
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/@sxzz.DxtSUbXb.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531363.389,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": 0.027,
+        "secureConnectionStart": -1,
+        "connectEnd": 0.171,
+        "requestStart": 0.187,
+        "responseStart": 47.838,
+        "responseEnd": 52.968
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 378,
+        "responseBodySize": 7264,
+        "responseHeadersSize": 353
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/lodash-es.CRmm4PyN.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531362.808,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": 0.032,
+        "secureConnectionStart": -1,
+        "connectEnd": 0.373,
+        "requestStart": 0.483,
+        "responseStart": 48.181,
+        "responseEnd": 52.939
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 382,
+        "responseBodySize": 8774,
+        "responseHeadersSize": 353
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/css/element-plus.DMh_5DnD.css",
+      "type": "stylesheet",
+      "timing": {
+        "startTime": 1796434531366.497,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 40.491,
+        "responseStart": 58.272,
+        "responseEnd": 96.213
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 402,
+        "responseBodySize": 43803,
+        "responseHeadersSize": 340
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/css/vue-img-cutter.BkS4T5rP.css",
+      "type": "stylesheet",
+      "timing": {
+        "startTime": 1796434531366.5781,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 45.508,
+        "responseStart": 82.284,
+        "responseEnd": 100.837
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 404,
+        "responseBodySize": 2318,
+        "responseHeadersSize": 325
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/css/xgplayer.B6cW4g9w.css",
+      "type": "stylesheet",
+      "timing": {
+        "startTime": 1796434531366.689,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 45.529,
+        "responseStart": 82.327,
+        "responseEnd": 331.986
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 398,
+        "responseBodySize": 6633,
+        "responseHeadersSize": 339
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/css/highlight.kfZccHYO.css",
+      "type": "stylesheet",
+      "timing": {
+        "startTime": 1796434531366.752,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 89.551,
+        "responseStart": 325.638,
+        "responseEnd": 332.399
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 399,
+        "responseBodySize": 857,
+        "responseHeadersSize": 290
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/dayjs.V70HFLUk.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531363.6438,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 328.945,
+        "responseStart": 340.883,
+        "responseEnd": 345.741
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 378,
+        "responseBodySize": 5975,
+        "responseHeadersSize": 353
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/css/wangeditor.CGIC3OlF.css",
+      "type": "stylesheet",
+      "timing": {
+        "startTime": 1796434531366.626,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 45.554,
+        "responseStart": 325.613,
+        "responseEnd": 355.523
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 400,
+        "responseBodySize": 5785,
+        "responseHeadersSize": 339
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/@ctrl.DGnlsNIE.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531363.7139,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 341.186,
+        "responseStart": 354.132,
+        "responseEnd": 359.094
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 378,
+        "responseBodySize": 4845,
+        "responseHeadersSize": 353
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/normalize-wheel-es.BhHBPXsK.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531363.78,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 351.907,
+        "responseStart": 363.815,
+        "responseEnd": 368.752
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 391,
+        "responseBodySize": 1216,
+        "responseHeadersSize": 338
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/memoize-one.BAtLgO95.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531363.8499,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 354.387,
+        "responseStart": 365.318,
+        "responseEnd": 370.404
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 384,
+        "responseBodySize": 522,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/css/codemirror.CKmLIZ2f.css",
+      "type": "stylesheet",
+      "timing": {
+        "startTime": 1796434531366.8052,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 94.161,
+        "responseStart": 366.356,
+        "responseEnd": 373.306
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 400,
+        "responseBodySize": 2547,
+        "responseHeadersSize": 338
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/file-saver.Mkg0MwAp.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.0168,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 369.475,
+        "responseStart": 397.842,
+        "responseEnd": 402.949
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 383,
+        "responseBodySize": 1231,
+        "responseHeadersSize": 338
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/@floating-ui.VaezSC2Z.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531363.8962,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 364.023,
+        "responseStart": 427.947,
+        "responseEnd": 456.21
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 385,
+        "responseBodySize": 6569,
+        "responseHeadersSize": 353
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/es-errors.DK26Ybqf.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.269,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 451.19,
+        "responseStart": 462.634,
+        "responseEnd": 467.907
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 382,
+        "responseBodySize": 387,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/object-inspect.S1q_DZft.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.356,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 462.855,
+        "responseStart": 476.122,
+        "responseEnd": 542.132
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 387,
+        "responseBodySize": 3593,
+        "responseHeadersSize": 339
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/side-channel-list.w6YoXYqt.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.4102,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 537.085,
+        "responseStart": 549.476,
+        "responseEnd": 554.89
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 390,
+        "responseBodySize": 781,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/es-object-atoms.CyiuHMUS.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.476,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 549.771,
+        "responseStart": 563.539,
+        "responseEnd": 569.025
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 388,
+        "responseBodySize": 63,
+        "responseHeadersSize": 302
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/math-intrinsics.BOBeVm3z.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.546,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 563.925,
+        "responseStart": 579.164,
+        "responseEnd": 584.651
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 388,
+        "responseBodySize": 508,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/gopd.BudZp56J.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.592,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 579.456,
+        "responseStart": 592.624,
+        "responseEnd": 598.226
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 377,
+        "responseBodySize": 184,
+        "responseHeadersSize": 303
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/es-define-property.F0aoeP8o.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.648,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 592.999,
+        "responseStart": 605.524,
+        "responseEnd": 611.022
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 391,
+        "responseBodySize": 141,
+        "responseHeadersSize": 303
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/has-symbols.CRskrF1U.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.74,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 605.748,
+        "responseStart": 620.411,
+        "responseEnd": 625.985
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 384,
+        "responseBodySize": 458,
+        "responseHeadersSize": 338
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/function-bind.DrnB-baK.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.784,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 620.665,
+        "responseStart": 855.372,
+        "responseEnd": 861.204
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 386,
+        "responseBodySize": 1020,
+        "responseHeadersSize": 305
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/call-bind-apply-helpers.ubnPuw6U.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.848,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 855.869,
+        "responseStart": 869.537,
+        "responseEnd": 875.182
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 396,
+        "responseBodySize": 576,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/dunder-proto.Dz2JRuQk.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.904,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 869.798,
+        "responseStart": 1103.759,
+        "responseEnd": 1109.449
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 385,
+        "responseBodySize": 476,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/get-proto.BMlwFnXW.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.959,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1104.018,
+        "responseStart": 1120.083,
+        "responseEnd": 1125.8
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 382,
+        "responseBodySize": 523,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/hasown.DpB5rr_M.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.0151,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1120.364,
+        "responseStart": 1132.892,
+        "responseEnd": 1138.629
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 379,
+        "responseBodySize": 189,
+        "responseHeadersSize": 303
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/get-intrinsic.PJKY2r5h.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.0762,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1133.109,
+        "responseStart": 1146.569,
+        "responseEnd": 1163.138
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 386,
+        "responseBodySize": 3139,
+        "responseHeadersSize": 339
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/call-bound.wCo8STeF.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.134,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1157.635,
+        "responseStart": 1172.742,
+        "responseEnd": 1178.553
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 383,
+        "responseBodySize": 309,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/side-channel-map.QLAo4-Cg.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.1882,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1172.995,
+        "responseStart": 1188.223,
+        "responseEnd": 1194.083
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 389,
+        "responseBodySize": 743,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/side-channel-weakmap.C9KxxCbz.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.2493,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1188.49,
+        "responseStart": 1204.862,
+        "responseEnd": 1210.743
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 393,
+        "responseBodySize": 522,
+        "responseHeadersSize": 338
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/side-channel.nmacpiZN.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.303,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1205.119,
+        "responseStart": 1217.752,
+        "responseEnd": 1223.664
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 385,
+        "responseBodySize": 627,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/axios.C4NBEVWH.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531364.1719,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 398.053,
+        "responseStart": 667.037,
+        "responseEnd": 1390.088
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 378,
+        "responseBodySize": 15852,
+        "responseHeadersSize": 354
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/mitt.BHPWSuhB.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.4368,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1384.037,
+        "responseStart": 1397.358,
+        "responseEnd": 1403.344
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 377,
+        "responseBodySize": 317,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/css/index.BsNG9DdU.css",
+      "type": "stylesheet",
+      "timing": {
+        "startTime": 1796434531366.866,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 325.665,
+        "responseStart": 338.091,
+        "responseEnd": 1415.568
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 395,
+        "responseBodySize": 36988,
+        "responseHeadersSize": 340
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/nprogress.CTu5s1qi.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.482,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1397.629,
+        "responseStart": 1412.898,
+        "responseEnd": 1472.844
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 382,
+        "responseBodySize": 1820,
+        "responseHeadersSize": 338
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/qs.Bka9T5NG.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.371,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1218,
+        "responseStart": 1274.707,
+        "responseEnd": 1523.654
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 375,
+        "responseBodySize": 5336,
+        "responseHeadersSize": 353
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/dompurify.CJ-Vax4v.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.548,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1410.304,
+        "responseStart": 1432.608,
+        "responseEnd": 1747.244
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 382,
+        "responseBodySize": 9345,
+        "responseHeadersSize": 353
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/vue-draggable-plus.HvDgzYnX.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.6653,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1517.751,
+        "responseStart": 1532.848,
+        "responseEnd": 1897.49
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 391,
+        "responseBodySize": 14308,
+        "responseHeadersSize": 354
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/vue-img-cutter.BnDDxh8c.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.722,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1741.426,
+        "responseStart": 1754.338,
+        "responseEnd": 3350.244
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 387,
+        "responseBodySize": 7674,
+        "responseHeadersSize": 353
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/eventemitter3.DGW45-h7.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.854,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 3344.449,
+        "responseStart": 3359.466,
+        "responseEnd": 3376.373
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 386,
+        "responseBodySize": 1181,
+        "responseHeadersSize": 338
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/delegate.B01v9vlW.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531366.0168,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 3370.351,
+        "responseStart": 3382.976,
+        "responseEnd": 3389.475
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 381,
+        "responseBodySize": 985,
+        "responseHeadersSize": 304
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/echarts.Ckc9dOAp.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.609,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1467.047,
+        "responseStart": 1493.86,
+        "responseEnd": 5064.73
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 380,
+        "responseBodySize": 214950,
+        "responseHeadersSize": 356
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/highlight.BLYFNi7N.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531366.2368,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 5058.488,
+        "responseStart": 5113.392,
+        "responseEnd": 5241.353
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 382,
+        "responseBodySize": 21821,
+        "responseHeadersSize": 354
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/diff-match-patch.CbSwwk_o.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531366.308,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 5235.092,
+        "responseStart": 5247.79,
+        "responseEnd": 5274.77
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 389,
+        "responseBodySize": 6242,
+        "responseHeadersSize": 353
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/codemirror.2ugIOQSN.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531366.375,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 5268.442,
+        "responseStart": 5282.753,
+        "responseEnd": 6281.225
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 383,
+        "responseBodySize": 103732,
+        "responseHeadersSize": 356
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/vue-web-terminal.CUpmJ3f8.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531366.43,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 6275.006,
+        "responseStart": 6287.794,
+        "responseEnd": 7624.011
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 389,
+        "responseBodySize": 35202,
+        "responseHeadersSize": 354
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/wangeditor.PhJleOIG.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531365.794,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 1891.611,
+        "responseStart": 1916.738,
+        "responseEnd": 8047.694
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 383,
+        "responseBodySize": 215633,
+        "responseHeadersSize": 356
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/xgplayer.BEsLNrX8.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531366.158,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 3383.259,
+        "responseStart": 3397.154,
+        "responseEnd": 8577.106
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 381,
+        "responseBodySize": 76370,
+        "responseHeadersSize": 355
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/element-plus.BSB21ciW.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531363.96,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 365.76,
+        "responseStart": 418.752,
+        "responseEnd": 8914.42
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 385,
+        "responseBodySize": 272908,
+        "responseHeadersSize": 356
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/vue-vendor.B8o9uhV2.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531362.559,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": 0.043,
+        "secureConnectionStart": -1,
+        "connectEnd": 0.619,
+        "requestStart": 0.717,
+        "responseStart": 44.642,
+        "responseEnd": 9110.664
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 383,
+        "responseBodySize": 81289,
+        "responseHeadersSize": 355
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/index.D4A4dCsC.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434531361.377,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 0.218,
+        "responseStart": 14.11,
+        "responseEnd": 14302.619
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 378,
+        "responseBodySize": 229782,
+        "responseHeadersSize": 356
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/favicon.ico?v=3",
+      "type": "other",
+      "timing": {
+        "startTime": 1796434545845.073,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 0.143,
+        "responseStart": 11.456,
+        "responseEnd": 44.298
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 404,
+        "responseBodySize": 29864,
+        "responseHeadersSize": 297
+      },
+      "status": 200,
+      "encoding": "none"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/js/iconify-icons.DEmFIcYG.js",
+      "type": "script",
+      "timing": {
+        "startTime": 1796434545840.6,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 0.227,
+        "responseStart": 12.955,
+        "responseEnd": 1730.503
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 406,
+        "responseBodySize": 325317,
+        "responseHeadersSize": 356
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/web/img/background.C4TVlUS8.svg",
+      "type": "fetch",
+      "timing": {
+        "startTime": 1796434547647.731,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 0.322,
+        "responseStart": 12.814,
+        "responseEnd": 22.685
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 349,
+        "responseBodySize": 1623,
+        "responseHeadersSize": 330
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/api/v1/system/param/info",
+      "type": "xhr",
+      "timing": {
+        "startTime": 1796434547821.737,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 0.242,
+        "responseStart": 22.64,
+        "responseEnd": 23.576
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 372,
+        "responseBodySize": 1864,
+        "responseHeadersSize": 341
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "http://mingjia.youzhi.tech/api/v1/system/auth/captcha/get",
+      "type": "xhr",
+      "timing": {
+        "startTime": 1796434547858.4038,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": -1,
+        "secureConnectionStart": -1,
+        "connectEnd": -1,
+        "requestStart": 0.145,
+        "responseStart": 17.36,
+        "responseEnd": 18.231
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 378,
+        "responseBodySize": 2338,
+        "responseHeadersSize": 341
+      },
+      "status": 200,
+      "encoding": "gzip"
+    },
+    {
+      "url": "https://service.fastapiadmin.com/api/v1/static/image/background.svg",
+      "type": "image",
+      "timing": {
+        "startTime": 1796434547854.848,
+        "domainLookupStart": -1,
+        "domainLookupEnd": -1,
+        "connectStart": 0.22,
+        "secureConnectionStart": 1.38,
+        "connectEnd": 100.404,
+        "requestStart": 100.675,
+        "responseStart": 151.093,
+        "responseEnd": 152.358
+      },
+      "sizes": {
+        "requestBodySize": 0,
+        "requestHeadersSize": 743,
+        "responseBodySize": 1864,
+        "responseHeadersSize": 0
+      },
+      "status": 200,
+      "encoding": "gzip"
+    }
+  ]
+}
