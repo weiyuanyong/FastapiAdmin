@@ -30,8 +30,8 @@ class WechatService:
 
     @staticmethod
     def _wx_client(timeout: float) -> httpx.AsyncClient:
-        """构造微信 API 客户端：配置 WECHAT_PROXY_URL 时经代理出口（固定 IP 配白名单），否则直连。"""
-        return httpx.AsyncClient(timeout=timeout, proxy=settings.WECHAT_PROXY_URL or None)
+        """Connect directly from the public server; ignore environment proxies."""
+        return httpx.AsyncClient(timeout=timeout, trust_env=False)
 
     async def get_access_token(self, redis: Redis) -> str:
         """获取 access_token（优先 Redis 缓存，未命中则调 stable_token）。"""

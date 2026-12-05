@@ -255,7 +255,6 @@ class Settings(BaseSettings):
     # ================================================= #
     WECHAT_APP_ID: str = ""
     WECHAT_APP_SECRET: str = ""
-    WECHAT_PROXY_URL: str = ""  # 微信 API 出口代理（如 http://127.0.0.1:8888，经固定 IP 机器转发以配 IP 白名单；空=直连）
     WECHAT_DRAFT_INTERNAL_TOKEN: str = ""  # 简单写草稿接口的内部调用令牌（X-Internal-Token 头校验；空=接口禁用）
     WECHAT_DEFAULT_COVER_MEDIA_ID: str = ""  # 简单写草稿时使用的默认封面（微信素材库 media_id）
 
