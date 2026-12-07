@@ -24,7 +24,7 @@ const props = withDefaults(defineProps<Props>(), {
   src: undefined,
 });
 
-const resolvedSrc = `${import.meta.env.BASE_URL}logo.jpg?v=4`;
+const resolvedSrc = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/logo.jpg?v=4`;
 
 const logoStyle = computed(() => ({ width: `${props.size}px`, height: `${props.size}px` }));
 </script>

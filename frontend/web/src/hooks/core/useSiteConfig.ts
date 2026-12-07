@@ -26,7 +26,7 @@ export function useSiteConfig() {
 
   /** 替换 document.title 中的站点名后缀 */
   const applyConfig = () => {
-    updateFavicon(`${import.meta.env.BASE_URL}favicon.png?v=4`);
+    updateFavicon(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/favicon.png?v=4`);
     const { sys_name } = configStore.configData;
     if (!sys_name?.config_value) return;
     const siteName = sys_name.config_value.trim();
