@@ -2,6 +2,8 @@
 
 ## 当前基线
 
+2026-12-06 官网咨询增量验收：`tests/test_inquiry.py` 28 passed；后端回归命令 `pytest -q --ignore=tests/test_notice_read_state.py -k 'not test_health_stream_yields'` 为 584 passed、1 deselected。全量尝试在既有健康流/公告已读测试中长时间阻塞，未声称完整套件全通过。Web 类型检查、44 项 Vitest、构建及变更文件 ESLint 通过。OPC 真实 Chromium 验证桌面/手机提交、失败保留、幂等、回执、后台跟进持久化；另全站四种宽度回归通过。真实 SMTP 投递未配置、未测试。
+
 | 口径 | 当前值 | 说明 |
 |---|---:|---|
 | 后端 pytest | **546 passed** | 全量 pytest，覆盖 16,685 statements |

@@ -21,6 +21,7 @@ from app.modules.system.params.controller import ParamsRouter
 from app.modules.system.position.controller import PositionRouter
 from app.modules.system.role.controller import RoleRouter
 from app.modules.system.ticket.controller import TicketRouter
+from app.modules.system.inquiry.controller import InquiryRouter, PublicInquiryRouter
 from app.modules.system.user.controller import UserRouter
 from app.modules.system.versions.controller import VersionRouter
 from app.modules.task.cronjob.job.controller import CronJobRouter
@@ -46,6 +47,7 @@ DOMAIN_CONTROLLERS: dict[str, list[APIRouter]] = {
         ParamsRouter,
         NoticeRouter,
         TicketRouter,
+        InquiryRouter,
         VersionRouter,
         LogRouter,
     ],
@@ -71,6 +73,7 @@ DOMAIN_CONTROLLERS: dict[str, list[APIRouter]] = {
 }
 
 api_v1 = APIRouter()
+api_v1.include_router(PublicInquiryRouter)
 for prefix, controllers in DOMAIN_CONTROLLERS.items():
     router = APIRouter(prefix=prefix)
     for controller in controllers:

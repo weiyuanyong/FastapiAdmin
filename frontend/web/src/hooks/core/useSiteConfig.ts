@@ -17,6 +17,7 @@ const updateFavicon = (url: string) => {
     link.rel = "icon";
     document.head.appendChild(link);
   }
+  link.type = "image/png";
   link.href = url;
 };
 
@@ -25,13 +26,13 @@ export function useSiteConfig() {
 
   /** 替换 document.title 中的站点名后缀 */
   const applyConfig = () => {
-    const { sys_name, favicon } = configStore.configData;
+    updateFavicon(`${import.meta.env.BASE_URL}favicon.png?v=4`);
+    const { sys_name } = configStore.configData;
     if (!sys_name?.config_value) return;
     const siteName = sys_name.config_value.trim();
     const existing = document.title;
     const dashIdx = existing.lastIndexOf(" - ");
     document.title = dashIdx > 0 ? `${existing.slice(0, dashIdx)} - ${siteName}` : siteName;
-    if (favicon?.config_value) updateFavicon(favicon.config_value);
   };
 
   /** 初始化：优先使用缓存配置同步标题/favicon，无缓存时从接口获取 */

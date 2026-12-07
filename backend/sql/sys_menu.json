@@ -2164,6 +2164,44 @@
 				"active_path": null,
 				"show_badge": true,
 				"show_text_badge": "NEW"
+			},
+			{
+				"name": "官网咨询",
+				"title": "官网咨询",
+				"type": 2,
+				"order": 80,
+				"icon": "ri:chat-3-line",
+				"route_name": "WebsiteInquiry",
+				"route_path": "inquiries",
+				"component_path": "module_system/inquiry/index",
+				"permission": "module_system:inquiry:query",
+				"status": 0,
+				"keep_alive": false,
+				"hidden": false,
+				"scope": "web",
+				"children": [
+					{
+						"name": "跟进",
+						"title": "跟进",
+						"type": 3,
+						"permission": "module_system:inquiry:update",
+						"status": 0
+					},
+					{
+						"name": "邮件重试",
+						"title": "邮件重试",
+						"type": 3,
+						"permission": "module_system:inquiry:notify",
+						"status": 0
+					},
+					{
+						"name": "????",
+						"title": "????",
+						"type": 3,
+						"permission": "module_system:inquiry:config",
+						"status": 0
+					}
+				]
 			}
 		],
 		"link": null,

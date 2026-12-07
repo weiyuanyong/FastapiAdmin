@@ -74,6 +74,14 @@ class Settings(BaseSettings):
     SESSION_MAX_LIFETIME_SECONDS: int = 60 * 60 * 24 * 7  # 会话绝对存活上限(秒)，滑动续期不得超过该上限
     LOGIN_RATE_LIMIT_WINDOW_SECONDS: int = 60  # 登录限流窗口(秒)
     LOGIN_RATE_LIMIT_MAX_ATTEMPTS: int = 10  # 限流窗口内单 IP 最大登录尝试次数
+    INQUIRY_RATE_LIMIT: int = 5  # 每 IP 每 10 分钟的提交次数（含重试）
+    INQUIRY_GLOBAL_RATE_LIMIT: int = 100  # 每小时公开提交总数
+    INQUIRY_SMTP_HOST: str = ""
+    INQUIRY_SMTP_PORT: int = 465
+    INQUIRY_SMTP_SSL: bool = True  # False 时使用 STARTTLS，始终启用 TLS
+    INQUIRY_SMTP_USER: str = ""
+    INQUIRY_SMTP_PASSWORD: str = ""
+    INQUIRY_MAIL_TO: str = "weiyuanyong@126.com"
 
     # ================================================= #
     #  ****************** 数据加密配置 ***************** #
